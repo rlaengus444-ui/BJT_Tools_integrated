@@ -28,7 +28,7 @@ class M2ControlTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         self.target = MachineWindow('M2', 101, 202, 'BinderJet Controller fixture',
                                     str(self.root / 'Operator.exe'))
         self.started = datetime.now().replace(microsecond=0) - timedelta(minutes=10)
@@ -150,7 +150,7 @@ class M2ControlTests(unittest.TestCase):
             self.write_layer(last_injected, -1 if invalid_layer is not None else 80)
 
         run_ui_session(SessionOptions(self.target, mode='control'), stop, emit, lambda: adapter)
-        self.assertEqual(1, len(writes))
+        self.assertEqual(1, len(writes), [payload['status'] for payload in reports])
         self.assertFalse(reports[0]['applied'])
         self.assertEqual(45, writes[0][1])
         self.assertFalse(reports[-1]['snapshot'].measurement_valid)
