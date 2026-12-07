@@ -7,6 +7,7 @@ name: Integrated suite Windows verification and draft release
       - codex/integrated-suite-1.7.1
       - codex/integrated-suite-1.8.0
       - codex/integrated-packing-policy-1.9.0
+      - deliver/ir-m2-1.12.1
   workflow_dispatch:
     inputs:
       upload_private_draft:
@@ -121,3 +122,11 @@ jobs:
         shell: pwsh
         run: |
           python release_tools/stage_public_draft.py --output "$env:BJT_CI_OUTPUT" --release-id "$env:BJT_PUBLIC_DRAFT_ID"
+      - name: Publish the verified BJT 1.12.1 evaluation release
+        if: github.repository == 'rlaengus444-ui/BJT_Tools_integrated' && github.ref == 'refs/heads/deliver/ir-m2-1.12.1' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BJT_CI_OUTPUT: ${{ runner.temp }}\bjt-suite-native
+        shell: pwsh
+        run: |
+          python release_tools/stage_public_draft.py --output "$env:BJT_CI_OUTPUT"

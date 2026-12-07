@@ -1,4 +1,4 @@
-"""Attach checked Windows CI outputs to a prepared evaluation prerelease draft."""
+"""Stage checked Windows CI outputs for an evaluation prerelease."""
 from __future__ import annotations
 
 import argparse
@@ -10,9 +10,11 @@ import subprocess
 
 
 REPOSITORY = 'rlaengus444-ui/BJT_Tools_integrated'
+M2_RELEASE_REF = 'refs/heads/deliver/ir-m2-1.12.1'
 RELEASE_REFS = {
     'refs/heads/feature/recoater-simulator-1.11.0': '1.11.0',
     'refs/heads/feature/recoater-aor-1.12.0': '1.12.0',
+    M2_RELEASE_REF: '1.12.1',
 }
 
 
@@ -20,11 +22,56 @@ def api(endpoint, *args):
     return json.loads(subprocess.check_output(['gh', 'api', endpoint, *args], encoding='utf-8'))
 
 
+def m2_release_id(tag_name, commit, run_id):
+    repo_api = f'repos/{REPOSITORY}'
+    releases = api(f'{repo_api}/releases?per_page=100', '--paginate', '--slurp')
+    candidates = [row for page in releases for row in page if row['tag_name'] == tag_name]
+    if (len(candidates) > 1 or candidates and
+            (candidates[0]['target_commitish'] != commit or candidates[0]['prerelease'] is not True)):
+        raise RuntimeError('An existing release differs from the requested prerelease')
+
+    tag_ref = f'refs/tags/{tag_name}'
+    tag_refs = [row for row in api(f'{repo_api}/git/matching-refs/tags/{tag_name}') if row['ref'] == tag_ref]
+    if not tag_refs:
+        if candidates:
+            raise RuntimeError('The existing release has no matching tag')
+        api(f'{repo_api}/git/refs', '--method', 'POST', '-f', f'ref={tag_ref}', '-f', f'sha={commit}')
+    else:
+        ref_object = tag_refs[0]['object']
+        if len(tag_refs) != 1 or ref_object['type'] != 'commit' or ref_object['sha'] != commit:
+            raise RuntimeError('An existing tag points to another revision')
+    if candidates:
+        return candidates[0]['id']
+
+    title = 'BJT 통합프로그램 1.12.1 · M2 IR 피드백 평가판'
+    notes = (
+        'IR 피드백 제어에 M2를 추가했습니다. 바탕화면 `Monitoring`의 현재 런 CSV에서 '
+        '새 완료 층의 `T_recoating`을 읽어 `Sequences → Heating output`에 다음 층 출력을 저장합니다. '
+        'M2에서 계산값이 0.3% 미만이면 기존 출력 설정을 유지합니다.\n\n'
+        'Windows 10·11 64비트에서는 `BJT_1.12.1_Windows_x64.zip`을 새 폴더에 모두 풀고 '
+        '`BJT_통합프로그램.exe`를 실행하세요. `_internal` 폴더를 함께 유지합니다. '
+        '내장 이미지 회복제어 모드에는 Microsoft Excel 데스크톱이 필요합니다.\n\n'
+        '실제 M2에서는 창 식별과 설정 조회까지 확인했습니다. 출력 저장은 모의 컨트롤러로 검증했습니다. '
+        'IR의 실제 장비 적용과 최종 제어 승인은 보류 상태입니다.\n\n'
+        f'[Windows 빌드·검증](https://github.com/{REPOSITORY}/actions/runs/{run_id}) · '
+        f'빌드 커밋 `{commit}`. `SHA256SUMS.txt`에서 다운로드 파일을 확인할 수 있습니다.'
+    )
+    release = api(f'{repo_api}/releases', '--method', 'POST', '-f', f'tag_name={tag_name}',
+                  '-f', f'target_commitish={commit}', '-f', f'name={title}', '-f', f'body={notes}',
+                  '-F', 'draft=true', '-F', 'prerelease=true', '-f', 'make_latest=false')
+    return release['id']
+
+
 def stage(output, release_id):
-    version = RELEASE_REFS.get(os.environ.get('GITHUB_REF'))
-    if (os.environ.get('GITHUB_REPOSITORY') != REPOSITORY or version is None or release_id <= 0
-            or os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or not os.environ.get('GH_TOKEN')):
-        raise RuntimeError('An approved release branch, explicit draft, and job token are required')
+    ref = os.environ.get('GITHUB_REF')
+    event = os.environ.get('GITHUB_EVENT_NAME')
+    run_id = os.environ.get('GITHUB_RUN_ID', '')
+    version = RELEASE_REFS.get(ref)
+    publish_m2 = release_id is None and ref == M2_RELEASE_REF and event == 'push' and run_id.isdecimal()
+    named_draft = release_id is not None and release_id > 0 and ref != M2_RELEASE_REF and event == 'workflow_dispatch'
+    if (os.environ.get('GITHUB_REPOSITORY') != REPOSITORY or version is None
+            or not (publish_m2 or named_draft) or not os.environ.get('GH_TOKEN')):
+        raise RuntimeError('An approved release branch, matching event and job token are required')
     tag_name = f'v{version}'
     assets = {f'BJT_{version}_{name}' for name in
               ('Windows_x64.zip', 'source.zip', 'manual.zip', 'standalone.pyw')} | {'SHA256SUMS.txt'}
@@ -45,17 +92,21 @@ def stage(output, release_id):
         if path.stat().st_size != proof['bytes'] or sha256 != proof['sha256']:
             raise RuntimeError('Build asset changed: ' + name)
 
+    if publish_m2:
+        release_id = m2_release_id(tag_name, commit, run_id)
     release_api = f'repos/{REPOSITORY}/releases/{release_id}'
-    tag = api(f'repos/{REPOSITORY}/git/ref/tags/{tag_name}')
-    if tag['object']['type'] != 'commit' or tag['object']['sha'] != commit:
-        raise RuntimeError('The release tag must point to the exact build revision')
 
-    def read_draft():
+    def require_tag():
+        tag = api(f'repos/{REPOSITORY}/git/ref/tags/{tag_name}')
+        if tag['object']['type'] != 'commit' or tag['object']['sha'] != commit:
+            raise RuntimeError('The release tag must point to the exact build revision')
+
+    def read_release(draft):
         release = api(release_api)
-        if (release['id'] != release_id or release['draft'] is not True
+        if (release['id'] != release_id or (draft is not None and release['draft'] is not draft)
                 or release['prerelease'] is not True or release['tag_name'] != tag_name
                 or release['target_commitish'] != commit):
-            raise RuntimeError('The prepared prerelease must still be an unpublished draft for this build')
+            raise RuntimeError('The prerelease status or revision differs from the requested publication')
         present = {}
         for asset in release['assets']:
             name = asset['name']
@@ -64,25 +115,35 @@ def stage(output, release_id):
                     or asset['size'] != proof['bytes'] or asset['digest'] != 'sha256:' + proof['sha256']):
                 raise RuntimeError('Unexpected asset in the prepared draft: ' + name)
             present[name] = asset['id']
-        return present
+        return release['draft'], present
 
-    for name in sorted(expected):
-        if name not in read_draft():
-            endpoint = f'https://uploads.github.com/{release_api}/assets?name={name}'
-            api(endpoint, '--method', 'POST', '--header', 'Content-Type: application/octet-stream',
-                '--input', str(folder / name))
-            if name not in read_draft():
-                raise RuntimeError('Draft upload was not confirmed: ' + name)
-    uploaded = read_draft()
+    require_tag()
+    draft, uploaded = read_release(None if publish_m2 else True)
+    if draft is True:
+        for name in sorted(expected):
+            if name not in read_release(True)[1]:
+                endpoint = f'https://uploads.github.com/{release_api}/assets?name={name}'
+                api(endpoint, '--method', 'POST', '--header', 'Content-Type: application/octet-stream',
+                    '--input', str(folder / name))
+                if name not in read_release(True)[1]:
+                    raise RuntimeError('Draft upload was not confirmed: ' + name)
+        draft, uploaded = read_release(True)
     if set(uploaded) != assets:
-        raise RuntimeError('The draft asset set is incomplete')
+        raise RuntimeError('The release asset set is incomplete')
+    if publish_m2 and draft is True:
+        require_tag()
+        api(release_api, '--method', 'PATCH', '-F', 'draft=false', '-f', 'make_latest=false')
+        draft, uploaded = read_release(False)
+        if set(uploaded) != assets:
+            raise RuntimeError('The published release asset set changed')
+    require_tag()
     print(json.dumps({'release_id': release_id, 'tag': tag_name, 'commit': commit,
-                      'draft': True, 'asset_ids': uploaded, 'assets': expected}, indent=2))
+                      'draft': draft, 'asset_ids': uploaded, 'assets': expected}, indent=2))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--release-id', required=True, type=int)
+    parser.add_argument('--release-id', type=int)
     args = parser.parse_args()
     stage(args.output, args.release_id)
