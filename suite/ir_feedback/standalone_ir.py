@@ -49,6 +49,7 @@ def discover_windows():
 
 class ThermalFeedbackWindow:
     CLOSE_GRACE_SECONDS = 4.0
+    machine_choices = ("M1", "S3")
 
     def __init__(self, root, controller=None, discoverer=discover_windows, auto_discover=True, archive=None, maximum_ir_preference=None):
         self.root = root
@@ -94,7 +95,7 @@ class ThermalFeedbackWindow:
         self.workbook_layer_cell = tk.StringVar(value="A13")
         self.workbook_slice_cell = tk.StringVar(value="BL13")
         self.status = tk.StringVar(value="연결 안 됨")
-        self.capability = tk.StringVar(value="기존 프로그램 무수정 · 연결 버튼을 누르면 UI 자동 적용 준비를 시작합니다.")
+        self.capability = tk.StringVar(value="운전 모드와 대상 창을 확인한 뒤 연결하세요.")
         self.layer = tk.StringVar(value="—")
         self.temperature = tk.StringVar(value="—")
         self.process_state = tk.StringVar(value="—")
@@ -125,7 +126,7 @@ class ThermalFeedbackWindow:
         connection = ttk.LabelFrame(main, text="프로그램 연결", padding=8)
         connection.pack(fill="x")
         ttk.Label(connection, text="장비").grid(row=0, column=0, sticky="w")
-        self.machine_box = ttk.Combobox(connection, textvariable=self.machine, values=("M1", "S3"), state="readonly", width=7)
+        self.machine_box = ttk.Combobox(connection, textvariable=self.machine, values=self.machine_choices, state="readonly", width=7)
         self.machine_box.grid(row=1, column=0, padx=(0, 12), sticky="w")
         self.machine_box.bind("<<ComboboxSelected>>", lambda event: self._populate_hosts())
         ttk.Label(connection, text="자동 검색한 실행 창").grid(row=0, column=1, sticky="w")
@@ -295,9 +296,10 @@ class ThermalFeedbackWindow:
 
     def _populate_hosts(self):
         previous = self.host.get()
+        selected = self.machine.get()
         self.target_map = {}
         for target in self.targets:
-            if target.machine not in (self.machine.get(), "unknown"):
+            if target.machine != selected and (target.machine != "unknown" or selected == "M2"):
                 continue
             family = "장비 미확인" if target.machine == "unknown" else target.machine
             label = f"{family} · {target.title[:64]} · PID {target.pid}"
@@ -313,6 +315,7 @@ class ThermalFeedbackWindow:
             self._append_log("실행 중인 프로그램을 검색하고 창을 선택하세요.")
             return
         try:
+            mode = MODE_LABELS[self.mode.get()]
             if self.slice_panel.running:
                 raise ValueError("슬라이싱 이미지 분석 완료 후 연결하세요.")
             if self.slice_panel.paths and self.slice_panel.dataset is None:
@@ -326,7 +329,7 @@ class ThermalFeedbackWindow:
                 settings = self._selected_settings_path()
             maximum_ir = parse_maximum_ir(self.maximum_ir_percent.get())
             self.maximum_ir_preference.save(maximum_ir)
-            options = SessionOptions(target=target, mode=MODE_LABELS[self.mode.get()],
+            options = SessionOptions(target=target, mode=mode,
                 maximum_ir_percent=maximum_ir,
                 target_temperature_c=parse_target_temperature(self.target_temperature.get()),
                 settings_path=settings, workbook_spec=workbook,
@@ -525,9 +528,13 @@ class ThermalFeedbackWindow:
         self.temperature.set("—" if snapshot.t_recoating_c is None else f"{snapshot.t_recoating_c:.1f} °C")
         self.process_state.set(snapshot.machine_state)
         unavailable = not snapshot.control_available
-        self.capability.set((("설정 확인 중 · " if snapshot.control_recoverable else "제어 불가 · ") + snapshot.control_unavailable_reason) if unavailable else
-            "CSV 자동 적용 중 · Process 표 접근 없음 · 다른 탭/최소화 가능"
-            if payload["effective_mode"] == "control" else "기존 Sequences IR + Save 경로 확인됨")
+        if unavailable:
+            prefix = "설정 확인 중 · " if snapshot.control_recoverable else "제어 불가 · "
+            self.capability.set(prefix + snapshot.control_unavailable_reason)
+        elif payload["effective_mode"] == "control":
+            self.capability.set("CSV 자동 적용 중 · Process 표 접근 없음 · 다른 탭/최소화 가능")
+        else:
+            self.capability.set("기존 Sequences IR + Save 경로 확인됨")
         self.status.set("연결됨 · 제어 불가" if payload["effective_mode"] == "control-unavailable" else
                         "연결됨 · " + {"monitor": "조회", "preview": "계산 미리보기", "control": "UI 자동 적용", "waiting": "자동 상태 대기", "control-waiting": "설정 확인·IR 적용 대기", "observation-waiting": "CSV 갱신·IR 적용 대기", "power-limit-waiting": "최대 IR 초과·적용 대기", "calculation-waiting": "Excel 응답 대기", "calculation-hold": "Excel 자동 복구·IR 적용 대기"}[payload["effective_mode"]])
         for heater, value in ((1, snapshot.heater1_setting_percent), (2, snapshot.heater2_setting_percent)):
@@ -584,7 +591,7 @@ class ThermalFeedbackWindow:
         else:
             self.searching = False
             self.targets = targets
-            known = [target.machine for target in targets if target.machine in ("M1", "S3")]
+            known = [target.machine for target in targets if target.machine in self.machine_choices]
             if self.machine.get() not in known and len(set(known)) == 1:
                 self.machine.set(known[0])
             self._populate_hosts()

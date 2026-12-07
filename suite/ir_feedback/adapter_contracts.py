@@ -4,6 +4,9 @@ from dataclasses import dataclass
 from typing import Protocol
 
 
+SUPPORTED_MACHINES = ("M1", "M2", "S3")
+
+
 class AdapterError(RuntimeError):
     pass
 

@@ -2,6 +2,11 @@ $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = New-Object Text.UTF8Encoding($false)
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 
+$machineCaptions = @('M1','M2','S3')
+# BinderJet Unified's standard shell status display strings.
+$m2StatusCaptions = @('DISCONNECTED','NO HOMING','HOMING','IDLE','MOVING','SERVICE',
+    'RUNNING','AUTO','AUTO CLEANING','ERROR','ESTOP')
+
 function ValueOf($item, [string]$name) {
     if ($null -eq $item) { return $null }
     if ($item -is [Collections.IDictionary]) { return $item[$name] }
@@ -40,42 +45,124 @@ function MachineKind([string]$text) {
     return 'unknown'
 }
 
-function NativeMachine($root, $pidExpected, $handles) {
-    $machineHandle = HandleOf $handles 'machine'
-    if ($machineHandle -ne [IntPtr]::Zero) {
-        if (-not (Owned $root $machineHandle $pidExpected)) { throw 'The cached machine label identity changed.' }
-        $machine = ([BinderJetNativeProcess]::ReadText($root, $machineHandle, $pidExpected)).Trim().ToUpperInvariant()
-        if ($machine -notin @('M1','S3')) { throw 'The cached machine label is no longer exactly M1/S3.' }
-        return $machine
+function AssertLabelIdentity($root, $pidExpected, $window, [string]$id) {
+    $leaf = [BinderJetLeafMetadata]::LeafIdentity($root, $window, $pidExpected)
+    if ([string]$leaf.id -cne $id -or [string]$leaf.class_name -notmatch '(?i)STATIC') {
+        throw "The native label '$id' could not be verified."
     }
-    return [BinderJetNativeProcess]::IdentifyMachine($root, $pidExpected)
 }
 
-function CheckMachine($root, $pidExpected, $handles) {
+function VisibleGlobalLabels($root, $pidExpected, $controls, [string[]]$captions = @()) {
+    foreach ($candidate in $controls) {
+        if (-not $candidate.visible -or [string]$candidate.class_name -notmatch '(?i)STATIC') { continue }
+        if ($captions.Count -gt 0 -and ([string]$candidate.text).Trim().ToUpperInvariant() -cnotin $captions) { continue }
+        $window = [IntPtr][long]$candidate.hwnd
+        $leaf = [BinderJetLeafMetadata]::LeafIdentity($root, $window, $pidExpected)
+        if ([string]$leaf.id -cnotin @('labelTaskStatus','labelMachineName')) { continue }
+        if ([string]$leaf.class_name -cne [string]$candidate.class_name -or
+            -not [BinderJetQueuedNavigation]::IsShown($root, $window, $pidExpected)) {
+            throw 'A global label changed during native discovery.'
+        }
+        @{hwnd=$candidate.hwnd;id=[string]$leaf.id;class_name=$leaf.class_name;visible=$true}
+    }
+}
+
+function VisibleMachineLabel($root, $pidExpected, $controls, [string[]]$captions = $machineCaptions) {
+    $labels = @(VisibleGlobalLabels $root $pidExpected $controls $captions)
+    return UniqueVisibleRecord $labels 'labelMachineName' $false
+}
+
+function DiscoverNativeMachine($root, $pidExpected, [bool]$requireExact, [string[]]$captions = $machineCaptions) {
+    $controls = @([BinderJetNativeProcess]::Enumerate($root, $pidExpected))
+    $machines = @(foreach ($control in $controls) {
+        if ($control.visible -and [string]$control.class_name -match '(?i)STATIC') {
+            $value = ([string]$control.text).Trim().ToUpperInvariant()
+            if ($value -cin $machineCaptions) { $value }
+        }
+    })
+    if ($requireExact -or $machines -ccontains 'M2') {
+        $label = VisibleMachineLabel $root $pidExpected $controls $captions
+        if ($null -eq $label) { return 'unknown' }
+        $value = ([BinderJetNativeProcess]::ReadText($root, [IntPtr][long]$label.hwnd, $pidExpected)).Trim().ToUpperInvariant()
+        if ($value -cin $machineCaptions) { return $value }
+        return 'unknown'
+    }
+    $families = @($machines | Select-Object -Unique)
+    if ($families.Count -gt 1) { throw 'The selected window exposes conflicting machine labels.' }
+    if ($families.Count -eq 1) { return [string]$families[0] }
+    return 'unknown'
+}
+
+function NativeMachine($root, $pidExpected, $handles, [bool]$requireExact = $false) {
+    $machineHandle = HandleOf $handles 'machine'
+    if ($machineHandle -eq [IntPtr]::Zero) {
+        if ($requireExact -and $request.machine -cne 'M2') {
+            return DiscoverNativeMachine $root $pidExpected $true @()
+        }
+        return DiscoverNativeMachine $root $pidExpected $requireExact
+    }
+    if (-not (Owned $root $machineHandle $pidExpected)) { throw 'The cached machine label identity changed.' }
+    if ($requireExact) { AssertLabelIdentity $root $pidExpected $machineHandle 'labelMachineName' }
+    $machine = ([BinderJetNativeProcess]::ReadText($root, $machineHandle, $pidExpected)).Trim().ToUpperInvariant()
+    if ($machine -cnotin $machineCaptions) { throw 'The cached machine label no longer names a supported machine.' }
+    return $machine
+}
+
+function CheckMachine($root, $pidExpected, $handles, [bool]$requireExact) {
     $script:controlWait = $true
-    $machine = NativeMachine $root $pidExpected $handles
-    if ($request.machine -and $machine -ne 'unknown' -and $machine -cne [string]$request.machine) {
+    if ($request.machine -ceq 'M2') { $script:identityFailure = $true }
+    $machine = NativeMachine $root $pidExpected $handles $requireExact
+    if (($machine -ceq 'M2' -or ($request.machine -and ($requireExact -or $machine -cne 'unknown'))) -and
+        $machine -cne [string]$request.machine) {
         $script:identityFailure = $true
         throw 'The selected native machine identity changed.'
     }
+    $script:identityFailure = $false
     $script:controlWait = $false
     return $machine
+}
+
+function AssertM2Image($pidExpected) {
+    $script:identityFailure = $true
+    $image = [string](Get-Process -Id $pidExpected).Path
+    if ([string]::IsNullOrWhiteSpace($image) -or
+        -not [string]::Equals($image, [string]$request.image_path, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The selected M2 executable path changed.'
+    }
+    $script:identityFailure = $false
 }
 
 function AssertAutomatic($root, $pidExpected, $handles) {
     $script:controlWait = $true
     $stateHandle = HandleOf $handles 'state'
     if (-not (Owned $root $stateHandle $pidExpected)) { throw 'A verified task-state label is required before an IR edit or Save.' }
+    if ($request.machine -ceq 'M2') { AssertLabelIdentity $root $pidExpected $stateHandle 'labelTaskStatus' }
     $state = ([BinderJetNativeProcess]::ReadText($root, $stateHandle, $pidExpected)).Trim()
     if ($state -notin @('AUTO','RUNNING')) { throw 'Automatic recipe updates require a fresh AUTO/RUNNING state.' }
     if ([BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) { throw 'The user is editing a target field; automatic Save is suspended.' }
     $script:controlWait = $false
 }
 
+function ReadSequenceInventory([scriptblock]$read, [bool]$retryVisibilityChange) {
+    try {
+        return & $read
+    } catch {
+        $message = $_.Exception.GetBaseException().Message
+        if (-not $retryVisibilityChange -or $message -cnotin @(
+                'A native discovery candidate is no longer a visible supported leaf.',
+                'A native leaf changed visibility/class during metadata collection.')) { throw }
+    }
+    # Restart the entire read after a transient leaf visibility change.
+    Start-Sleep -Milliseconds 100
+    return & $read
+}
+
 function ClickNavigation($root, $pidExpected, $handles, [string]$name) {
     $key = if ($name -eq 'btnSequences') { 'sequences' } else { throw 'Unsupported navigation.' }
     $button = HandleOf $handles $key
-    if ($button -eq [IntPtr]::Zero) { $button = [BinderJetNativeProcess]::FindNavigation($root, $pidExpected, $name) }
+    if ($button -eq [IntPtr]::Zero) {
+        $button = ReadSequenceInventory { [BinderJetNativeProcess]::FindNavigation($root, $pidExpected, $name) } ($request.machine -ceq 'M2')
+    }
     if ([BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) { throw 'The user is editing a target field; automatic page navigation is suspended.' }
     [BinderJetQueuedNavigation]::Click($root, $button, $pidExpected)
     Start-Sleep -Milliseconds 100
@@ -86,7 +173,7 @@ function FreshLogHint([string]$machine) {
     # Coordinates only, never temperature. Recheck inside this native-only
     # helper immediately before edit/Save: a layer can advance after Python's
     # preflight while the previous temperature remains valid in the row cache.
-    if ($machine -notin @('M1','S3') -or [string]::IsNullOrWhiteSpace([string]$request.image_path)) { return $null }
+    if ($machine -cnotin $machineCaptions -or [string]::IsNullOrWhiteSpace([string]$request.image_path)) { return $null }
     $stream = $null
     try {
         $directory = [IO.Path]::Combine([IO.Path]::GetDirectoryName([string]$request.image_path), 'Logs')
@@ -146,7 +233,7 @@ function AssertJobProof($proof, [int]$index) {
     $stream = $null; $sha = $null
     try {
         $directory = [IO.Path]::Combine([IO.Path]::GetDirectoryName([string]$request.image_path), 'Logs')
-        if ($request.machine -notin @('M1','S3') -or [string]::IsNullOrWhiteSpace($path) -or
+        if ($request.machine -cnotin $machineCaptions -or [string]::IsNullOrWhiteSpace($path) -or
             -not [string]::Equals([IO.Path]::GetFullPath([IO.Path]::GetDirectoryName($path)), [IO.Path]::GetFullPath($directory), [StringComparison]::OrdinalIgnoreCase)) { throw 'Job proof is outside the selected controller log directory.' }
         $selected=SelectJobProofLog $directory ([string]$request.machine)
         if ($null -eq $selected -or -not [string]::Equals($selected.FullName, [IO.Path]::GetFullPath($path), [StringComparison]::OrdinalIgnoreCase)) { StopObservation 'The selected controller job log changed.' }
@@ -503,7 +590,7 @@ function ScopedPreparedControl($root, $pidExpected, $handles) {
     $script:controlWait = $true
     AssertScopeProof $root $pidExpected $handles
     $machine = NativeMachine $root $pidExpected $handles
-    if ($machine -notin @('M1','S3') -or $machine -cne [string]$request.machine) { $script:identityFailure = $true; throw 'The selected machine identity changed.' }
+    if ($machine -cnotin $machineCaptions -or $machine -cne [string]$request.machine) { $script:identityFailure = $true; throw 'The selected machine identity changed.' }
     AssertAutomatic $root $pidExpected $handles
     $script:controlWait = $true
     $scope = HandleOf $handles 'scope'
@@ -564,7 +651,10 @@ function PreparedControl($root, $pidExpected, $records) {
         if ($null -ne $record) { $newHandles[$pair[0]] = [long]$record.hwnd }
     }
     $verifiedMachine = NativeMachine $root $pidExpected $newHandles
-    if ($verifiedMachine -notin @('M1','S3') -or ($request.machine -and $verifiedMachine -cne [string]$request.machine)) { if ($verifiedMachine -in @('M1','S3')) { $script:identityFailure = $true }; throw 'Control requires a verified exact M1/S3 native machine label.' }
+    if ($verifiedMachine -cnotin $machineCaptions -or ($request.machine -and $verifiedMachine -cne [string]$request.machine)) {
+        if ($verifiedMachine -cin $machineCaptions) { $script:identityFailure = $true }
+        throw 'Control requires an exact native machine label matching the selected machine.'
+    }
     $newHandles['scope_proof'] = ScopeProof $root $pidExpected $newHandles
     return @{success=$true;machine=$verifiedMachine;fields=$fields;field_map=$map;handles=$newHandles;setting=$fields['textBoxHeatingOutput']}
 }
@@ -576,6 +666,9 @@ try {
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
     ImportBundledBridge ([string]$request.bridge_path)
     if ($request.operation -eq 'discover') {
+        if ($request.expected_machine -ceq 'M2' -and [string]::IsNullOrWhiteSpace([string]$request.expected_image_path)) {
+            throw 'M2 reconnect requires the selected controller executable path.'
+        }
         $windows = New-Object 'Collections.Generic.List[object]'
         $complete=$true; $visited=0
         $instance = $null
@@ -587,25 +680,24 @@ try {
         foreach ($process in (Get-Process)) {
             if (++$visited -gt 4096) { $complete=$false;break }
             $title = [string]$process.MainWindowTitle; $name = [string]$process.ProcessName
+            if ($title -eq 'BinderJet Unified Launcher') { continue }
             if (($title + ' ' + $name) -notmatch '(?i)Binder\s*Jet|BinderJet|BinderjetController') { continue }
-            $window = $process.MainWindowHandle
-            if ($window -eq [IntPtr]::Zero) { $window = [BinderJetNativeProcess]::FindRoot([int]$process.Id) }
-            if ($window -eq [IntPtr]::Zero) { continue }
             $image = ''; try { $image = [string]$process.Path } catch { }
             if ($request.expected_image_path -and [string]::IsNullOrWhiteSpace($image)) { $complete=$false;continue }
             if ($request.expected_image_path -and -not [string]::Equals($image,[string]$request.expected_image_path,[StringComparison]::OrdinalIgnoreCase)) { continue }
+            $window = $process.MainWindowHandle
+            if ($window -eq [IntPtr]::Zero) { $window = [BinderJetNativeProcess]::FindRoot([int]$process.Id) }
+            if ($window -eq [IntPtr]::Zero) { continue }
             $machine = 'unknown'
-            if ($null -ne $instance -and [int]$instance.processId -eq $process.Id -and [string]$instance.machineName -in @('M1','S3')) { $machine = [string]$instance.machineName }
-            if ($machine -eq 'unknown') { $machine = MachineKind ($title + ' ' + [IO.Path]::GetFileName($image)) }
-            if ($machine -eq 'unknown' -and [BinderJetQueuedNavigation]::Responsive($window,[int]$process.Id,100)) {
-                try { $machine = [BinderJetNativeProcess]::IdentifyMachine($window, [int]$process.Id) } catch { }
+            if ([BinderJetQueuedNavigation]::Responsive($window,[int]$process.Id,100)) {
+                try { $machine = DiscoverNativeMachine $window ([int]$process.Id) ($request.expected_machine -ceq 'M2') } catch { }
             }
-            if ($request.expected_machine) {
-                # Captions/filenames/registry hints cannot prove uniqueness of
-                # the machine partition during automatic reconnection.
-                $machine='unknown'
-                if ([BinderJetQueuedNavigation]::Responsive($window,[int]$process.Id,100)) {
-                    try { $machine=[BinderJetNativeProcess]::IdentifyMachine($window,[int]$process.Id) } catch { }
+            # Only a native label proves the reconnect partition or identifies M2.
+            if (-not $request.expected_machine -and $machine -ceq 'unknown') {
+                if ($null -ne $instance -and [int]$instance.processId -eq $process.Id -and [string]$instance.machineName -in @('M1','S3')) {
+                    $machine = [string]$instance.machineName
+                } else {
+                    $machine = MachineKind ($title + ' ' + [IO.Path]::GetFileName($image))
                 }
             }
             if ($request.expected_machine -and $machine -eq 'unknown') { $complete=$false }
@@ -615,26 +707,42 @@ try {
         }
         $response = @{success=$true;windows=@($windows.ToArray());complete=$complete}
     } else {
+        $readOnly = $request.operation -in @('validate','read_status')
+        $isM2 = $request.machine -ceq 'M2'
+        if (-not $readOnly -and $request.machine -cnotin $machineCaptions) {
+            throw 'Sequence operations require M1, M2 or S3.'
+        }
         $root = [IntPtr][long]$request.hwnd; $pidExpected = [int]$request.pid; $handles = $request.handles
-        # Identity validation does not enter the target window procedure.
+        # Validate ownership before any target window messages.
         $script:identityFailure = $true
         [BinderJetNativeProcess]::ValidateWindow($root, $pidExpected)
         $script:identityFailure = $false
-        $machine = if ($request.operation -eq 'validate') { [string]$request.machine } elseif ($request.operation -eq 'recover_control' -and $null -ne (ValueOf $handles 'scope_proof')) {
+        if ($isM2) { AssertM2Image $pidExpected }
+        if ($request.operation -eq 'validate') {
+            $handles = @{}
+            if ($isM2) {
+                $script:identityFailure = $true
+                $label = VisibleMachineLabel $root $pidExpected @([BinderJetNativeProcess]::Enumerate($root, $pidExpected))
+                if ($null -eq $label) { throw 'The exact M2 machine label could not be verified.' }
+                $handles['machine'] = [long]$label.hwnd
+            }
+        }
+        $requireExact = $isM2 -or -not $readOnly
+        $machine = if ($request.operation -eq 'validate' -and -not $isM2) { [string]$request.machine } elseif ($request.operation -eq 'recover_control' -and $null -ne (ValueOf $handles 'scope_proof')) {
             # Validate exact cached global handles first; NativeMachine otherwise
             # allows visible-root discovery when a machine handle is missing.
             $script:controlWait = $true
             AssertGlobalProof $root $pidExpected $handles
-            CheckMachine $root $pidExpected $handles
+            CheckMachine $root $pidExpected $handles $false
         } elseif ($request.operation -eq 'recover_control') {
-            try { CheckMachine $root $pidExpected $handles } catch {
+            try { CheckMachine $root $pidExpected $handles $requireExact } catch {
                 if ($script:identityFailure) { throw }
-                CheckMachine $root $pidExpected @{}
+                CheckMachine $root $pidExpected @{} $requireExact
             }
-        } else { CheckMachine $root $pidExpected $handles }
+        } else { CheckMachine $root $pidExpected $handles $requireExact }
         switch ([string]$request.operation) {
             'validate' {
-                $response = @{success=$true;machine=$machine;handles=@{}}
+                $response = @{success=$true;machine=$machine;handles=$handles}
             }
             'read_status' {
                 $script:controlWait = $true
@@ -643,22 +751,19 @@ try {
                     $null -eq (ValueOf $handles 'scope_proof')) {
                     # Rebound endpoints have no cached controls yet. Discover
                     # exact global labels read-only; do not enter any page.
-                    $records=@(foreach ($candidate in @([BinderJetNativeProcess]::Enumerate($root, $pidExpected))) {
-                        if ([string]$candidate.class_name -notmatch '(?i)STATIC') { continue }
-                        $leaf=[BinderJetLeafMetadata]::LeafIdentity($root,[IntPtr][long]$candidate.hwnd,$pidExpected)
-                        if ([string]$leaf.id -in @('labelTaskStatus','labelMachineName')) {
-                            @{hwnd=$candidate.hwnd;id=[string]$leaf.id;class_name=$candidate.class_name;visible=$true}
-                        }
-                    })
+                    $controls = @([BinderJetNativeProcess]::Enumerate($root, $pidExpected))
+                    $captions = @()
+                    if ($isM2) { $captions = $machineCaptions + $m2StatusCaptions }
+                    $records = @(VisibleGlobalLabels $root $pidExpected $controls $captions)
                     $record=UniqueVisibleRecord $records 'labelTaskStatus' $true
-                    if ([string]$record.class_name -notmatch '(?i)STATIC') { throw 'The task-state control is not a native label.' }
                     $stateHandle=[IntPtr][long]$record.hwnd
                     $machineRecord=UniqueVisibleRecord $records 'labelMachineName' $true
                     $handles=@{state=$stateHandle.ToInt64();machine=[long]$machineRecord.hwnd}
-                    $machine=CheckMachine $root $pidExpected $handles
+                    $machine=CheckMachine $root $pidExpected $handles $requireExact
                 }
                 $script:controlWait = $true
                 if (-not (Owned $root $stateHandle $pidExpected)) { throw 'The audited task-state label is unavailable.' }
+                if ($isM2) { AssertLabelIdentity $root $pidExpected $stateHandle 'labelTaskStatus' }
                 $state = ([BinderJetNativeProcess]::ReadText($root, $stateHandle, $pidExpected)).Trim()
                 $response = @{success=$true;machine=$machine;state=$state;handles=$handles}
             }
@@ -669,7 +774,7 @@ try {
                 $response = @{success=$true;machine=$machine;entered=$true}
             }
             'metadata' {
-                $response = @{success=$true;records=@(SequenceMetadata $root $pidExpected)}
+                $response = @{success=$true;records=@(ReadSequenceInventory { SequenceMetadata $root $pidExpected } $isM2)}
             }
             'prepare_control' {
                 $records = @($request.metadata | Where-Object { $null -ne $_ })
@@ -717,6 +822,10 @@ try {
                 $script:controlWait = $false
                 $desired = FiniteNumber ([string]$request.power)
                 if ($desired -lt 0 -or $desired -gt 100) { throw 'IR recipe power must be in 0..100.' }
+                if ($isM2 -and $desired -lt 0.3) {
+                    $script:controlWait = $true
+                    throw 'M2 automatic heating requires at least 0.3 percent IR power.'
+                }
                 if ([string]::IsNullOrWhiteSpace([string]$request.edit_marker) -or [string]::IsNullOrWhiteSpace([string]$request.save_marker)) { throw 'Write-ahead edit/Save markers are required.' }
                 $script:controlWait = $true
                 [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected)

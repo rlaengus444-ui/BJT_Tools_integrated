@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import ttk
 from suite_theme import COLORS, FONTS, ThemeManager
 
+from ir_feedback.adapter_contracts import SUPPORTED_MACHINES
 from ir_feedback.standalone_ir import ThermalFeedbackWindow, write_error_log
 from ir_feedback.session import SessionController
 from ir_feedback.excel_workbook import WorkbookSpec
@@ -44,6 +45,7 @@ def _offline_runner(*args, **kwargs):
 class App(ThermalFeedbackWindow):
     # The suite keeps pumping until owned workers/helpers and archives retire.
     CLOSE_GRACE_SECONDS = float('inf')
+    machine_choices = SUPPORTED_MACHINES
 
     def _build(self):
         super()._build()
@@ -190,10 +192,13 @@ class App(ThermalFeedbackWindow):
 
     def restore_input_state(self, state):
         if not isinstance(state, dict): return
-        for key, variable in (('machine', self.machine), ('target', self.target_temperature),
-                              ('maximum_ir', self.maximum_ir_percent)):
+        machine = state.get('machine')
+        if isinstance(machine, str) and machine in self.machine_choices and machine != self.machine.get():
+            self.machine.set(machine)
+            self._populate_hosts()
+        for key, variable in (('target', self.target_temperature), ('maximum_ir', self.maximum_ir_percent)):
             value = state.get(key)
-            if isinstance(value, str) and (key != 'machine' or value in ('M1', 'S3')): variable.set(value)
+            if isinstance(value, str): variable.set(value)
             elif key == 'maximum_ir' and key in state:
                 variable.set('')
         for key, attribute in (('custom_excel', '_custom_excel_path'), ('custom_json', '_custom_json_path')):

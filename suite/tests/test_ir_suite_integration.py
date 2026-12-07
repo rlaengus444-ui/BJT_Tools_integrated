@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import ir_feedback_tool as integration
+from ir_feedback.adapter_contracts import MachineWindow
 from ir_feedback.excel_workbook import PreparedWorkbook, WorkbookSpec
 from ir_feedback.plot_archive import PlotArchive
 from ir_feedback.layer_charts import LayerPoint
@@ -465,12 +466,34 @@ class IntegratedViewTests(unittest.TestCase):
         self.assertIsNone(view.slice_panel.debounce)
 
     def test_restored_unknown_algorithm_and_machine_do_not_create_live_authority(self):
-        self.view.restore_input_state({'algorithm': 'unknown', 'machine': 'M2', 'connected': True,
+        self.view.restore_input_state({'algorithm': 'unknown', 'machine': 'R1', 'connected': True,
                                        'pid': 111, 'active_dataset': {'fake': True}})
         self.assertEqual(self.view.algorithm_type.get(), integration.BUILTIN_LABEL)
         self.assertEqual(self.view.machine.get(), 'M1')
         self.assertIsNone(self.controller.thread)
         self.assertIsNone(self.view.slice_panel.active_dataset)
+
+    def test_m2_selection_uses_the_existing_auto_mode_through_the_integrated_view(self):
+        target = MachineWindow('M2', 123, 456, 'BinderJet Controller fixture', 'C:/fixture/Operator.exe')
+        self.discoverer.return_value = [target]
+        self.view.search()
+        self.pump_until(lambda: self.view.target_map.get(self.view.host.get()) == target)
+        self.assertEqual(('M1', 'M2', 'S3'), self.view.machine_box['values'])
+        self.assertEqual('M2', self.view.machine.get())
+        self.assertEqual('UI 자동 적용', self.view.mode.get())
+        with mock.patch.object(self.controller, 'connect', return_value=False) as connect:
+            self.view.mode.set('알 수 없는 모드')
+            self.view.connect()
+            connect.assert_not_called()
+            self.view.mode.set('UI 자동 적용')
+            self.view.connect()
+        options = connect.call_args.args[0]
+        self.assertEqual((target, 'control'), (options.target, options.mode))
+        before = self.view.input_state()
+        self.view.restore_input_state({'machine': 'M1'})
+        self.view.restore_input_state(before)
+        self.assertEqual(('M2', 'UI 자동 적용'), (self.view.machine.get(), self.view.mode.get()))
+        self.assertIsNone(self.controller.thread)
 
     def test_shutdown_waits_for_worker_discovery_slice_and_excel_fence_separately(self):
         view = self.view

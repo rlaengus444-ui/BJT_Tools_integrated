@@ -215,7 +215,9 @@ Python과 .NET 설치가 필요하지 않습니다. _internal 폴더를 함께 �
 리코터 시뮬레이터에서 두 롤러 앞 파우더의 단면과 높이 그래프를 확인할 수 있습니다.
 IR 피드백 제어에는 이미지 회복제어 Excel 계산시트가 포함됩니다.
 이미지 회복제어와 사용자 Excel 수식에는 설치된 Microsoft Excel 데스크톱이 필요합니다.
-IR 지원 장비는 M1·S3이며 연결 버튼을 눌러야 시작합니다. M2는 지원하지 않습니다.
+IR 지원 장비는 M1·M2·S3입니다. 장비와 BJTController 창을 선택하고 연결을 누릅니다.
+M2는 바탕화면 Monitoring의 현재 런 CSV에서 T_recoating을 읽고 다음 층의 Heating output을 계산합니다.
+M2의 계산값이 0.3% 미만이면 기존 출력 설정을 유지합니다. 출력 저장은 모의 컨트롤러에서 검증했습니다.
 기본 간격은 0mm이며 표면 접촉은 항상 FAIL입니다. 입력 파일은 변경하지 않습니다.
 검사된 원본 형상을 그대로 유지하는 연결면 정리 결과는 화면·JSON·HTML에 표시합니다.
 명령줄은 BJT_명령줄.exe --tool chitu_checker 작업.chitubox --min-gap-mm 1 --json 결과.json --html 결과.html

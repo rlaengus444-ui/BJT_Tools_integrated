@@ -15,9 +15,9 @@ import re
 import time
 
 try:
-    from .adapter_contracts import AdapterError, MachineWindow
+    from .adapter_contracts import AdapterError, MachineWindow, SUPPORTED_MACHINES
 except ImportError:
-    from .adapter_contracts import AdapterError, MachineWindow
+    from .adapter_contracts import AdapterError, MachineWindow, SUPPORTED_MACHINES
 
 
 class CsvSourceError(AdapterError):
@@ -154,7 +154,7 @@ class JobLog:
         return max(candidates, key=lambda item: (item.stat().st_mtime_ns, str(item)))
 
     def read(self) -> JobContext:
-        if self.target.machine not in {"M1", "S3"} or not self.target.image_path:
+        if self.target.machine not in SUPPORTED_MACHINES or not self.target.image_path:
             raise JobLogReadUnavailable("unsupported target")
         folder = Path(self.target.image_path).parent / "Logs"
         fields = ("context", "path", "identity", "offset", "pending", "last_stat", "window_start", "window_hash", "incarnation")

@@ -16,6 +16,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Mapping
 
+from .adapter_contracts import SUPPORTED_MACHINES
+
 MAXIMUM_OWNER_FILE_BYTES = 256 * 1024
 MAXIMUM_OWNER_FILES = 64
 MAXIMUM_CONFIG_BYTES = 4 * 1024 * 1024
@@ -43,6 +45,7 @@ class SequencePersistenceSnapshot:
     sha256: str
     mtime_ns: int
     non_ir: Mapping[str, object]
+    require_double: bool = False
 
     @property
     def file_path(self) -> str:
@@ -131,7 +134,7 @@ def _inventory(directory: Path):
     return files
 
 
-def _read(path: Path) -> SequencePersistenceSnapshot:
+def _read(path: Path, *, require_double: bool = False) -> SequencePersistenceSnapshot:
     try:
         inventory = _inventory(path.parent)
         values: dict[str, object] = {}
@@ -150,7 +153,7 @@ def _read(path: Path) -> SequencePersistenceSnapshot:
             if owner_path != path:
                 continue
             ir_raw, ir_stat = raw, stat
-            power = _ir_value(entries)
+            power = _ir_value(entries, require_double=require_double)
         after_inventory = _inventory(path.parent)
         if inventory != after_inventory:
             raise PersistenceUnavailable("Owner parameter files changed during the aggregate read.")
@@ -169,14 +172,16 @@ def _read(path: Path) -> SequencePersistenceSnapshot:
     if ir_raw is None or power is None:
         raise PersistenceUnavailable("The saved BJT parameter file disappeared during verification.")
     return SequencePersistenceSnapshot(str(path), power, hashlib.sha256(ir_raw).hexdigest(),
-                                       ir_stat.st_mtime_ns, values)
+                                       ir_stat.st_mtime_ns, values, require_double)
 
 
-def _ir_value(entries) -> float:
+def _ir_value(entries, *, require_double: bool = False) -> float:
     power = None
     for entry in entries:
         scope, name = entry.get("Scope"), entry.get("Name")
         if scope == IR_SCOPE and name == IR_NAME:
+            if require_double and entry.get("Type") != "DoubleParameter":
+                raise PersistenceUnavailable("M2 requires a saved DoubleParameter IR setting.")
             value = entry.get("Value")
             if isinstance(value, bool) or not isinstance(value, (str, int, float)):
                 raise PersistenceUnavailable("The saved IR setting is not numeric.")
@@ -195,22 +200,28 @@ def _ir_value(entries) -> float:
 def capture(target) -> SequencePersistenceSnapshot | None:
     """Read only known existing config paths derived from the selected process image.
 
-    The canonical Operator layout uses Machines/<machine>/Configs. The exact
-    Configs sibling is the source's non-activated runtime layout fallback. When
-    both exist their ownership is ambiguous, so neither is selected implicitly.
+    The canonical Operator layout uses Machines/<machine>/Configs. M2 uses
+    that machine-scoped path. The older layouts also accept a sole Configs
+    sibling for a non-activated runtime.
     """
     machine = str(target.machine).upper()
     image = Path(target.image_path or "")
-    if machine not in ("M1", "S3") or not image.is_absolute():
+    if machine not in SUPPORTED_MACHINES or not image.is_absolute():
         return None
     directory = image.parent
-    candidates = [directory / "Machines" / machine / "Configs" / "BJT.parameters.json",
-                  directory / "Configs" / "BJT.parameters.json"]
+    candidates = [directory / "Machines" / machine / "Configs" / "BJT.parameters.json"]
+    if machine != "M2":
+        candidates.append(directory / "Configs" / "BJT.parameters.json")
     existing = [path for path in candidates if path.is_file()]
     if not existing:
         return None
     if len(existing) != 1:
         raise PersistenceUnavailable("Multiple existing BJT config layouts are ambiguous.")
+    if machine == "M2":
+        expected_directory = directory.resolve() / "Machines" / "M2" / "Configs"
+        if existing[0].parent.resolve() != expected_directory:
+            raise PersistenceUnavailable("The M2 settings directory is outside its selected layout.")
+        return _read(existing[0], require_double=True)
     return _read(existing[0])
 
 
@@ -227,7 +238,7 @@ def verify_after(before: SequencePersistenceSnapshot | None, power: int | float,
     last_error = None
     while True:
         try:
-            current = _read(Path(before.path))
+            current = _read(Path(before.path), require_double=before.require_double)
             if current.non_ir != before.non_ir:
                 raise PersistenceMismatch("Non-IR owner parameters changed during Sequence Save.")
             if math.isclose(current.power, power, rel_tol=0, abs_tol=1e-9):

@@ -1,14 +1,18 @@
-"""Fail-closed pre-edit audit of every Sequences field saved by M1/S3.
+"""Fail-closed pre-edit audit of every supported Sequences field saved by BinderJet.
 
 Bindings copied from unchanged LegacySequenceParameterWorkspace.Shared.cs
 CreateTextBindings/CreateToggleBindings and BjtMachineSequences policy.
-Both audited profiles: bidirectional scanning -> TwoLane; OutputPurge cleaning.
+The audited profiles use TwoLane printing positions and OutputPurge cleaning.
 No source loading, UI invocation, parameter write or automatic Load occurs here.
 """
 
 from decimal import Decimal, InvalidOperation
 from collections.abc import Mapping
+import hashlib
+import json
 import re
+
+from .adapter_contracts import SUPPORTED_MACHINES
 
 
 class SequenceFieldAuditError(ValueError):
@@ -92,6 +96,31 @@ FIELD_BINDINGS = {'checkBoxAdaptiveHeating': ('Printing', 'AdaptiveRecoatingSpee
  'textBoxTransferDuration': ('Printing', 'CarrierToHopperDuration', 'text'),
  'textBoxVibrationDuration': ('Printing', 'HopperVibratorDuration', 'text')}
 
+# M2 carrier refill and foundation bindings from BinderJet.Unified aa50e5bb.
+M2_FIELD_BINDINGS = {
+    'textBoxVibrationDuration': ('Printing', 'CarrierVibratorDurationMs', 'text'),
+    'textBoxCarrierScrewDuration': ('Printing', 'CarrierScrewDurationMs', 'text'),
+    'textBoxCarrierSettlingDuration': ('Printing', 'CarrierSettlingDurationMs', 'text'),
+    'textBoxCarrierGateDuration': ('Printing', 'CarrierGateOpenDurationMs', 'text'),
+    'checkBoxFoundationHeater1': ('Printing', 'FoundationHeatingUseHeater1', 'toggle'),
+    'checkBoxFoundationHeater2': ('Printing', 'FoundationHeatingUseHeater2', 'toggle'),
+}
+
+# Save reserializes the M2 runtime's owner parameters. Check the typed identities
+# for the audited aa50e5bb profile, including parameters absent from Sequences.
+# Digests exclude recipe values and Heating output, which capture checks itself.
+M2_OWNER_SCHEMA = {
+    'bjt.parameters.json': '40b4d36be186ea4c04302e2dafe4b65b6e025278461d97a5d9f5617038926882',
+    'gainmpc.parameters.json': 'ee661641fb7fa9e0b825ed1db905e85a20371b387762face19577d80ee37c355',
+    'machineprofile.parameters.json': 'cb961db3b17c19b00abdcc4f4dfccd226ed59fe22ccfe8a244c6b9700cea4cf8',
+    'meteor.parameters.json': 'c63e98238d2609e9202491efb531be8960b7dbde0f66f12fd58b1cfe5f1318b5',
+    'scale.parameters.json': '5b768424960aab6fdf6da1564c71bff78d4fd75938892b97e1e4cf326c034d0c',
+    'spr1.parameters.json': '2eac1a9a6c39294020c3e70952551c65f5f38270a2ce173d67e46085d4e5b0e3',
+    'thermometer.parameters.json': '38b7773e3e2b954341984cf72620323adaffe2dbf0631981997362ce03d3b8fe',
+    'tk4s.parameters.json': '8f8e6b333d75f2a16defdb769c628a78bb5bad3e61a5daf876c1929af9f226d2',
+    'webcamera.parameters.json': '1ec023b301daafc97b358044e6993b3101bc4bcef42eb5f0784a17d23b67039f',
+}
+
 # These controls appear in the original SequenceView but are not included in
 # CreateTextBindings/CreateToggleBindings, so Save does not commit their values.
 UNBOUND_FIELDS = frozenset({
@@ -102,14 +131,16 @@ UNBOUND_FIELDS = frozenset({
 
 
 def field_bindings(machine):
-    if machine not in ("M1", "S3"):
-        raise SequenceFieldAuditError("M1/S3 외 장비의 Sequence 저장 매핑은 지원하지 않습니다.")
+    if machine not in SUPPORTED_MACHINES:
+        raise SequenceFieldAuditError("이 장비의 Sequence 저장 매핑은 지원하지 않습니다.")
     result = dict(FIELD_BINDINGS)
-    # Neither M1 nor S3 declares the adaptive-recoating recipe fragment.
+    # The supported machines do not declare the adaptive-recoating recipe fragment.
     result.pop("checkBoxAdaptiveHeating")
-    if machine == "M1":
-        # M1 material.adapter has no spreadingRollerRpmSource.
+    if machine in ("M1", "M2"):
         result.pop("textBoxSpreadingRollerRpm")
+    if machine == "M2":
+        result.pop("textBoxFeederRetractionDegrees")
+        result.update(M2_FIELD_BINDINGS)
     return result
 
 
@@ -159,6 +190,20 @@ def _parameter_index(persisted):
     return index
 
 
+def _m2_owner_schema(non_ir):
+    owners = {}
+    for identity, typed_value in non_ir.items():
+        owner, *parts = identity.split("\x1f")
+        entries = owners.setdefault(owner, [])
+        if len(parts) == 2:
+            entries.append((*parts, typed_value[0]))
+    return {
+        owner: hashlib.sha256(json.dumps(sorted(entries), ensure_ascii=True,
+                                         separators=(",", ":")).encode("ascii")).hexdigest()
+        for owner, entries in owners.items()
+    }
+
+
 def assert_fields_match_persisted(fields, persisted, machine):
     """Reject any unsaved non-IR field before admitting an automatic UI Save.
 
@@ -177,6 +222,12 @@ def assert_fields_match_persisted(fields, persisted, machine):
     if missing:
         raise SequenceFieldAuditError("UI에서 누락된 저장 필드: " + ", ".join(sorted(missing)))
     parameters = _parameter_index(persisted)
+    if machine == "M2":
+        owners = _m2_owner_schema(persisted.non_ir)
+        if owners != M2_OWNER_SCHEMA:
+            detail = ", ".join(sorted(owner for owner in owners.keys() | M2_OWNER_SCHEMA.keys()
+                                      if owners.get(owner) != M2_OWNER_SCHEMA.get(owner)))
+            raise SequenceFieldAuditError("M2 저장 설정 파일 구성을 확인해야 합니다. " + detail)
     for field, (scope, name, kind) in bindings.items():
         if field == "textBoxHeatingOutput":
             expected_type, saved = "DoubleParameter", persisted.power

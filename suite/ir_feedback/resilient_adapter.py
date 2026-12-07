@@ -9,14 +9,14 @@ from dataclasses import replace
 try:
     from .adapter_contracts import (AdapterError, AmbiguousWriteError, SaveConfirmationPending, ControlSuspended,
         ControlUnavailable, ObservationSuspended, TargetIdentityError, ReadTransportError,
-        ProtocolError, UiSnapshot)
+        ProtocolError, UiSnapshot, SUPPORTED_MACHINES)
     from .csv_source import MonitoringCsvReader, CsvSourceError, CsvReadUnavailable
     from .windows_ui_adapter import WindowsUiAdapter
     from .sequence_persistence import PersistenceUnavailable
 except ImportError:
     from .adapter_contracts import (AdapterError, AmbiguousWriteError, SaveConfirmationPending, ControlSuspended,
         ControlUnavailable, ObservationSuspended, TargetIdentityError, ReadTransportError,
-        ProtocolError, UiSnapshot)
+        ProtocolError, UiSnapshot, SUPPORTED_MACHINES)
     from .csv_source import MonitoringCsvReader, CsvSourceError, CsvReadUnavailable
     from .windows_ui_adapter import WindowsUiAdapter
     from .sequence_persistence import PersistenceUnavailable
@@ -106,7 +106,7 @@ class ResilientUiAdapter:
             self._initial_recovery_grant = False
             self._initial_prepare_allowed = False
             raise TargetIdentityError('기존 관측 대상이 변경되었습니다.')
-        if not target.image_path or target.machine not in {'M1', 'S3'}:
+        if not target.image_path or target.machine not in SUPPORTED_MACHINES:
             self._initial_recovery_grant = False
             self._initial_prepare_allowed = False
             raise TargetIdentityError('장비와 실행 파일 경로를 확인해야 합니다.')
@@ -484,11 +484,12 @@ class ResilientUiAdapter:
             else:
                 self._raw.suspend_control(snap.invalid_reason or '유효하지 않은 온도')
             self._needs_baseline, self._baseline = True, None
-        native_auto = snap.machine_state.strip().upper() in {'AUTO', 'RUNNING'}
-        if self._prepared_mode != 'control' and snap.run_key:
+        observed_state = snap.machine_state
+        native_auto = observed_state.strip().upper() in {'AUTO', 'RUNNING'}
+        if self._prepared_mode != 'control' and (snap.run_key or snap.target.machine == 'M2'):
             try:
-                native_state = self._raw.read_native_state(stop_event)
-                native_auto = native_state.strip().upper() in {'AUTO', 'RUNNING'}
+                observed_state = self._raw.read_native_state(stop_event)
+                native_auto = observed_state.strip().upper() in {'AUTO', 'RUNNING'}
             except ControlSuspended as exc:
                 self.suspend_control(str(exc))
                 return self._offline()
@@ -545,6 +546,7 @@ class ResilientUiAdapter:
         else:
             reason = snap.control_unavailable_reason
         result = replace(snap, target=self._target, actual_target=self.current_target,
+            machine_state=observed_state if snap.target.machine == 'M2' else snap.machine_state,
             control_available=ready, control_epoch=self._epoch,
             control_unavailable_reason=reason,
             control_recoverable=not ready and not bool(self._sticky), actuation_barrier=bool(self._sticky))

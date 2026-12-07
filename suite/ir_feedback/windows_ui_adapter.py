@@ -22,15 +22,15 @@ from pathlib import Path
 from typing import Callable
 
 try:
-    from .adapter_contracts import AdapterError, AmbiguousWriteError, SaveConfirmationPending, ControlUnavailable, ControlSuspended, ObservationSuspended, ObservationExpired, TargetIdentityError, UiReadTimeout, ReadTransportError, ProtocolError, MachineWindow, UiSnapshot
+    from .adapter_contracts import AdapterError, AmbiguousWriteError, SaveConfirmationPending, ControlUnavailable, ControlSuspended, ObservationSuspended, ObservationExpired, TargetIdentityError, UiReadTimeout, ReadTransportError, ProtocolError, MachineWindow, UiSnapshot, SUPPORTED_MACHINES
     from . import sequence_persistence
     from .sequence_field_audit import assert_fields_match_persisted, SequenceFieldAuditError
-    from .csv_source import MonitoringCsvReader
+    from .csv_source import CsvSnapshot, JobContext, JobLogReadUnavailable, MonitoringCsvReader
 except ImportError:
-    from .adapter_contracts import AdapterError, AmbiguousWriteError, SaveConfirmationPending, ControlUnavailable, ControlSuspended, ObservationSuspended, ObservationExpired, TargetIdentityError, UiReadTimeout, ReadTransportError, ProtocolError, MachineWindow, UiSnapshot
+    from .adapter_contracts import AdapterError, AmbiguousWriteError, SaveConfirmationPending, ControlUnavailable, ControlSuspended, ObservationSuspended, ObservationExpired, TargetIdentityError, UiReadTimeout, ReadTransportError, ProtocolError, MachineWindow, UiSnapshot, SUPPORTED_MACHINES
     from . import sequence_persistence
     from .sequence_field_audit import assert_fields_match_persisted, SequenceFieldAuditError
-    from .csv_source import MonitoringCsvReader
+    from .csv_source import CsvSnapshot, JobContext, JobLogReadUnavailable, MonitoringCsvReader
 
 
 _NON_IR_OPERATIONS = frozenset({"discover", "validate", "read_status", "metadata",
@@ -56,7 +56,7 @@ def _number(value: object) -> float | None:
 
 def _log_layer_hint(target: MachineWindow) -> tuple[int | None, str | None]:
     """Read an existing log tail only; it supplies coordinates, never temperature."""
-    if target.machine not in {"M1", "S3"} or not target.image_path:
+    if target.machine not in SUPPORTED_MACHINES or not target.image_path:
         return None, None
     directory = Path(target.image_path).parent / "Logs"
     try:
@@ -98,12 +98,16 @@ class WindowsUiAdapter:
     _unretired_directory = None
     _save_barrier = None
     MINIMUM_POLL_SECONDS = 0.25
+    STATUS_POLL_SECONDS = 1.0
     RECOVERY_INTERVAL_SECONDS = 1.0
 
-    def __init__(self, helper_timeout: float = 3.0, *, runner: Callable | None = None, source_factory=MonitoringCsvReader):
-        if not 0.1 <= helper_timeout <= 10:
+    def __init__(self, helper_timeout: float | None = None, *, runner: Callable | None = None, source_factory=MonitoringCsvReader):
+        if helper_timeout is not None and not 0.1 <= helper_timeout <= 10:
             raise ValueError("UI helper timeout must be in 0.1..10 seconds.")
-        self.helper_timeout = float(helper_timeout)
+        self.helper_timeout = 3.0 if helper_timeout is None else float(helper_timeout)
+        self._discovery_timeout = 6.0 if helper_timeout is None else self.helper_timeout
+        self._m2_audit_timeout = 15.0 if helper_timeout is None else self.helper_timeout
+        self._m2_status_timeout = 5.0 if helper_timeout is None else self.helper_timeout
         self._runner = runner
         self._apply_admission_gate = None
         self._source_factory = source_factory
@@ -169,7 +173,7 @@ class WindowsUiAdapter:
         for row in response.get("windows", []):
             try:
                 machine = str(row.get("machine", "unknown")).upper()
-                result.append(MachineWindow(machine if machine in {"M1", "S3"} else "unknown", int(row["pid"]), int(row["hwnd"]), str(row.get("title", "")), str(row.get("image_path", ""))))
+                result.append(MachineWindow(machine if machine in SUPPORTED_MACHINES else "unknown", int(row["pid"]), int(row["hwnd"]), str(row.get("title", "")), str(row.get("image_path", ""))))
             except (KeyError, TypeError, ValueError):
                 continue
         return result
@@ -178,9 +182,13 @@ class WindowsUiAdapter:
         self._check_stopped(stop_event)
         if target.pid <= 0 or target.hwnd <= 0:
             raise AdapterError("유효한 원본 프로그램 창을 선택해야 합니다.")
-        response = self._request({"operation": "validate", "pid": target.pid, "hwnd": target.hwnd, "machine": target.machine}, stop_event)
+        request = {"operation": "validate", "pid": target.pid, "hwnd": target.hwnd, "machine": target.machine}
+        if target.machine == "M2":
+            request["image_path"] = target.image_path
+        response = self._request(request, stop_event)
         reported = str(response.get("machine", "unknown")).upper()
-        if target.machine in {"M1", "S3"} and reported in {"M1", "S3"} and reported != target.machine:
+        if ((target.machine == "M2" and reported != "M2") or
+                (target.machine in SUPPORTED_MACHINES and reported in SUPPORTED_MACHINES and reported != target.machine)):
             raise TargetIdentityError("선택한 창의 장비 종류가 변경되었습니다. 다시 검색하세요.")
         with self._lock:
             self._generation += 1
@@ -220,14 +228,14 @@ class WindowsUiAdapter:
             raise AdapterError("먼저 원본 프로그램 창에 연결하세요.")
         if mode != "control":
             return
-        if target.machine not in {"M1", "S3"}:
-            raise ControlUnavailable("M1/S3 장비 종류가 확인된 창에서만 자동 적용할 수 있습니다.")
+        if target.machine not in SUPPORTED_MACHINES:
+            raise ControlUnavailable("M1·M2·S3 장비 종류가 확인된 창에서만 자동 적용할 수 있습니다.")
         before = sequence_persistence.capture(target)
         if before is None:
             raise ControlUnavailable("기존 IR 저장 파일을 찾을 수 없어 Save 결과를 확인할 수 없습니다.")
         common = {"pid": target.pid, "hwnd": target.hwnd, "machine": target.machine, "image_path": target.image_path, "_generation": generation}
         entered = self._request(dict(common, operation="enter_sequence", handles=handles), stop_event)
-        metadata = self._request(dict(common, operation="metadata"), stop_event)
+        metadata = self._request(dict(common, operation="metadata", handles=handles), stop_event)
         if not entered.get("entered", False):
             present = {str(item.get("id")) for item in metadata.get("records", [])
                        if isinstance(item, dict) and item.get("visible") and item.get("id") in {"textBoxHeatingOutput", "btnSave"}}
@@ -235,7 +243,7 @@ class WindowsUiAdapter:
                 raise ControlUnavailable("Sequence 입력 화면이 불완전하여 재입장하거나 저장하지 않고 중단했습니다.")
             if not present:
                 self._request(dict(common, operation="enter_sequence", handles=handles, force_sequence=True), stop_event)
-                metadata = self._request(dict(common, operation="metadata"), stop_event)
+                metadata = self._request(dict(common, operation="metadata", handles=handles), stop_event)
         # The metadata client must exit before native field operations or
         # showing the large virtual Process table again.
         response = self._request(dict(common, operation="prepare_control", metadata=metadata.get("records", []), handles=handles), stop_event)
@@ -410,36 +418,50 @@ class WindowsUiAdapter:
         with self._lock:
             target, generation = self._target, self._generation
             handles = dict(self._native_handles)
-        if target is None:
-            raise TargetIdentityError("원본 프로그램에 연결되어 있지 않습니다.")
-        response = self._request({"operation": "read_status", "pid": target.pid,
+            if target is None:
+                raise TargetIdentityError("원본 프로그램에 연결되어 있지 않습니다.")
+            if target.machine == "M2" and time.monotonic() - self._status_at < self.STATUS_POLL_SECONDS:
+                return self._machine_state
+        request = {"operation": "read_status", "pid": target.pid,
             "hwnd": target.hwnd, "machine": target.machine, "handles": handles,
             "bootstrap_status": not bool(handles.get('state')),
-            "_generation": generation}, stop_event)
+            "_generation": generation}
+        if target.machine == "M2":
+            request["image_path"] = target.image_path
+        response = self._request(request, stop_event)
+        if target.machine == "M2" and response.get("machine") != "M2":
+            raise TargetIdentityError("선택한 M2 창의 장비 종류를 다시 확인할 수 없습니다.")
+        state = str(response.get("state", "unknown"))
         with self._lock:
             if self._generation != generation or self._target != target:
                 raise TargetIdentityError('운전 상태 확인 중 연결 대상이 변경되었습니다.')
             if not handles.get('state') and response.get('handles'):
                 self._native_handles.update(response['handles'])
-        return str(response.get("state", "unknown"))
+            if target.machine == "M2":
+                self._machine_state, self._status_at = state, time.monotonic()
+        return state
 
     def read_snapshot(self, stop_event) -> UiSnapshot:
         self._check_stopped(stop_event)
         with self._lock:
             target, generation = self._target, self._generation
-            handles = dict(self._native_handles)
             if target is None or self._csv is None:
                 raise AdapterError("원본 프로그램에 연결되어 있지 않습니다.")
             if self._last_snapshot is not None and time.monotonic() - self._last_read < self.MINIMUM_POLL_SECONDS:
                 return self._last_snapshot
-        source = self._csv.read()
+        try:
+            source = self._csv.read()
+        except JobLogReadUnavailable as error:
+            if target.machine != "M2":
+                raise
+            # The saved recipe is still useful in the preview while the
+            # current job is unknown. Never substitute a previous CSV row.
+            source = CsvSnapshot(None, JobContext(), None, False, str(error))
         sample = source.sample
         pending = self._poll_save_completion(target, generation, stop_event)
-        if self._mode == "control" and not pending and time.monotonic() - self._status_at >= 1.0:
+        if self._mode == "control" and not pending and time.monotonic() - self._status_at >= self.STATUS_POLL_SECONDS:
             try:
-                status = self._request({"operation": "read_status", "pid": target.pid, "hwnd": target.hwnd,
-                                        "machine": target.machine, "handles": handles, "_generation": generation}, stop_event)
-                self._machine_state = str(status.get("state", "unknown"))
+                self._machine_state = self.read_native_state(stop_event)
             except ControlSuspended as error:
                 self._check_stopped(stop_event)
                 self.suspend_control(str(error))
@@ -456,7 +478,8 @@ class WindowsUiAdapter:
             self._status_at = time.monotonic()
         machine_state = self._machine_state if self._mode == "control" else source.context.state
         persisted = None
-        if source.is_new or time.monotonic() - self._settings_at >= 1.0:
+        settings_refresh = source.is_new or time.monotonic() - self._settings_at >= 1.0
+        if settings_refresh:
             try:
                 persisted = sequence_persistence.capture(target)
                 if self._mode == "control" and self._persisted_baseline is not None:
@@ -481,6 +504,8 @@ class WindowsUiAdapter:
                 raise AdapterError("관측 중 연결이 해제되거나 변경되었습니다.")
             if persisted is not None:
                 self._last_settings = [persisted.power, persisted.power]
+            elif settings_refresh and target.machine == "M2":
+                self._last_settings = [None, None]
             if self._run_key != source.context.run_key:
                 self._baseline_sample_key = None
                 self._new_sample_key = None
@@ -589,6 +614,8 @@ class WindowsUiAdapter:
             handles = dict(self._native_handles)
             if self._mode != "control" or self._control_fault or baseline is None or persisted is None or target is None:
                 raise ControlUnavailable(self._control_fault or CONTROL_REASON)
+            if target.machine == "M2" and power_percent < 0.3:
+                raise ControlSuspended("M2 가열 시퀀스에서 확인 가능한 최소 IR 출력은 0.3%입니다.")
             if self._control_hold_reason is not None:
                 raise ControlSuspended(self._control_hold_reason)
             if snapshot is None or snapshot.observation_key != expected_observation_key or observation is None:
@@ -758,7 +785,18 @@ class WindowsUiAdapter:
             return response
         if os.name != "nt":
             raise AdapterError("기존 프로그램 화면 연결은 Windows에서만 지원합니다.")
-        deadline_seconds = max(self.helper_timeout, 5.0) if request.get("operation") in {"prepare_control", "apply"} else self.helper_timeout
+        operation = request.get("operation")
+        deadline_seconds = self.helper_timeout
+        if operation == "discover":
+            deadline_seconds = self._discovery_timeout
+        elif request.get("machine") == "M2" and operation == "read_status":
+            deadline_seconds = self._m2_status_timeout
+        elif request.get("machine") == "M2" and operation in {"metadata", "recover_control", "verify_control"}:
+            # Reading all 77 saved fields on the control PC can exceed the
+            # ordinary status timeout. Save retains its own shorter bound.
+            deadline_seconds = self._m2_audit_timeout
+        elif operation in {"prepare_control", "apply"}:
+            deadline_seconds = max(deadline_seconds, 5.0)
         if not self._helper_lock.acquire(timeout=deadline_seconds):
             raise AdapterError("이전 UI 읽기가 아직 종료되지 않았습니다.")
         process = None

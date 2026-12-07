@@ -9,6 +9,7 @@ import threading
 import time
 
 from .adapter_contracts import AdapterError, AmbiguousWriteError, ControlUnavailable, ControlSuspended, ObservationSuspended, ObservationExpired, MachineWindow
+from .adapter_contracts import SUPPORTED_MACHINES
 from .layer_algorithm import LayerAdaptiveController, LayerSettings
 from .target_temperature import TargetTemperatureSetting
 from .excel_workbook import WorkbookController, WorkbookSpec
@@ -93,8 +94,8 @@ class SessionOptions:
     _maximum_ir_setting: LiveMaximumIrSetting = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
-        if self.target.machine not in ("M1", "S3", "unknown") or self.target.pid <= 0 or self.target.hwnd <= 0:
-            raise ValueError("자동 검색에서 실행 중인 M1 또는 S3 창을 선택하세요.")
+        if self.target.machine not in (*SUPPORTED_MACHINES, "unknown") or self.target.pid <= 0 or self.target.hwnd <= 0:
+            raise ValueError("자동 검색에서 실행 중인 BinderJet 창을 선택하세요.")
         if self.mode not in ("monitor", "preview", "control"):
             raise ValueError("올바른 동작 모드를 선택하세요.")
         if self.mode == "control" and self.target.machine == "unknown":
