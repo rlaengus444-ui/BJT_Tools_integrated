@@ -221,7 +221,10 @@ class ResilientUiAdapter:
             else:
                 probe = self._new_raw()
                 try:
-                    discovered = probe.discover_matching(self._target)
+                    if self._target.machine == 'M2':
+                        discovered = probe.discover_matching(self._target, event)
+                    else:
+                        discovered = probe.discover_matching(self._target)
                 finally:
                     probe.disconnect()
             candidates = [x for x in discovered if _identity(x) == _identity(self._target)]

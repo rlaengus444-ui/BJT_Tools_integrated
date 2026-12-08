@@ -2,6 +2,7 @@
 
 from collections import deque
 from dataclasses import dataclass, field, replace
+from functools import partial
 import json
 import math
 from pathlib import Path
@@ -180,6 +181,8 @@ def run_ui_session(options, stop_event, emit, adapter_factory=default_adapter_fa
             return
         if options.mode != "monitor":
             if options.workbook_spec is not None:
+                if options.target.machine == "M2" and workbook_group_factory is None:
+                    workbook_group_factory = partial(AsyncWorkbookGroup, wait_for_response=True)
                 excel_calc = ExcelCalculation(options.workbook_spec, options.target_temperature_c,
                     100.0, stop_event, controller_factory=WorkbookController,
                     group_factory=workbook_group_factory or AsyncWorkbookGroup)

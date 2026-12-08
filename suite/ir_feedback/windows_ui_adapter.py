@@ -1,6 +1,7 @@
 """Standalone Windows UI Automation reader for an unchanged BinderJet process.
 
-Every provider operation runs in a disposable, time-bounded helper. Explicit
+Provider operations run in disposable helpers. Exact M2 operations wait for
+their own result, cancellation, or a change in connection ownership. Explicit
 control mode uses the user's existing Sequence IR textbox and Save procedure.
 The adapter never injects code, toggles a heater, or opens a communication port.
 """
@@ -106,8 +107,6 @@ class WindowsUiAdapter:
             raise ValueError("UI helper timeout must be in 0.1..10 seconds.")
         self.helper_timeout = 3.0 if helper_timeout is None else float(helper_timeout)
         self._discovery_timeout = 6.0 if helper_timeout is None else self.helper_timeout
-        self._m2_audit_timeout = 15.0 if helper_timeout is None else self.helper_timeout
-        self._m2_status_timeout = 5.0 if helper_timeout is None else self.helper_timeout
         self._runner = runner
         self._apply_admission_gate = None
         self._source_factory = source_factory
@@ -159,14 +158,14 @@ class WindowsUiAdapter:
         if callback is not None:
             callback()
 
-    def discover_matching(self, target) -> list[MachineWindow]:
-        return self.discover(target)
+    def discover_matching(self, target, stop_event=None) -> list[MachineWindow]:
+        return self.discover(target, stop_event)
 
-    def discover(self, target_filter=None) -> list[MachineWindow]:
+    def discover(self, target_filter=None, stop_event=None) -> list[MachineWindow]:
         request = {"operation": "discover"}
         if target_filter is not None:
             request.update(expected_image_path=target_filter.image_path, expected_machine=target_filter.machine)
-        response = self._request(request, None)
+        response = self._request(request, stop_event)
         if response.get('complete') is not True:
             raise ReadTransportError('discover', '동일 장비 창 검색이 불완전합니다. 다시 검색합니다. ' + str(response.get('discovery_reason', '')))
         result: list[MachineWindow] = []
@@ -182,7 +181,10 @@ class WindowsUiAdapter:
         self._check_stopped(stop_event)
         if target.pid <= 0 or target.hwnd <= 0:
             raise AdapterError("유효한 원본 프로그램 창을 선택해야 합니다.")
-        request = {"operation": "validate", "pid": target.pid, "hwnd": target.hwnd, "machine": target.machine}
+        with self._lock:
+            generation = self._generation
+        request = {"operation": "validate", "pid": target.pid, "hwnd": target.hwnd,
+                   "machine": target.machine, "_generation": generation}
         if target.machine == "M2":
             request["image_path"] = target.image_path
         response = self._request(request, stop_event)
@@ -191,6 +193,9 @@ class WindowsUiAdapter:
                 (target.machine in SUPPORTED_MACHINES and reported in SUPPORTED_MACHINES and reported != target.machine)):
             raise TargetIdentityError("선택한 창의 장비 종류가 변경되었습니다. 다시 검색하세요.")
         with self._lock:
+            self._check_stopped(stop_event)
+            if self._generation != generation:
+                raise AdapterError("연결이 변경되어 이전 작업을 중단했습니다.")
             self._generation += 1
             self._target = target
             self._last_read = 0
@@ -288,15 +293,39 @@ class WindowsUiAdapter:
             if self._control_hold_reason is not None or expected != self._control_epoch:
                 raise ControlSuspended(self._control_hold_reason or "계산 후 제어 설정이 변경되어 적용을 대기합니다.")
 
+    def _m2_pending_settings_match(self, transaction, persisted) -> bool:
+        if persisted is None:
+            return False
+        original = transaction['original']
+        requested = math.isclose(persisted.power, float(transaction['power']), abs_tol=1e-9, rel_tol=0)
+        unchanged = math.isclose(persisted.power, original.power, abs_tol=1e-9, rel_tol=0)
+        if persisted.path != original.path or persisted.non_ir != original.non_ir or not (requested or unchanged):
+            reason = "Save 이후 예상과 다른 원본 설정을 확인하여 자동 적용을 중단했습니다."
+            with self._lock:
+                self._control_fault = reason
+            raise AmbiguousWriteError(reason)
+        return requested
+
+    def _capture_m2_save(self, transaction):
+        try:
+            persisted = sequence_persistence.capture(transaction['target'])
+        except sequence_persistence.PersistenceUnavailable:
+            return None
+        return persisted if self._m2_pending_settings_match(transaction, persisted) else None
+
     def _recover_control(self, target, generation, stop_event):
         now = time.monotonic()
         if now - self._recovery_at < self.RECOVERY_INTERVAL_SECONDS:
             return
         self._recovery_at = now
         try:
+            transaction = self._pending_save
+            m2_pending = transaction is not None and target.machine == "M2"
             before = sequence_persistence.capture(target)
             if before is None:
                 raise ControlSuspended("저장 설정을 확인할 수 없어 IR 적용을 대기합니다.")
+            if m2_pending and not self._m2_pending_settings_match(transaction, before):
+                raise ControlSuspended("이전 Save의 실제 저장값을 확인 중입니다.")
             with self._lock:
                 handles, fields = dict(self._native_handles), dict(self._native_fields)
             response = self._request({"operation": "recover_control", "pid": target.pid,
@@ -315,6 +344,8 @@ class WindowsUiAdapter:
                 raise ControlSuspended("화면 IR 값과 저장 설정이 일치할 때까지 대기합니다.")
             assert_fields_match_persisted(values, before, target.machine)
             after = sequence_persistence.capture(target)
+            if m2_pending and not self._m2_pending_settings_match(transaction, after):
+                raise ControlSuspended("이전 Save의 실제 저장값을 확인 중입니다.")
             if (after is None or before.path != after.path or before.sha256 != after.sha256
                     or before.non_ir != after.non_ir or before.power != after.power):
                 raise ControlSuspended("설정이 저장 중입니다. 일치하는 설정을 다시 확인합니다.")
@@ -322,7 +353,6 @@ class WindowsUiAdapter:
             signature = json.dumps({"identity": [target.machine, target.pid, target.hwnd, target.image_path],
                 "settings_path": after.path, "power": after.power, "non_ir": dict(after.non_ir), "fields": values,
                 "handles": new_handles, "field_map": mapping}, sort_keys=True, allow_nan=False)
-            transaction = self._pending_save
             if transaction is not None:
                 if (not transaction['completed'] or after.path != transaction['original'].path
                         or after.non_ir != transaction['original'].non_ir
@@ -359,6 +389,28 @@ class WindowsUiAdapter:
             self._recovery_candidate = None
             self.suspend_control(str(error))
 
+    @staticmethod
+    def _verify_save_receipt(transaction) -> None:
+        target = transaction['target']
+        try:
+            receipt = json.loads(transaction['receipt'].read_text(encoding='utf-8-sig'))
+            expected = dict(transaction_id=transaction['nonce'], pid=target.pid,
+                hwnd=target.hwnd, power=transaction['power'], completed=True)
+            if (not isinstance(receipt, dict) or receipt != expected
+                    or type(receipt.get('completed')) is not bool
+                    or type(receipt.get('pid')) is not int or type(receipt.get('hwnd')) is not int
+                    or type(receipt.get('power')) is not str):
+                raise ValueError('Completion receipt does not match the owned transaction.')
+        except (OSError, ValueError) as exc:
+            raise AmbiguousWriteError("이전 Save의 처리 종료 증거를 확인하지 못했습니다.") from exc
+
+    @staticmethod
+    def _verify_save_response(transaction, response) -> None:
+        if (not isinstance(response, dict) or response.get('success') is not True
+                or response.get('save_invoked') is not True
+                or _number(response.get('setting')) != float(transaction['power'])):
+            raise AmbiguousWriteError("Save 종료 응답의 무결성을 확인하지 못했습니다.")
+
     def _poll_save_completion(self, target, generation, stop_event):
         transaction = self._pending_save
         if transaction is None:
@@ -370,34 +422,31 @@ class WindowsUiAdapter:
         if helper is not None and helper.poll() is None:
             return True
         if not transaction['completed']:
-            try:
-                receipt = json.loads(transaction['receipt'].read_text(encoding='utf-8-sig'))
-                expected = dict(transaction_id=transaction['nonce'], pid=target.pid,
-                    hwnd=target.hwnd, power=transaction['power'], completed=True)
-                if (not isinstance(receipt, dict) or receipt != expected
-                        or type(receipt.get('completed')) is not bool
-                        or type(receipt.get('pid')) is not int or type(receipt.get('hwnd')) is not int
-                        or type(receipt.get('power')) is not str
-                        or (helper is not None and helper.returncode != 0)):
-                    raise ValueError('Completion receipt does not match the owned transaction.')
-            except (OSError, ValueError) as exc:
-                raise AmbiguousWriteError("이전 Save의 처리 종료 증거를 확인하지 못했습니다.") from exc
+            self._verify_save_receipt(transaction)
             if helper is not None:
-                stdout, stderr = helper.communicate(timeout=0.5)
+                if helper.returncode != 0:
+                    raise AmbiguousWriteError("이전 Save의 처리 종료 증거를 확인하지 못했습니다.")
+                try:
+                    stdout, _ = helper.communicate(timeout=0.05 if target.machine == "M2" else 0.5)
+                except subprocess.TimeoutExpired:
+                    if target.machine == "M2":
+                        return True
+                    raise
+                self._check_request(stop_event, generation)
                 try:
                     response = json.loads(stdout.lstrip('\ufeff').strip())
-                    if (not isinstance(response, dict) or response.get('success') is not True
-                            or response.get('save_invoked') is not True
-                            or _number(response.get('setting')) != float(transaction['power'])):
-                        raise ValueError('Invalid completion response.')
                 except (ValueError, TypeError) as exc:
                     raise AmbiguousWriteError("Save 종료 응답의 무결성을 확인하지 못했습니다.") from exc
+                self._verify_save_response(transaction, response)
                 with self._lock:
                     if self._active_helper is helper:
                         self._active_helper = None
             transaction['completed'] = True
             self._recovery_candidate = None
             self._recovery_at = 0
+        if target.machine == "M2" and self._capture_m2_save(transaction) is None:
+            self._recovery_candidate = None
+            return True
         return False
 
     def _update_settings_locked(self, response: dict) -> None:
@@ -415,6 +464,7 @@ class WindowsUiAdapter:
 
     def read_native_state(self, stop_event) -> str:
         """Read native machine state without navigating or editing the UI."""
+        self._check_stopped(stop_event)
         with self._lock:
             target, generation = self._target, self._generation
             handles = dict(self._native_handles)
@@ -498,6 +548,7 @@ class WindowsUiAdapter:
                 self._last_settings = [persisted.power, persisted.power] if persisted is not None else [None, None]
             self._recover_control(target, generation, stop_event)
             persisted = None  # Do not overwrite an adopted baseline with the earlier read.
+            settings_refresh = False
             machine_state = self._machine_state
         with self._lock:
             if self._generation != generation or self._target != target:
@@ -616,8 +667,8 @@ class WindowsUiAdapter:
                 raise ControlUnavailable(self._control_fault or CONTROL_REASON)
             if target.machine == "M2" and power_percent < 0.3:
                 raise ControlSuspended("M2 가열 시퀀스에서 확인 가능한 최소 IR 출력은 0.3%입니다.")
-            if self._control_hold_reason is not None:
-                raise ControlSuspended(self._control_hold_reason)
+            if self._control_hold_reason is not None or self._pending_save is not None:
+                raise ControlSuspended(self._control_hold_reason or "이전 Save의 처리를 확인 중입니다.")
             if snapshot is None or snapshot.observation_key != expected_observation_key or observation is None:
                 raise ControlUnavailable("최신 T_recoating 관측값을 다시 확인해야 합니다.")
             if self._last_applied_key == expected_observation_key:
@@ -680,26 +731,37 @@ class WindowsUiAdapter:
                                           "power": power_text,
                                           "transaction_id": transaction["nonce"], "dispatch_receipt": str(receipt),
                                           "save_marker": str(marker), "edit_marker": str(edit_marker)}, stop_event)
-                readback = _number(response.get("setting"))
-                if not response.get("save_invoked") or readback is None or not math.isclose(readback, power_percent, rel_tol=0, abs_tol=1e-9):
-                    raise AdapterError("IR Save 확인 응답이 일치하지 않습니다.")
-                verified = sequence_persistence.verify_after(current, power_percent, timeout=1.0)
+                if target.machine == "M2":
+                    self._verify_save_response(transaction, response)
+                    self._verify_save_receipt(transaction)
+                    verified = self._capture_m2_save(transaction)
+                else:
+                    readback = _number(response.get("setting"))
+                    if not response.get("save_invoked") or readback is None or not math.isclose(readback, power_percent, rel_tol=0, abs_tol=1e-9):
+                        raise AdapterError("IR Save 확인 응답이 일치하지 않습니다.")
+                    verified = sequence_persistence.verify_after(current, power_percent, timeout=1.0)
                 if verified is None:
                     raise sequence_persistence.PersistenceVerificationTimeout("IR 저장 결과를 확인할 수 없습니다.")
+                self._check_request(stop_event, generation)
             except Exception as exc:
                 # Only a known retained synchronous dispatch or a completed
                 # dispatch with delayed persistence may enter reconciliation.
                 pending = isinstance(exc, SaveConfirmationPending)
                 completed = receipt.exists() and isinstance(exc, sequence_persistence.PersistenceVerificationTimeout)
-                if (pending or completed) and not (stop_event is not None and stop_event.is_set()):
-                    transaction['helper'] = self._active_helper if pending else None
-                    transaction['owner'] = self
-                    self._pending_save = transaction
-                    WindowsUiAdapter._save_barrier = transaction
-                    self._last_applied_key = expected_observation_key
+                with self._lock:
+                    reconcile = ((pending or completed) and self._generation == generation and self._target == target
+                                 and not (stop_event is not None and stop_event.is_set()))
+                    if reconcile:
+                        if self._pending_save is not transaction:
+                            transaction['helper'] = self._active_helper if pending else None
+                            transaction['owner'] = self
+                            self._pending_save = transaction
+                            WindowsUiAdapter._save_barrier = transaction
+                        self._last_applied_key = expected_observation_key
+                if reconcile:
                     self.suspend_control("Save 처리 확인 중 · 연결 유지, 완료 확인 후 새 층에서 자동 재개")
                     raise SaveConfirmationPending(self._control_hold_reason) from exc
-                if marker.exists() or edit_marker.exists():
+                if marker.exists() or edit_marker.exists() or (target.machine == "M2" and isinstance(exc, AmbiguousWriteError)):
                     with self._lock:
                         self._control_fault = "자동 적용 결과를 확인할 수 없습니다. 다시 연결하기 전에 원본 설정을 확인하세요."
                     raise AmbiguousWriteError("IR 입력값이 수정되었거나 Save가 실행되었을 수 있으나 완료 여부를 확인하지 못했습니다. 같은 명령을 자동 재시도하지 않습니다. " + str(exc)) from exc
@@ -747,6 +809,28 @@ class WindowsUiAdapter:
         if stop_event is not None and stop_event.is_set():
             raise AdapterError("관측이 중지되었습니다.")
 
+    def _check_request(self, stop_event, generation) -> None:
+        self._check_stopped(stop_event)
+        if generation is not None:
+            with self._lock:
+                if self._generation != generation:
+                    raise AdapterError("연결이 변경되어 이전 작업을 중단했습니다.")
+
+    def _retain_save(self, request, process, stop_event) -> None:
+        with self._lock:
+            self._check_stopped(stop_event)
+            transaction = self._dispatch_transaction
+            if (transaction is None or transaction['target'] != self._target
+                    or transaction['generation'] != self._generation or self._active_helper is not process
+                    or transaction['nonce'] != request.get('transaction_id')
+                    or str(transaction['receipt']) != request.get('dispatch_receipt')
+                    or str(transaction['receipt'].with_name('save-started.txt')) != request.get('save_marker')):
+                raise AmbiguousWriteError("Save 요청의 소유권을 확인할 수 없습니다.")
+            transaction['helper'] = process
+            transaction['owner'] = self
+            self._pending_save = transaction
+            WindowsUiAdapter._save_barrier = transaction
+
     @staticmethod
     def _response_error(request, response, fallback):
         response = response if isinstance(response, dict) else {}
@@ -759,25 +843,32 @@ class WindowsUiAdapter:
         return error_type("[" + str(request.get("operation", "unknown")) + "] " + str(response.get("error", fallback)))
 
     def _request(self, request: dict, stop_event) -> dict:
-        self._check_stopped(stop_event)
+        operation = request.get("operation", "unknown")
+        if operation == "discover":
+            exact_m2 = request.get("expected_machine") == "M2" and bool(request.get("expected_image_path"))
+        else:
+            exact_m2 = (request.get("machine") == "M2" and bool(request.get("image_path"))
+                        and bool(request.get("pid")) and bool(request.get("hwnd")))
+        expected_generation = request.get("_generation")
+        if exact_m2 and expected_generation is None:
+            with self._lock:
+                expected_generation = self._generation
+        self._check_request(stop_event, expected_generation)
         barrier = WindowsUiAdapter._save_barrier
         if barrier is not None and barrier is not self._pending_save:
             raise AmbiguousWriteError("다른 연결의 Save 종료 확인이 남아 있어 원본 UI 요청을 보류합니다.")
         request = dict(request, bridge_path=str(Path(__file__).with_name("UiaBridge.dll")))
-        expected_generation = request.get("_generation")
-        with self._lock:
-            if expected_generation is not None and expected_generation != self._generation:
-                raise AdapterError("연결이 변경되어 이전 작업을 중단했습니다.")
         if self._runner is not None:
             try:
-                if request.get("operation") == "apply":
+                if operation == "apply":
                     self._admit_apply()
+                    self._check_request(stop_event, expected_generation)
                 response = self._runner(request, stop_event)
             except (OSError, TimeoutError) as exc:
-                operation = request.get("operation", "unknown")
                 if operation in _NON_IR_OPERATIONS:
                     raise ReadTransportError(operation, str(exc)) from exc
                 raise
+            self._check_request(stop_event, expected_generation)
             if not isinstance(response, dict):
                 raise ProtocolError("UI 읽기 도우미가 올바른 응답을 반환하지 않았습니다.")
             if not response.get("success", False):
@@ -785,24 +876,22 @@ class WindowsUiAdapter:
             return response
         if os.name != "nt":
             raise AdapterError("기존 프로그램 화면 연결은 Windows에서만 지원합니다.")
-        operation = request.get("operation")
         deadline_seconds = self.helper_timeout
         if operation == "discover":
             deadline_seconds = self._discovery_timeout
-        elif request.get("machine") == "M2" and operation == "read_status":
-            deadline_seconds = self._m2_status_timeout
-        elif request.get("machine") == "M2" and operation in {"metadata", "recover_control", "verify_control"}:
-            # Reading all 77 saved fields on the control PC can exceed the
-            # ordinary status timeout. Save retains its own shorter bound.
-            deadline_seconds = self._m2_audit_timeout
         elif operation in {"prepare_control", "apply"}:
             deadline_seconds = max(deadline_seconds, 5.0)
-        if not self._helper_lock.acquire(timeout=deadline_seconds):
+        if exact_m2:
+            while not self._helper_lock.acquire(timeout=0.05):
+                self._check_request(stop_event, expected_generation)
+        elif not self._helper_lock.acquire(timeout=deadline_seconds):
             raise AdapterError("이전 UI 읽기가 아직 종료되지 않았습니다.")
         process = None
         delivery_possible = False
         retained_save = False
+        save_marker = None
         try:
+            self._check_request(stop_event, expected_generation)
             barrier = WindowsUiAdapter._save_barrier
             if barrier is not None and barrier is not self._pending_save:
                 raise AmbiguousWriteError("다른 연결의 Save 종료 확인이 남아 있습니다.")
@@ -813,7 +902,7 @@ class WindowsUiAdapter:
                 except OSError:
                     retired = False
                 if not retired:
-                    raise ReadTransportError(request.get("operation", "unknown"),
+                    raise ReadTransportError(operation,
                         "이전 UI 도우미의 종료를 확인할 수 없습니다.", helper_retired=False)
                 WindowsUiAdapter._unretired_helper = None
                 directory = WindowsUiAdapter._unretired_directory
@@ -829,7 +918,20 @@ class WindowsUiAdapter:
             helper_path.write_text(helper_source, encoding="utf-8-sig")
             powershell = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe")
             loader = "& ([scriptblock]::Create([IO.File]::ReadAllText('" + str(helper_path).replace("'", "''") + "')))"
+            payload: str | None = json.dumps(request, ensure_ascii=False)
+            if exact_m2:
+                # Windows communicate() writes its initial stdin synchronously.
+                # A short token fits the pipe even before PowerShell reads it.
+                request_path = helper_path.with_name("request.json")
+                request_path.write_text(payload, encoding="utf-8")
+                request_literal = str(request_path).replace("'", "''")
+                loader = ("if ([Console]::In.ReadToEnd() -cne 'go') { exit 1 }; " + loader +
+                          " -RequestJson ([IO.File]::ReadAllText('" + request_literal + "'))")
+                payload = "go"
+            if operation == "apply" and request.get("dispatch_receipt") and request.get("save_marker"):
+                save_marker = Path(request["save_marker"])
             encoded_loader = base64.b64encode(loader.encode("utf-16-le")).decode("ascii")
+            self._check_request(stop_event, expected_generation)
             process = subprocess.Popen([powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Mta", "-EncodedCommand", encoded_loader],
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                        text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -841,47 +943,47 @@ class WindowsUiAdapter:
                 # The child is still waiting for stdin: no UI operation has
                 # received a request, so disconnect cannot start a late Save.
                 raise AdapterError("연결이 해제되어 이전 UI 작업을 취소했습니다.")
-            deadline = time.monotonic() + deadline_seconds
-            payload: str | None = json.dumps(request, ensure_ascii=False)
-            admitted = False
+            deadline = None if exact_m2 else time.monotonic() + deadline_seconds
             while True:
-                self._check_stopped(stop_event)
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise UiReadTimeout(f"원본 UI 응답 제한 시간({deadline_seconds:g}초)을 초과했습니다.", request.get("operation", "unknown"), request.get("operation") not in _NON_IR_OPERATIONS)
-                try:
-                    if request.get("operation") == "apply" and not admitted:
+                self._check_request(stop_event, expected_generation)
+                poll_seconds = 0.05
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise UiReadTimeout(f"원본 UI 응답 제한 시간({deadline_seconds:g}초)을 초과했습니다.", operation, operation not in _NON_IR_OPERATIONS)
+                    poll_seconds = min(poll_seconds, remaining)
+                if payload is not None:
+                    if operation == "apply":
                         self._admit_apply()
-                        admitted = True
-                    if payload is not None:
-                        delivery_possible = True
-                    stdout, stderr = process.communicate(payload, timeout=min(0.05, remaining))
+                    self._check_request(stop_event, expected_generation)
+                    delivery_possible = True
+                try:
+                    stdout, stderr = process.communicate(payload, timeout=poll_seconds)
                     break
                 except subprocess.TimeoutExpired:
                     payload = None
+                    if exact_m2 and save_marker is not None and save_marker.exists() and process.poll() is None:
+                        self._retain_save(request, process, stop_event)
+                        retained_save = True
+                        raise SaveConfirmationPending("Save 응답 대기 · 요청을 반복하지 않고 처리 종료를 추적합니다.")
+            self._check_request(stop_event, expected_generation)
             try:
                 response = json.loads(stdout.lstrip("\ufeff").strip())
             except (json.JSONDecodeError, TypeError) as exc:
                 raise ProtocolError("Windows UI 읽기 도우미가 올바른 응답을 반환하지 않았습니다. " + stderr[-300:]) from exc
             if not isinstance(response, dict) or not response.get("success", False):
                 raise self._response_error(request, response, "Windows UI 읽기에 실패했습니다.")
+            if exact_m2 and operation == "apply" and process.returncode != 0:
+                raise ProtocolError("Save 도우미가 성공 응답과 일치하지 않는 종료 상태를 반환했습니다.")
             return response
         except UiReadTimeout as exc:
-            if (request.get('operation') == 'apply' and delivery_possible and process is not None
-                    and request.get('dispatch_receipt') and Path(request['save_marker']).exists()
+            if (delivery_possible and process is not None and save_marker is not None and save_marker.exists()
                     and not (stop_event is not None and stop_event.is_set())):
-                transaction = self._dispatch_transaction
-                if transaction is None or transaction['target'] != self._target:
-                    raise AmbiguousWriteError("Save 요청의 소유권을 확인할 수 없습니다.") from exc
-                transaction['helper'] = process
-                transaction['owner'] = self
-                self._pending_save = transaction
-                WindowsUiAdapter._save_barrier = transaction
+                self._retain_save(request, process, stop_event)
                 retained_save = True
                 raise SaveConfirmationPending("Save 응답 대기 · 요청을 반복하지 않고 처리 종료를 추적합니다.") from exc
             raise
         except OSError as exc:
-            operation = request.get("operation", "unknown")
             if operation in _NON_IR_OPERATIONS:
                 raise ReadTransportError(operation, str(exc)) from exc
             raise
@@ -916,7 +1018,6 @@ class WindowsUiAdapter:
                     pass
             self._helper_lock.release()
             if not retired and not retained_save:
-                operation = request.get("operation", "unknown")
                 if operation not in _NON_IR_OPERATIONS and delivery_possible:
                     raise AmbiguousWriteError("UI 도우미의 종료를 확인할 수 없어 입력 또는 Save 결과가 불확실합니다.")
                 raise ReadTransportError(operation, "UI 도우미의 종료를 확인할 수 없습니다.", helper_retired=False)

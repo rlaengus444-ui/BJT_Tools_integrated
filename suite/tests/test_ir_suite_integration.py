@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import queue
 import subprocess
 import sys
 import tempfile
@@ -20,10 +21,10 @@ sys.path.insert(0, str(ROOT))
 
 import ir_feedback_tool as integration
 from ir_feedback.adapter_contracts import MachineWindow
-from ir_feedback.excel_workbook import PreparedWorkbook, WorkbookSpec
+from ir_feedback.excel_workbook import PreparedWorkbook, WorkbookController, WorkbookSpec
 from ir_feedback.plot_archive import PlotArchive
 from ir_feedback.layer_charts import LayerPoint
-from ir_feedback.session import SessionController
+from ir_feedback.session import SessionController, SessionOptions, run_ui_session
 from suite_loader import read_manifest, verify_sources
 
 
@@ -105,6 +106,58 @@ assert ir_feedback.adapter_contracts.AdapterError.__module__ == 'ir_feedback.ada
         run = subprocess.run([sys.executable, '-c', script, str(ROOT)],
                              capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+class M2ExcelWaitTests(unittest.TestCase):
+    def test_session_selects_elapsed_response_policy_for_m2_only(self):
+        for machine in ('M2', 'S3'):
+            with self.subTest(machine=machine):
+                stop = threading.Event()
+                adapter = mock.Mock()
+                adapter.connect.side_effect = lambda *_: stop.set()
+                target = MachineWindow(machine, 101, 202, 'Owned test controller', r'C:\fixture\Operator.exe')
+                options = SessionOptions(target=target,
+                                         mode='control', workbook_spec=integration.builtin_workbook_spec())
+                with mock.patch('ir_feedback.session.ExcelCalculation') as calculation:
+                    run_ui_session(options, stop, mock.Mock(), lambda: adapter)
+                adapter.disconnect.assert_called_once_with()
+                group_factory = calculation.call_args.kwargs['group_factory']
+                controller_factory = mock.Mock()
+                group = group_factory(options.workbook_spec, 65, 100, threading.Event(),
+                                      factory=controller_factory)
+                with mock.patch('ir_feedback.excel_async.WorkbookController', controller_factory):
+                    group._make_controller()
+                if machine == 'M2':
+                    self.assertIsNone(controller_factory.call_args.kwargs['timeout'])
+                else:
+                    self.assertNotIn('timeout', controller_factory.call_args.kwargs)
+                for phase, seconds in (('init', 90.0), ('reset', 30.0)):
+                    group._begin(phase, '1', seconds)
+                    expected = None if machine == 'M2' else group._started + seconds
+                    self.assertEqual(expected, group._deadline)
+
+    def test_no_deadline_workbook_reset_waits_and_honors_stop(self):
+        workbook = object.__new__(WorkbookController)
+        workbook.timeout = None
+        workbook.stop_event = threading.Event()
+        workbook._closed = False
+        workbook._lifecycle_lock = threading.Lock()
+        workbook._count, workbook._last_layer = 1, 4
+        workbook._proc = mock.Mock()
+        workbook._proc.poll.return_value = None
+        workbook._queue = mock.Mock()
+        workbook._queue.get.side_effect = [queue.Empty, {'success': True}]
+        workbook.close = mock.Mock()
+
+        with mock.patch('ir_feedback.excel_workbook.time.monotonic', side_effect=[0, 120, 240]):
+            workbook.reset()
+            self.assertEqual(0, workbook._count)
+            self.assertEqual(2, workbook._queue.get.call_count)
+            workbook.stop_event.set()
+            with self.assertRaises(InterruptedError):
+                workbook._call({'op': 'init'})
+        workbook._proc.stdin.write.assert_called_once()
+        workbook.close.assert_called_once_with(force=True)
 
 
 class LeaseAndShutdownTests(unittest.TestCase):

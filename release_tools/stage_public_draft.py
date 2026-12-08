@@ -11,10 +11,15 @@ import subprocess
 
 REPOSITORY = 'rlaengus444-ui/BJT_Tools_integrated'
 M2_RELEASE_REF = 'refs/heads/deliver/ir-m2-1.12.1'
+M2_PATCH_REF = 'refs/heads/deliver/ir-m2-1.12.2'
+M2_RELEASE_REFS = {
+    M2_RELEASE_REF: '1.12.1',
+    M2_PATCH_REF: '1.12.2',
+}
 RELEASE_REFS = {
     'refs/heads/feature/recoater-simulator-1.11.0': '1.11.0',
     'refs/heads/feature/recoater-aor-1.12.0': '1.12.0',
-    M2_RELEASE_REF: '1.12.1',
+    **M2_RELEASE_REFS,
 }
 
 
@@ -43,15 +48,25 @@ def m2_release_id(tag_name, commit, run_id):
     if candidates:
         return candidates[0]['id']
 
-    title = 'BJT 통합프로그램 1.12.1 · M2 IR 피드백 평가판'
+    version = tag_name.removeprefix('v')
+    title = f'BJT 통합프로그램 {version} · M2 IR 피드백 평가판'
+    update = (
+        'M2 입력란에 포커스가 있어도 Sequences 화면으로 전환하고 IR 설정을 저장합니다. '
+        'UI와 Excel 응답이 지연되면 기다리고, 저장은 한 번만 요청합니다. '
+        '설정 파일에서 저장값을 확인하면 다음 층에서 자동 제어를 재개합니다.\n\n'
+        'Sequences는 화면 전체 설정을 저장하므로 마지막 확인 이후 수정한 값도 함께 저장될 수 있습니다.\n\n'
+        if version == '1.12.2' else ''
+    )
     notes = (
-        'IR 피드백 제어에 M2를 추가했습니다. 바탕화면 `Monitoring`의 현재 런 CSV에서 '
+        'IR 피드백 제어에서 M2를 선택하면 바탕화면 `Monitoring`의 현재 런 CSV에서 '
         '새 완료 층의 `T_recoating`을 읽어 `Sequences → Heating output`에 다음 층 출력을 저장합니다. '
         'M2에서 계산값이 0.3% 미만이면 기존 출력 설정을 유지합니다.\n\n'
-        'Windows 10·11 64비트에서는 `BJT_1.12.1_Windows_x64.zip`을 새 폴더에 모두 풀고 '
+        f'{update}'
+        f'Windows 10·11 64비트에서는 `BJT_{version}_Windows_x64.zip`을 새 폴더에 모두 풀고 '
         '`BJT_통합프로그램.exe`를 실행하세요. `_internal` 폴더를 함께 유지합니다. '
         '내장 이미지 회복제어 모드에는 Microsoft Excel 데스크톱이 필요합니다.\n\n'
-        '실제 M2에서는 창 식별과 설정 조회까지 확인했습니다. 출력 저장은 모의 컨트롤러로 검증했습니다. '
+        '기존 평가판의 실제 M2에서는 창 식별과 설정 조회까지 확인했습니다. '
+        '출력 저장은 모의 Windows 컨트롤러로 검증했습니다. '
         'IR의 실제 장비 적용과 최종 제어 승인은 보류 상태입니다.\n\n'
         f'[Windows 빌드·검증](https://github.com/{REPOSITORY}/actions/runs/{run_id}) · '
         f'빌드 커밋 `{commit}`. `SHA256SUMS.txt`에서 다운로드 파일을 확인할 수 있습니다.'
@@ -67,8 +82,8 @@ def stage(output, release_id):
     event = os.environ.get('GITHUB_EVENT_NAME')
     run_id = os.environ.get('GITHUB_RUN_ID', '')
     version = RELEASE_REFS.get(ref)
-    publish_m2 = release_id is None and ref == M2_RELEASE_REF and event == 'push' and run_id.isdecimal()
-    named_draft = release_id is not None and release_id > 0 and ref != M2_RELEASE_REF and event == 'workflow_dispatch'
+    publish_m2 = release_id is None and ref in M2_RELEASE_REFS and event == 'push' and run_id.isdecimal()
+    named_draft = release_id is not None and release_id > 0 and ref not in M2_RELEASE_REFS and event == 'workflow_dispatch'
     if (os.environ.get('GITHUB_REPOSITORY') != REPOSITORY or version is None
             or not (publish_m2 or named_draft) or not os.environ.get('GH_TOKEN')):
         raise RuntimeError('An approved release branch, matching event and job token are required')

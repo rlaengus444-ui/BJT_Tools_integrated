@@ -90,7 +90,7 @@ def require_ir_check(report):
                'recommendation_cell': 'D13', 'target_cell': 'B5', 'layer_cell': 'A13',
                'slice_start_cell': 'BL13'}
     if (assets.get('workbook_sha256') != workbook_sha256 or assets.get('workbook_bytes') != 11523470
-            or assets.get('bridge_sha256') != '939c65d211ff9d144e956eb7b2bae26c4cfab80437c2f0a6c60efa70f4c1b215'
+            or assets.get('bridge_sha256') != 'bbf01aea6655a29f508a6060b094f403cf791c6ad7dd1a6df692522072b804ab'
             or assets.get('mapping') != mapping):
         raise RuntimeError('Authentic recovery workbook, bridge and cell mapping are required')
     metadata = checks['production_parser_accepts_pinned_original'].get('metadata', {})

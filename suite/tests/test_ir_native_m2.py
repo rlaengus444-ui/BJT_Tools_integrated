@@ -7,7 +7,9 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -29,21 +31,79 @@ public sealed class ControllerFixture : Form
 {
     protected override bool ShowWithoutActivation { get { return true; } }
 
+    [DllImport("user32.dll")]
+    private static extern uint InSendMessageEx(IntPtr reserved);
+
+    private static string[] DelayIfRequested(string trigger)
+    {
+        if (trigger == null || !File.Exists(trigger)) return null;
+        string[] stimulus = File.ReadAllLines(trigger);
+        File.Move(trigger, trigger + ".fired");
+        System.Threading.Thread.Sleep(int.Parse(stimulus[0]));
+        return stimulus;
+    }
+
     private sealed class TransientLabel : Label
     {
-        [DllImport("user32.dll")]
-        private static extern uint InSendMessageEx(IntPtr reserved);
-
         public bool Armed;
         public string Marker;
+        public string DelayTrigger;
+        public Action DelayCompleted;
 
         protected override void WndProc(ref Message message)
         {
-            if (Armed && message.Msg == 0x000D && InSendMessageEx(IntPtr.Zero) != 0)
+            if (message.Msg == 0x000D && InSendMessageEx(IntPtr.Zero) != 0)
             {
-                Armed = false;
-                Hide();
-                File.WriteAllText(Marker, "hidden during native read");
+                if (Armed)
+                {
+                    Armed = false;
+                    Hide();
+                    File.WriteAllText(Marker, "hidden during native read");
+                }
+                // Only the native bridge's 4097-character WM_GETTEXT read consumes a delay.
+                if (message.WParam.ToInt64() == 4097)
+                {
+                    string[] stimulus = DelayIfRequested(DelayTrigger);
+                    if (stimulus != null)
+                    {
+                        if (stimulus.Length == 2) Text = stimulus[1];
+                        if (DelayCompleted != null) DelayCompleted();
+                    }
+                }
+            }
+            base.WndProc(ref message);
+        }
+    }
+
+    private sealed class RecipeInput : TextBox
+    {
+        public string MarkerPrefix;
+        public Action<string> ReadDelayCompleted;
+        private bool handlingEdit;
+
+        protected override void WndProc(ref Message message)
+        {
+            string editTrigger = MarkerPrefix + ".delay-edit";
+            // Arm after preparation. Synchronous navigation also creates and initializes this control.
+            if (!handlingEdit && message.Msg == 0x000C && InSendMessageEx(IntPtr.Zero) != 0 &&
+                (File.Exists(editTrigger) || File.Exists(editTrigger + ".fired")))
+            {
+                // InSendMessageEx also reports the outer send inside a nested WinForms setter.
+                handlingEdit = true;
+                try
+                {
+                    File.AppendAllText(MarkerPrefix + ".edited", "edited\n");
+                    DelayIfRequested(editTrigger);
+                    base.WndProc(ref message);
+                }
+                finally { handlingEdit = false; }
+                return;
+            }
+            if (message.Msg == 0x000D && message.WParam.ToInt64() == 4097 && InSendMessageEx(IntPtr.Zero) != 0)
+            {
+                string[] stimulus = DelayIfRequested(MarkerPrefix + ".delay-recipe-read");
+                if (stimulus != null && stimulus.Length == 2 && ReadDelayCompleted != null)
+                    ReadDelayCompleted(stimulus[1]);
             }
             base.WndProc(ref message);
         }
@@ -56,25 +116,40 @@ public sealed class ControllerFixture : Form
             Text = args[4], StartPosition = FormStartPosition.Manual,
             Location = new Point(-10000, -10000), ClientSize = new Size(300, 250)
         };
-        var machine = new Label { Name = args[3], Text = args[2], Top = 0 };
+        var machine = new TransientLabel { Name = args[3], Text = args[2], Top = 0,
+            DelayTrigger = args[1] + ".delay-machine" };
         var machineDecoy = new Label { Name = args[5], Text = "M1", Top = 20 };
         var m2Decoy = new Label { Name = "m2Caption", Text = "M2", Top = 100, Visible = args[2] == "M2" };
         string status = args[6];
-        var state = new Label { Name = "labelTaskStatus", Text = status, Top = 40 };
+        var state = new TransientLabel { Name = "labelTaskStatus", Text = status, Top = 40,
+            DelayTrigger = args[1] + ".delay-state" };
         var stateDecoy = new Label { Name = "stateCaption", Text = status, Top = 60 };
         var sequences = new Button { Name = "btnSequences", Text = "Sequences", Top = 80 };
         var sequenceView = new Panel { Name = "sequenceView", Top = 125, Width = 300, Height = 110, Visible = false };
-        var ir = new TextBox { Name = "textBoxHeatingOutput", Text = "50", Top = 0 };
+        var ir = new RecipeInput { Name = "textBoxHeatingOutput", Text = "50", Top = 0, MarkerPrefix = args[1] };
         var feed = new TextBox { Name = "textBoxFeedingAmount", Text = "250", Top = 24 };
         var heating = new CheckBox { Name = "checkBoxHeating", Text = "Heating", Checked = true, Top = 48 };
         var save = new Button { Name = "btnSave", Text = "Save", Top = 72 };
         sequenceView.Controls.AddRange(new Control[] { ir, feed, heating, save });
-        save.Click += delegate { File.AppendAllText(args[1] + ".saved", ir.Text + "," + feed.Text + "," + heating.Checked + "\n"); };
+        save.Click += delegate {
+            DelayIfRequested(args[1] + ".delay-save");
+            File.AppendAllText(args[1] + ".saved", ir.Text + "," + feed.Text + "," + heating.Checked + "\n");
+        };
+        state.DelayCompleted = delegate {
+            string feedTrigger = args[1] + ".change-feed";
+            if (File.Exists(feedTrigger)) feed.Text = File.ReadAllText(feedTrigger);
+            string logTrigger = args[1] + ".advance-log";
+            if (File.Exists(logTrigger)) File.AppendAllText(File.ReadAllText(logTrigger), "[BJT - AUTO]: Layer: 9 -> Current Z = 14\n");
+        };
+        ir.ReadDelayCompleted = value => state.Text = value;
         ir.TextChanged += delegate {
-            string trigger = args[1] + ".advance-log";
-            if (File.Exists(trigger)) File.AppendAllText(File.ReadAllText(trigger), "[BJT - AUTO]: Layer: 9 -> Current Z = 14\n");
+            foreach (string trigger in new[] { state.DelayTrigger, args[1] + ".delay-recipe-read" }) {
+                string delayAfterEdit = trigger + ".after-edit";
+                if (File.Exists(delayAfterEdit)) File.Move(delayAfterEdit, trigger);
+            }
         };
         sequences.Click += delegate {
+            DelayIfRequested(args[1] + ".delay-navigation");
             sequenceView.Visible = true;
             File.AppendAllText(args[1], "clicked\n");
         };
@@ -180,15 +255,17 @@ class NativeM2Tests(unittest.TestCase):
         return response
 
     def test_discovery_and_reconnect_distinguish_m2_from_m1_with_same_image(self):
-        m2, *_ = self.start_controller("M2", title="BinderJet Controller M1")
+        m2, *_, clicked = self.start_controller("M2", title="BinderJet Controller M1")
         m1, *_ = self.start_controller("M1")
         found = self.call_helper("discover")
         self.assertTrue(found["complete"], found)
         self.assertEqual({(m2["pid"], "M2"), (m1["pid"], "M1")},
                          {(row["pid"], row["machine"]) for row in found["windows"]})
+        clicked.with_suffix(".delay-machine").write_text("1200")
         reconnected = self.call_helper("discover", expected_machine="M2")
         self.assertTrue(reconnected["complete"], reconnected)
         self.assertEqual([(m2["pid"], "M2")], [(row["pid"], row["machine"]) for row in reconnected["windows"]])
+        self.assertTrue(clicked.with_suffix(".delay-machine.fired").is_file())
 
     def test_m2_caption_without_the_exact_machine_label_leaves_reconnect_incomplete(self):
         m2, *_ = self.start_controller("M2", label="otherLabel", title="BinderJet Controller M2")
@@ -224,6 +301,29 @@ class NativeM2Tests(unittest.TestCase):
         wrong_image = self.call_helper("validate", **dict(m2, image_path=str(self.image.with_name("wrong.exe"))))
         self.assertEqual(wrong_image.get("error_kind"), "identity", wrong_image)
 
+    def test_m2_production_transport_accepts_a_large_unicode_request(self):
+        sys.path.insert(0, str(IR.parent))
+        try:
+            from ir_feedback.windows_ui_adapter import WindowsUiAdapter
+        finally:
+            sys.path.pop(0)
+        endpoint, machine, *_ = self.start_controller("M2")
+        self.assertIn((endpoint["pid"], endpoint["hwnd"]), self.owned_windows)
+        adapter = WindowsUiAdapter()
+        self.addCleanup(adapter.disconnect)
+        stop = threading.Event()
+        timer = threading.Timer(15, stop.set)
+        timer.daemon = True
+        timer.start()
+        try:
+            request = dict(endpoint, operation="validate", transport_padding="한글" * 2048)
+            response = adapter._request(request, stop)
+        finally:
+            timer.cancel()
+        self.assertTrue(response["success"], response)
+        self.assertEqual(response["machine"], "M2")
+        self.assertEqual(response["handles"], {"machine": machine})
+
     def test_sequence_operations_reject_wrong_machine_and_forged_cache(self):
         m2, machine, decoy, _, _, clicked = self.start_controller("M2")
         for operation in ("enter_sequence", "metadata", "prepare_control", "recover_control", "verify_control", "apply"):
@@ -245,10 +345,12 @@ class NativeM2Tests(unittest.TestCase):
 
     def test_m2_retries_a_transient_read_but_clicks_sequences_once(self):
         endpoint, machine, *_, clicked = self.start_controller("M2", layout="transient")
+        clicked.with_suffix(".delay-navigation").write_text("1200")
         handles = {"machine": machine}
         entered = self.call_helper("enter_sequence", **endpoint, handles=handles)
         self.assertTrue(entered.get("entered"), entered)
         self.assertTrue(clicked.with_suffix(".navigation-hidden").exists())
+        self.assertTrue(clicked.with_suffix(".delay-navigation.fired").is_file())
         metadata = self.call_helper("metadata", **endpoint, handles=handles)
         self.assertTrue(metadata["success"], metadata)
         self.assertTrue(clicked.with_suffix(".metadata-hidden").exists())
@@ -263,6 +365,24 @@ class NativeM2Tests(unittest.TestCase):
         self.assertIn("navigation caption is ambiguous", entered.get("error", ""), entered)
         self.assertFalse(clicked.exists())
 
+    def test_s3_keeps_its_bounded_label_and_navigation_waits(self):
+        endpoint, machine, *_, clicked = self.start_controller("S3")
+        clicked.with_suffix(".delay-machine").write_text("1200")
+        rejected = self.call_helper("enter_sequence", **endpoint, handles={"machine": machine})
+        self.assertIn("WM_GETTEXT within 250 ms", rejected.get("error", ""), rejected)
+        self.assertTrue(clicked.with_suffix(".delay-machine.fired").is_file())
+        self.assertFalse(clicked.exists())
+
+        endpoint, machine, *_, clicked = self.start_controller("S3")
+        clicked.with_suffix(".delay-navigation").write_text("2500")
+        rejected = self.call_helper("enter_sequence", **endpoint, handles={"machine": machine})
+        self.assertIn("did not acknowledge queued page navigation", rejected.get("error", ""), rejected)
+        self.assertTrue(clicked.with_suffix(".delay-navigation.fired").is_file())
+        deadline = time.monotonic() + 5
+        while not clicked.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(clicked.read_text().splitlines(), ["clicked"])
+
     def prepare_sequence(self, endpoint):
         connected = self.call_helper("validate", **endpoint)
         self.assertTrue(connected["success"], connected)
@@ -276,12 +396,12 @@ class NativeM2Tests(unittest.TestCase):
                                                "checkBoxHeating": "toggle:1"})
         return prepared
 
-    def observation_token(self, directory):
+    def observation_token(self, directory, machine="M2"):
         started = datetime.now().replace(microsecond=0) - timedelta(minutes=1)
         start = started.strftime("%Y-%m-%d %H:%M:%S")
         logs = self.image.parent / "Logs"
         logs.mkdir(exist_ok=True)
-        log = logs / "fixture_M2.log"
+        log = logs / f"fixture_{machine}.log"
         log_bytes = (f"{start}...[BJT - AUTO]: AutoPrint started!\n"
                      f"{start}...[BJT - AUTO]: Layer: 7 -> Current Z = 14\n").encode()
         log.write_bytes(log_bytes)
@@ -305,6 +425,70 @@ class NativeM2Tests(unittest.TestCase):
                     expected_ir="50", power=power, transaction_id="owned-m2-transaction",
                     edit_marker=str(directory / "edit"), save_marker=str(directory / "save"),
                     dispatch_receipt=str(directory / "receipt.json"))
+
+    def test_m2_apply_waits_for_label_edit_and_save_once(self):
+        endpoint, *_, clicked = self.start_controller("M2", status="AUTO")
+        prepared = self.prepare_sequence(endpoint)
+        token = self.observation_token(clicked.parent)
+        apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="80")
+        clicked.with_suffix(".delay-machine").write_text("4100")
+        clicked.with_suffix(".delay-state.after-edit").write_text("1200")
+        clicked.with_suffix(".delay-edit").write_text("1200")
+        clicked.with_suffix(".delay-save").write_text("1200")
+
+        applied = self.call_helper("apply", **apply)
+        self.assertTrue(applied.get("save_invoked"), applied)
+        self.assertEqual(applied["setting"], "80")
+        for delay in ("machine", "state", "edit", "save"):
+            self.assertTrue(clicked.with_suffix(f".delay-{delay}.fired").is_file(), delay)
+        self.assertEqual(clicked.with_suffix(".edited").read_text().splitlines(), ["edited"])
+        self.assertEqual(clicked.with_suffix(".saved").read_text().splitlines(), ["80,250,True"])
+
+    def test_m2_apply_checks_fresh_state_after_a_delayed_read(self):
+        endpoint, *_, clicked = self.start_controller("M2", status="AUTO")
+        prepared = self.prepare_sequence(endpoint)
+        token = self.observation_token(clicked.parent)
+        apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="80")
+        clicked.with_suffix(".delay-state").write_text("1200\nIDLE")
+
+        rejected = self.call_helper("apply", **apply)
+        self.assertTrue(clicked.with_suffix(".delay-state.fired").is_file())
+        self.assertEqual(rejected.get("error_kind"), "control_wait", rejected)
+        self.assertIn("require a fresh AUTO/RUNNING state", rejected.get("error", ""), rejected)
+        for marker in ("edit_marker", "save_marker", "dispatch_receipt"):
+            self.assertFalse(Path(apply[marker]).exists())
+        self.assertFalse(clicked.with_suffix(".saved").exists())
+
+    def test_s3_keeps_its_bounded_edit_delivery(self):
+        endpoint, *_, clicked = self.start_controller("S3")
+        prepared = self.prepare_sequence(endpoint)
+        token = self.observation_token(clicked.parent, machine="S3")
+        apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="80")
+        clicked.with_suffix(".delay-edit").write_text("2500")
+
+        rejected = self.call_helper("apply", **apply)
+        self.assertIn("IR edit acknowledgement timed out", rejected.get("error", ""), rejected)
+        self.assertTrue(clicked.with_suffix(".delay-edit.fired").is_file())
+        self.assertTrue(Path(apply["edit_marker"]).is_file())
+        self.assertEqual(clicked.with_suffix(".edited").read_text().splitlines(), ["edited"])
+        for marker in ("save_marker", "dispatch_receipt"):
+            self.assertFalse(Path(apply[marker]).exists())
+        self.assertFalse(clicked.with_suffix(".saved").exists())
+
+    def test_m2_verify_control_waits_for_status_and_recipe_reads(self):
+        endpoint, *_, clicked = self.start_controller("M2", status="AUTO")
+        prepared = self.prepare_sequence(endpoint)
+        token = self.observation_token(clicked.parent)
+        clicked.with_suffix(".delay-state").write_text("1200")
+        clicked.with_suffix(".delay-recipe-read").write_text("1200")
+
+        verified = self.call_helper("verify_control", **endpoint, handles=prepared["handles"],
+                                    field_map=prepared["field_map"], csv_token=token, observation={"row_index": 7})
+        self.assertTrue(verified["success"], verified)
+        self.assertEqual(verified["fields"], prepared["fields"])
+        self.assertTrue(clicked.with_suffix(".delay-state.fired").is_file())
+        self.assertTrue(clicked.with_suffix(".delay-recipe-read.fired").is_file())
+        self.assertFalse(clicked.with_suffix(".saved").exists())
 
     def test_m2_only_saves_a_verified_decision_once(self):
         endpoint, _, _, _, state_decoy, clicked = self.start_controller("M2", status="AUTO")
@@ -357,15 +541,52 @@ class NativeM2Tests(unittest.TestCase):
         self.assertIn("IR setting changed", rejected.get("error", ""), rejected)
         self.assertEqual(saved.read_text().splitlines(), ["0.3,250,True"])
 
+    def test_m2_rechecks_non_ir_fields_after_a_delayed_pre_save_state_read(self):
+        endpoint, *_, clicked = self.start_controller("M2", status="AUTO")
+        prepared = self.prepare_sequence(endpoint)
+        token = self.observation_token(clicked.parent)
+        apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="80")
+        clicked.with_suffix(".delay-state.after-edit").write_text("1200")
+        clicked.with_suffix(".change-feed").write_text("340")
+
+        rejected = self.call_helper("apply", **apply)
+        self.assertTrue(clicked.with_suffix(".delay-state.fired").is_file())
+        self.assertFalse(rejected["success"], rejected)
+        self.assertIn("non-IR Sequence input changed", rejected.get("error", ""), rejected)
+        self.assertTrue(Path(apply["edit_marker"]).exists())
+        self.assertFalse(Path(apply["save_marker"]).exists())
+        self.assertFalse(Path(apply["dispatch_receipt"]).exists())
+        self.assertFalse(clicked.with_suffix(".saved").exists())
+
+    def test_m2_rechecks_automatic_state_after_the_delayed_pre_save_recipe_read(self):
+        for state in ("IDLE", "ESTOP"):
+            with self.subTest(state=state):
+                endpoint, *_, clicked = self.start_controller("M2", status="AUTO")
+                prepared = self.prepare_sequence(endpoint)
+                token = self.observation_token(clicked.parent)
+                apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="80")
+                clicked.with_suffix(".delay-recipe-read.after-edit").write_text(f"1200\n{state}")
+
+                rejected = self.call_helper("apply", **apply)
+                self.assertTrue(clicked.with_suffix(".delay-recipe-read.fired").is_file())
+                self.assertEqual(rejected.get("error_kind"), "control_wait", rejected)
+                self.assertIn("require a fresh AUTO/RUNNING state", rejected.get("error", ""), rejected)
+                self.assertTrue(Path(apply["edit_marker"]).is_file())
+                self.assertFalse(Path(apply["save_marker"]).exists())
+                self.assertFalse(Path(apply["dispatch_receipt"]).exists())
+                self.assertFalse(clicked.with_suffix(".saved").exists())
+
     def test_m2_rechecks_the_job_between_edit_and_save(self):
         endpoint, *_, clicked = self.start_controller("M2", status="AUTO")
         prepared = self.prepare_sequence(endpoint)
         token = self.observation_token(clicked.parent)
         clicked.with_suffix(".advance-log").write_text(token["job"]["path"])
+        clicked.with_suffix(".delay-state.after-edit").write_text("1200")
         apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="62.5")
         rejected = self.call_helper("apply", **apply)
         self.assertEqual(rejected.get("error_kind"), "observation_wait", rejected)
         self.assertIn("production layer advanced", rejected.get("error", ""), rejected)
+        self.assertTrue(clicked.with_suffix(".delay-state.fired").is_file())
         self.assertTrue(Path(apply["edit_marker"]).exists())
         self.assertFalse(Path(apply["save_marker"]).exists())
         self.assertFalse(Path(apply["dispatch_receipt"]).exists())

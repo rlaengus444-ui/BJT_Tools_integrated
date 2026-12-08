@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 
 WORKBOOK_SHA256 = 'eb34cd39d364011015bee1a03cc1c024a1bb41911df35ed5aeac41b299941c20'
-BRIDGE_SHA256 = '939c65d211ff9d144e956eb7b2bae26c4cfab80437c2f0a6c60efa70f4c1b215'
+BRIDGE_SHA256 = 'bbf01aea6655a29f508a6060b094f403cf791c6ad7dd1a6df692522072b804ab'
 
 
 def slicing_fixture_config():

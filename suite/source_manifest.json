@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.12.1",
+  "suite_version": "1.12.2",
   "tools": [
     {
       "id": "bjt",
@@ -436,7 +436,7 @@
     {
       "path": "ir_feedback/UiaBridge.cs",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "314b4e646d81160eae9be839eda7201a76fb99d6ab939363589f940e796d5013",
+      "sha256": "ebc0995252776a04a1e2bafda30efc96d851efa222f04be75e3d2837e7b0306e",
       "tools": [
         "ir_feedback"
       ]
@@ -444,7 +444,7 @@
     {
       "path": "ir_feedback/UiaBridge.dll",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "939c65d211ff9d144e956eb7b2bae26c4cfab80437c2f0a6c60efa70f4c1b215",
+      "sha256": "bbf01aea6655a29f508a6060b094f403cf791c6ad7dd1a6df692522072b804ab",
       "tools": [
         "ir_feedback"
       ]
@@ -452,7 +452,7 @@
     {
       "path": "ir_feedback/UiaBridge.fields.part.cs",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "e595c2dc7528d0712eb57d912cb56bcffc5a6711eec267788bbc23c75f6e147f",
+      "sha256": "d458ac78502422aec590586d2d0c7a16abae77a806a8c9c7077757aa877c9e50",
       "tools": [
         "ir_feedback"
       ]
@@ -468,7 +468,7 @@
     {
       "path": "ir_feedback/UiaBridge.navigation.part.cs",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "8224937800f3aa7dd8a53fbeaa56e2afa1e3c41f8d4620d017ea36668cdf7a0b",
+      "sha256": "32b1aacaadfcf522892dac335a8e5a5b0001932ca9591182b99941e77d0e8c80",
       "tools": [
         "ir_feedback"
       ]
@@ -476,7 +476,7 @@
     {
       "path": "ir_feedback/UiaBridge.process.part.cs",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "d57ba84055445b3e02c9c3fd79f6a0aa54089284a0d071f952f6660e71ca080b",
+      "sha256": "7834c727af7bba7bebd038fd86bf2ed155bd553fb114233ccc0ef095f9acf039",
       "tools": [
         "ir_feedback"
       ]
@@ -516,7 +516,7 @@
     {
       "path": "ir_feedback/excel_async.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "e5adc668252bf477950e6230ecdf34eb4fab54d3b7b25a1cead91e839023a53e",
+      "sha256": "e0377ac8ed1a17fff0c9ea84aa0b12177a54831b0027838cd1212ddd1c3c2d30",
       "tools": [
         "ir_feedback"
       ]
@@ -540,7 +540,7 @@
     {
       "path": "ir_feedback/excel_workbook.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "d1ca2f123b75cac8852f55a62897a063a3b5cedc1de04cf7b66dcd48806e20a1",
+      "sha256": "ec31d3863849888638518e1be96ea8f4178e99a117dc8eeb1f8468c1229f922f",
       "tools": [
         "ir_feedback"
       ]
@@ -580,7 +580,7 @@
     {
       "path": "ir_feedback/native_helper.ps1",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "a6f3b350871b030022f09f2bf9269f4f2a30283bfbe4090537d0b449b374dd61",
+      "sha256": "36b01cfb38ae9bb65895d256211acee687356c2f27bb07688b1179de34282e43",
       "tools": [
         "ir_feedback"
       ]
@@ -620,7 +620,7 @@
     {
       "path": "ir_feedback/provenance.json",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "c43962dfc0d82e5b9d1aea69279d57293c446ac0de2fcc97790f33e8077b560d",
+      "sha256": "aaf6b9942bb9cd846cec7097d33fe26db40ef58af7698380ada56a98ee3542d0",
       "tools": [
         "ir_feedback"
       ]
@@ -644,7 +644,7 @@
     {
       "path": "ir_feedback/resilient_adapter.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "dd6bb14c3d2da06bf45e6f2ee07ebb938be579101e2f9948649a2f4e7f3661d7",
+      "sha256": "44a54df979963e6766bb3ec6644530f1f9ab5afac8414ca9d7db34c48f58c90e",
       "tools": [
         "ir_feedback"
       ]
@@ -668,7 +668,7 @@
     {
       "path": "ir_feedback/session.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "96fbf66f2d42364f5a90b0080c38c457f70816b946522fb284b8a6f5821fc0b6",
+      "sha256": "cfc9d3fa1b1de1f47878127f2a3386b4fe05c3e5bc53e6263280232d320ff1c4",
       "tools": [
         "ir_feedback"
       ]
@@ -732,7 +732,7 @@
     {
       "path": "ir_feedback/windows_ui_adapter.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "82366260c47106ddc0e57729fe3dc2d9d5acaccfc7440dbb148ddb84124ecf67",
+      "sha256": "e3cd7c099b0173589da3497a0090f2aed2a067511487abfed8d095b5cb7b52e7",
       "tools": [
         "ir_feedback"
       ]

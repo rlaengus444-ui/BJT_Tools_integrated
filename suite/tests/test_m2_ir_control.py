@@ -3,17 +3,26 @@
 from datetime import datetime, timedelta
 from dataclasses import replace
 from pathlib import Path
+import base64
 import csv
 import json
+import os
+import re
+import subprocess
 import sys
 import tempfile
 import threading
+import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ir_feedback.adapter_contracts import ControlSuspended, ControlUnavailable, MachineWindow, TargetIdentityError
+from ir_feedback.adapter_contracts import (
+    AdapterError, AmbiguousWriteError, ControlSuspended, ControlUnavailable, MachineWindow,
+    SaveConfirmationPending, TargetIdentityError, UiReadTimeout,
+)
 from ir_feedback.csv_source import JobLog, MonitoringCsvReader
 from ir_feedback.resilient_adapter import ResilientUiAdapter
 from ir_feedback.sequence_field_audit import (
@@ -24,6 +33,55 @@ from ir_feedback.session import SessionOptions, run_ui_session
 from ir_feedback.windows_ui_adapter import WindowsUiAdapter
 
 
+class FakeNativeProcess:
+    def __init__(self, argv, respond):
+        loader = base64.b64decode(argv[-1]).decode('utf-16-le')
+        request_file = re.search(r"-RequestJson \(\[IO\.File\]::ReadAllText\('((?:[^']|'')*request\.json)'\)\)", loader)
+        self.request_file = Path(request_file[1].replace("''", "'")) if request_file else None
+        self.request = None
+        self.respond = respond
+        self.deliveries = []
+        self.polls = 0
+        self.returncode = None
+        self.stdout = ''
+        self.drain_polls = 0
+        self.killed = False
+
+    def poll(self):
+        return self.returncode
+
+    def kill(self):
+        self.killed = True
+        self.returncode = -9
+
+    def complete(self, response, *, drain_polls=0):
+        self.returncode = 0
+        self.stdout = json.dumps(response)
+        self.drain_polls = drain_polls
+
+    def communicate(self, payload=None, *, timeout):
+        if payload is not None:
+            if self.deliveries or self.returncode is not None:
+                raise AssertionError('A request was delivered more than once or to a killed helper.')
+            self.deliveries.append(payload)
+            if self.request_file is not None:
+                if payload != 'go':
+                    raise AssertionError('The M2 helper requires a short admission token.')
+                payload = self.request_file.read_text(encoding='utf-8')
+            self.request = json.loads(payload)
+        if self.returncode is None:
+            if self.request is None:
+                raise AssertionError('No request was admitted to the helper.')
+            self.polls += 1
+            response = self.respond(self, timeout)
+            if self.returncode is None:
+                self.complete(response)
+        if self.drain_polls:
+            self.drain_polls -= 1
+            raise subprocess.TimeoutExpired('owned fixture response', timeout)
+        return self.stdout, ''
+
+
 class M2ControlTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -31,16 +89,9 @@ class M2ControlTests(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
         self.target = MachineWindow('M2', 101, 202, 'BinderJet Controller fixture',
                                     str(self.root / 'Operator.exe'))
-        self.started = datetime.now().replace(microsecond=0) - timedelta(minutes=10)
-        folder = self.root / self.started.strftime('%Y%m%d_%H%M%S_12-layer')
-        folder.mkdir()
-        self.csv = folder / self.started.strftime('LayerDatasheet_%Y%m%d_%H%M%S.csv')
-        with self.csv.open('w', encoding='utf-8', newline='') as stream:
-            csv.writer(stream).writerow(MonitoringCsvReader.REQUIRED)
         self.log = self.root / 'Logs' / 'fixture_M2.log'
         self.log.parent.mkdir()
-        self.log.write_text(f'{self.started:%Y-%m-%d %H%M%S}...[BJT - AUTO]: AutoPrint started!\n',
-                            encoding='utf-8')
+        self.start_job(datetime.now().replace(microsecond=0) - timedelta(minutes=10))
         self.config = self.root / 'Machines' / 'M2' / 'Configs' / 'BJT.parameters.json'
         self.config.parent.mkdir(parents=True)
         self.fields = {}
@@ -65,6 +116,16 @@ class M2ControlTests(unittest.TestCase):
         self.enterContext(patch('ir_feedback.sequence_field_audit.M2_OWNER_SCHEMA',
                                 _m2_owner_schema(capture(self.target).non_ir)))
 
+    def start_job(self, started):
+        self.started = started
+        folder = self.root / self.started.strftime('%Y%m%d_%H%M%S_12-layer')
+        folder.mkdir()
+        self.csv = folder / self.started.strftime('LayerDatasheet_%Y%m%d_%H%M%S.csv')
+        with self.csv.open('w', encoding='utf-8', newline='') as stream:
+            csv.writer(stream).writerow(MonitoringCsvReader.REQUIRED)
+        with self.log.open('a', encoding='utf-8') as stream:
+            stream.write(f'{self.started:%Y-%m-%d %H%M%S}...[BJT - AUTO]: AutoPrint started!\n')
+
     def save_power(self, power):
         self.fields['textBoxHeatingOutput'] = power
         for entry in self.printing:
@@ -83,6 +144,67 @@ class M2ControlTests(unittest.TestCase):
 
     def source(self, target):
         return MonitoringCsvReader(target, roots=[self.root])
+
+    def transport(self, respond):
+        helpers = []
+        clock = Mock(return_value=10.0)
+        timing = SimpleNamespace(monotonic=clock, time=time.time)
+        self.enterContext(patch('ir_feedback.windows_ui_adapter.time', timing))
+        self.enterContext(patch('ir_feedback.csv_source.time', timing))
+        windows = SimpleNamespace(name='nt', environ=os.environ, scandir=os.scandir)
+        self.enterContext(patch('ir_feedback.windows_ui_adapter.os', windows))
+        for name in ('_save_barrier', '_unretired_helper', '_unretired_directory'):
+            self.enterContext(patch.object(WindowsUiAdapter, name, None))
+
+        def launch(argv, **_):
+            helper = FakeNativeProcess(argv, respond)
+            helpers.append(helper)
+            return helper
+
+        def clean_fixture_files():
+            transaction = WindowsUiAdapter._save_barrier
+            if transaction is not None:
+                transaction['directory'].cleanup()
+            directory = WindowsUiAdapter._unretired_directory
+            if directory is not None:
+                directory.cleanup()
+
+        self.enterContext(patch('ir_feedback.windows_ui_adapter.subprocess.Popen', side_effect=launch))
+        self.addCleanup(clean_fixture_files)
+        return clock, helpers
+
+    def read_response(self, request):
+        self.assertEqual(('M2', self.target.image_path), (request['machine'], request['image_path']))
+        response = {'success': True, 'machine': 'M2', 'state': 'AUTO', 'entered': True,
+                    'fields': dict(self.fields), 'field_map': self.field_map,
+                    'setting': self.fields['textBoxHeatingOutput'], 'handles': {'machine': 5, 'state': 6}}
+        if request['operation'] == 'metadata':
+            response['records'] = [{'id': name, 'hwnd': value['hwnd'], 'label': '설정' * 40}
+                                   for name, value in self.field_map.items()]
+        return response
+
+    @staticmethod
+    def mark_save(request):
+        Path(request['edit_marker']).write_text('edit-may-have-started', encoding='utf-8')
+        Path(request['save_marker']).write_text('save-may-have-started', encoding='utf-8')
+
+    @staticmethod
+    def save_response(request, **receipt_overrides):
+        receipt = {key: request[key] for key in ('transaction_id', 'pid', 'hwnd', 'power')}
+        receipt['completed'] = True
+        receipt.update(receipt_overrides)
+        Path(request['dispatch_receipt']).write_text(json.dumps(receipt), encoding='utf-8')
+        return dict(success=True, save_invoked=True, setting=request['power'])
+
+    def ready_to_apply(self, adapter, clock, stop):
+        self.addCleanup(adapter.disconnect)
+        self.write_layer(0, 80)
+        adapter.connect(self.target, stop)
+        adapter.prepare_mode('control', stop)
+        adapter.read_snapshot(stop)
+        self.write_layer(1, 80)
+        clock.return_value += 2
+        return adapter.read_snapshot(stop)
 
     def test_new_completed_m2_layer_saves_only_ir_once_using_the_run_csv(self):
         self.write_layer(0, 80)
@@ -112,8 +234,9 @@ class M2ControlTests(unittest.TestCase):
             if operation == 'apply':
                 self.assertEqual(self.fields, dict(request['baseline'], textBoxHeatingOutput=request['expected_ir']))
                 writes.append((request['observation']['row_index'], float(request['power'])))
+                self.mark_save(request)
                 self.save_power(request['power'])
-                response.update(save_invoked=True, setting=request['power'])
+                response.update(self.save_response(request))
             return response
 
         def new_raw(*, source_factory):
@@ -158,6 +281,376 @@ class M2ControlTests(unittest.TestCase):
         after = capture(self.target)
         self.assertEqual(45, after.power)
         self.assertEqual(before.non_ir, after.non_ir)
+
+    def test_selected_m2_helpers_complete_past_the_old_deadlines_with_one_delivery(self):
+        def respond(child, timeout):
+            request = child.request
+            self.assertEqual((self.target.pid, self.target.hwnd), (request['pid'], request['hwnd']))
+            if child.polls == 1:
+                clock.return_value += 20
+                raise subprocess.TimeoutExpired('owned fixture startup', timeout)
+            if request['operation'] == 'prepare_control':
+                self.assertGreater(child.request_file.stat().st_size, 8192)
+                self.assertEqual(77, len(request['metadata']))
+                self.assertEqual('설정' * 40, request['metadata'][0]['label'])
+            if request['operation'] == 'apply':
+                self.mark_save(request)
+                self.save_power(request['power'])
+                return self.save_response(request)
+            return self.read_response(request)
+
+        clock, helpers = self.transport(respond)
+        adapter = WindowsUiAdapter(source_factory=self.source)
+        admit = Mock()
+        adapter.set_apply_admission_gate(admit)
+        stop = threading.Event()
+        ready = self.ready_to_apply(adapter, clock, stop)
+        adapter.apply_ir_power(1, 45, ready.observation_key, stop)
+        admit.assert_called_once_with()
+        adapter.suspend_control('owned fixture audit')
+        self.assertFalse(adapter.read_snapshot(stop).control_available)
+        clock.return_value += 2
+        self.assertTrue(adapter.read_snapshot(stop).control_available)
+        self.assertEqual({'validate', 'enter_sequence', 'metadata', 'prepare_control',
+                          'read_status', 'verify_control', 'apply', 'recover_control'},
+                         {child.request['operation'] for child in helpers})
+        self.assertTrue(all(child.deliveries == ['go'] and child.polls == 2 and not child.killed
+                            for child in helpers))
+        self.assertEqual(45, capture(self.target).power)
+
+    def test_generic_discovery_and_non_m2_requests_keep_elapsed_limits(self):
+        def respond(child, timeout):
+            clock.return_value += 20
+            raise subprocess.TimeoutExpired('owned fixture waits', timeout)
+
+        clock, helpers = self.transport(respond)
+        adapter = WindowsUiAdapter()
+        requests = ({'operation': 'discover'}, {'operation': 'discover', 'expected_machine': 'M2'},
+                    {'operation': 'read_status', 'machine': 'M1', 'pid': 1, 'hwnd': 2, 'image_path': 'fixture'},
+                    {'operation': 'prepare_control', 'machine': 'S3', 'pid': 1, 'hwnd': 2, 'image_path': 'fixture'})
+        for request in requests:
+            with self.subTest(request=request), self.assertRaises(UiReadTimeout) as caught:
+                adapter._request(request, threading.Event())
+            self.assertEqual(request['operation'], caught.exception.operation)
+            self.assertFalse(caught.exception.actuation_possible)
+        self.assertEqual(len(requests), len(helpers))
+        self.assertTrue(all(child.killed and child.request_file is None and len(child.deliveries) == 1
+                            for child in helpers))
+
+    def test_selected_m2_lock_wait_is_cancellable_before_helper_launch(self):
+        clock, helpers = self.transport(lambda child, timeout: self.read_response(child.request))
+        for outcome in ('finish', 'stop', 'disconnect'):
+            with self.subTest(outcome=outcome):
+                adapter = WindowsUiAdapter(source_factory=self.source)
+                stop = threading.Event()
+                fence = Mock()
+                adapter._helper_lock = fence
+                ready = False
+
+                def acquire(*, timeout):
+                    nonlocal ready
+                    if ready:
+                        return True
+                    self.assertEqual(0.05, timeout)
+                    clock.return_value += 30
+                    ready = True
+                    if outcome == 'stop':
+                        stop.set()
+                    elif outcome == 'disconnect':
+                        adapter.disconnect()
+                    return False
+
+                fence.acquire.side_effect = acquire
+                count = len(helpers)
+                if outcome == 'finish':
+                    adapter.connect(self.target, stop)
+                    self.assertEqual(count + 1, len(helpers))
+                    fence.release.assert_called_once_with()
+                else:
+                    with self.assertRaises(AdapterError):
+                        adapter.connect(self.target, stop)
+                    self.assertEqual(count, len(helpers))
+                    fence.release.assert_not_called()
+                adapter.disconnect()
+
+    def test_selected_m2_discards_stopped_or_disconnected_validate_results(self):
+        def respond(child, timeout):
+            if reason == 'stop':
+                stop.set()
+            else:
+                adapter.disconnect()
+            if not completed:
+                raise subprocess.TimeoutExpired('owned fixture still running', timeout)
+            return self.read_response(child.request)
+
+        _, helpers = self.transport(respond)
+        for reason, completed in (('stop', False), ('stop', True), ('disconnect', False), ('disconnect', True)):
+            with self.subTest(reason=reason, completed=completed):
+                stop = threading.Event()
+                adapter = WindowsUiAdapter(source_factory=self.source)
+                count = len(helpers)
+                with self.assertRaises(AdapterError):
+                    adapter.connect(self.target, stop)
+                self.assertIsNone(adapter._target)
+                self.assertEqual([['go']], [child.deliveries for child in helpers[count:]])
+                self.assertEqual(not completed or reason == 'disconnect', helpers[-1].killed)
+
+    def test_reconnect_passes_stop_to_exact_m2_discovery(self):
+        stop = threading.Event()
+
+        def respond(child, timeout):
+            request = child.request
+            if request['operation'] == 'discover':
+                self.assertEqual(('M2', self.target.image_path),
+                                 (request['expected_machine'], request['expected_image_path']))
+                clock.return_value += 20
+                if child.polls == 2:
+                    stop.set()
+                raise subprocess.TimeoutExpired('owned fixture searching', timeout)
+            return self.read_response(request)
+
+        clock, helpers = self.transport(respond)
+        adapter = ResilientUiAdapter(source_factory=self.source, clock=clock)
+        self.addCleanup(adapter.disconnect)
+        adapter.connect(self.target, stop)
+        adapter.drop_transport()
+        with self.assertRaises(AdapterError):
+            adapter.read_snapshot(stop)
+        self.assertEqual(['validate', 'discover'], [child.request['operation'] for child in helpers])
+        self.assertEqual(2, helpers[-1].polls)
+        self.assertEqual(['go'], helpers[-1].deliveries)
+        self.assertTrue(helpers[-1].killed)
+
+    def test_running_m2_save_hands_off_once_and_observes_until_settled(self):
+        def respond(child, timeout):
+            request = child.request
+            if request['operation'] == 'apply':
+                self.mark_save(request)
+                raise subprocess.TimeoutExpired('owned M2 Save', timeout)
+            return self.read_response(request)
+
+        clock, helpers = self.transport(respond)
+        adapter = ResilientUiAdapter(source_factory=self.source, clock=clock)
+        stop = threading.Event()
+        baseline = self.ready_to_apply(adapter, clock, stop)
+        self.assertFalse(baseline.control_available)
+        self.write_layer(2, 80)
+        clock.return_value += 2
+        ready = adapter.read_snapshot(stop)
+        self.assertTrue(ready.control_available, ready)
+        started = clock()
+        with self.assertRaises(SaveConfirmationPending):
+            adapter.apply_ir_power(1, 45, ready.observation_key, stop)
+        child = helpers[-1]
+        transaction = adapter._raw._pending_save
+        self.assertLess(clock() - started, 5)
+        self.assertIs(child, transaction['helper'])
+        self.assertIs(transaction, WindowsUiAdapter._save_barrier)
+        self.assertEqual(['go'], child.deliveries)
+        self.assertEqual(1, child.polls)
+        self.assertFalse(child.killed)
+        response = self.save_response(child.request)
+
+        self.write_layer(3, 81)
+        clock.return_value += 20
+        pending = adapter.read_snapshot(stop)
+        self.assertEqual((3, 81, 50), (pending.layer_index, pending.t_recoating_c, pending.heater1_setting_percent))
+        self.assertFalse(pending.control_available)
+        self.assertFalse(transaction['completed'])
+        self.assertIs(child, helpers[-1])
+
+        child.complete(response, drain_polls=1)
+        self.write_layer(4, 82)
+        clock.return_value += 20
+        draining = adapter.read_snapshot(stop)
+        self.assertEqual((4, 82), (draining.layer_index, draining.t_recoating_c))
+        self.assertFalse(draining.control_available)
+        self.assertFalse(transaction['completed'])
+
+        self.write_layer(5, 83)
+        clock.return_value += 20
+        waiting = adapter.read_snapshot(stop)
+        self.assertEqual((5, 83, 50), (waiting.layer_index, waiting.t_recoating_c, waiting.heater1_setting_percent))
+        self.assertFalse(waiting.control_available)
+        self.assertTrue(transaction['completed'])
+        self.assertIs(child, helpers[-1])
+
+        self.write_layer(6, 84)
+        clock.return_value += 20
+        with patch('ir_feedback.windows_ui_adapter.sequence_persistence.capture',
+                   side_effect=PersistenceUnavailable('owned fixture config locked')):
+            locked = adapter.read_snapshot(stop)
+        self.assertEqual((6, 84), (locked.layer_index, locked.t_recoating_c))
+        self.assertFalse(locked.control_available)
+        self.assertIs(child, helpers[-1])
+
+        self.save_power(child.request['power'])
+        self.write_layer(7, 85)
+        clock.return_value += 2
+        self.assertFalse(adapter.read_snapshot(stop).control_available)
+        missing = self.config.with_name('fixture-save-persistence-delayed.json')
+        self.config.rename(missing)
+        clock.return_value += 2
+        self.assertFalse(adapter.read_snapshot(stop).control_available)
+        missing.rename(self.config)
+        clock.return_value += 2
+        self.assertFalse(adapter.read_snapshot(stop).control_available)
+        clock.return_value += 2
+        resumed = adapter.read_snapshot(stop)
+        self.assertTrue(resumed.control_available, resumed)
+        self.assertEqual((7, 85, 45), (resumed.layer_index, resumed.t_recoating_c, resumed.heater1_setting_percent))
+        self.assertEqual((transaction['nonce'], ready.run_key, ready.layer_index), resumed.save_reconciliation)
+        self.assertIsNone(WindowsUiAdapter._save_barrier)
+        with self.assertRaises(ControlSuspended):
+            adapter.apply_ir_power(1, 45, ready.observation_key, stop)
+        self.assertEqual(1, sum(process.request['operation'] == 'apply' for process in helpers))
+        self.assertEqual(3, sum(process.request['operation'] == 'recover_control' for process in helpers))
+
+    def test_completed_m2_save_with_late_persistence_latches_confirmed_non_ir_drift(self):
+        def respond(child, _timeout):
+            if child.request['operation'] == 'apply':
+                self.mark_save(child.request)
+                return self.save_response(child.request)
+            return self.read_response(child.request)
+
+        clock, helpers = self.transport(respond)
+        adapter = WindowsUiAdapter(source_factory=self.source)
+        stop = threading.Event()
+        ready = self.ready_to_apply(adapter, clock, stop)
+        with patch('ir_feedback.windows_ui_adapter.sequence_persistence.verify_after') as legacy_verify:
+            with self.assertRaises(SaveConfirmationPending):
+                adapter.apply_ir_power(1, 45, ready.observation_key, stop)
+        legacy_verify.assert_not_called()
+        transaction = adapter._pending_save
+        self.assertIsNone(transaction['helper'])
+        self.assertFalse(transaction['completed'])
+        clock.return_value += 20
+        self.assertFalse(adapter.read_snapshot(stop).control_available)
+        self.scale.write_text(json.dumps([dict(self.scale_entry, Value='2')]), encoding='utf-8')
+        clock.return_value += 20
+        with self.assertRaises(AmbiguousWriteError):
+            adapter.read_snapshot(stop)
+        self.assertIs(transaction, WindowsUiAdapter._save_barrier)
+        self.assertIsNotNone(adapter._control_fault)
+        self.assertEqual(1, sum(process.request['operation'] == 'apply' for process in helpers))
+
+    def test_m2_save_with_a_third_persisted_power_is_ambiguous_immediately(self):
+        def respond(child, _timeout):
+            if child.request['operation'] == 'apply':
+                self.mark_save(child.request)
+                self.save_power('47')
+                return self.save_response(child.request)
+            return self.read_response(child.request)
+
+        clock, helpers = self.transport(respond)
+        adapter = WindowsUiAdapter(source_factory=self.source)
+        stop = threading.Event()
+        ready = self.ready_to_apply(adapter, clock, stop)
+        with self.assertRaises(AmbiguousWriteError):
+            adapter.apply_ir_power(1, 45, ready.observation_key, stop)
+        self.assertIsNone(adapter._pending_save)
+        self.assertIsNotNone(adapter._control_fault)
+        self.assertEqual(1, sum(process.request['operation'] == 'apply' for process in helpers))
+
+    def test_m2_immediate_save_requires_its_own_typed_receipt(self):
+        def respond(child, _timeout):
+            if child.request['operation'] == 'apply':
+                self.mark_save(child.request)
+                self.save_power(child.request['power'])
+                return self.save_response(child.request, completed=1)
+            return self.read_response(child.request)
+
+        clock, helpers = self.transport(respond)
+        adapter = WindowsUiAdapter(source_factory=self.source)
+        stop = threading.Event()
+        ready = self.ready_to_apply(adapter, clock, stop)
+        with self.assertRaises(AmbiguousWriteError):
+            adapter.apply_ir_power(1, 45, ready.observation_key, stop)
+        self.assertIsNone(adapter._pending_save)
+        self.assertEqual(1, sum(process.request['operation'] == 'apply' for process in helpers))
+
+    def test_m2_stop_at_admission_sends_no_token(self):
+        clock, helpers = self.transport(lambda child, timeout: self.read_response(child.request))
+        adapter = WindowsUiAdapter(source_factory=self.source)
+        stop = threading.Event()
+        ready = self.ready_to_apply(adapter, clock, stop)
+        adapter.set_apply_admission_gate(stop.set)
+        with self.assertRaises(AdapterError):
+            adapter.apply_ir_power(1, 45, ready.observation_key, stop)
+        self.assertEqual([], helpers[-1].deliveries)
+        self.assertTrue(helpers[-1].killed)
+        self.assertIsNone(adapter._pending_save)
+        self.assertEqual(50, capture(self.target).power)
+
+    def test_m2_stop_with_save_marker_kills_the_owned_helper_and_latches_ambiguity(self):
+        stop = threading.Event()
+
+        def respond(child, timeout):
+            if child.request['operation'] == 'apply':
+                self.mark_save(child.request)
+                stop.set()
+                raise subprocess.TimeoutExpired('owned fixture Save after stop', timeout)
+            return self.read_response(child.request)
+
+        clock, helpers = self.transport(respond)
+        adapter = WindowsUiAdapter(source_factory=self.source)
+        ready = self.ready_to_apply(adapter, clock, stop)
+        with self.assertRaises(AmbiguousWriteError):
+            adapter.apply_ir_power(1, 45, ready.observation_key, stop)
+        self.assertTrue(helpers[-1].killed)
+        self.assertEqual(['go'], helpers[-1].deliveries)
+        self.assertIsNone(adapter._pending_save)
+        self.assertIsNotNone(adapter._control_fault)
+
+    def test_disconnecting_a_retained_m2_save_does_not_release_its_barrier(self):
+        def respond(child, timeout):
+            if child.request['operation'] == 'apply':
+                self.mark_save(child.request)
+                raise subprocess.TimeoutExpired('owned fixture Save', timeout)
+            return self.read_response(child.request)
+
+        clock, helpers = self.transport(respond)
+        adapter = WindowsUiAdapter(source_factory=self.source)
+        stop = threading.Event()
+        ready = self.ready_to_apply(adapter, clock, stop)
+        with self.assertRaises(SaveConfirmationPending):
+            adapter.apply_ir_power(1, 45, ready.observation_key, stop)
+        transaction = adapter._pending_save
+        adapter.disconnect()
+        self.assertTrue(helpers[-1].killed)
+        self.assertIs(transaction, WindowsUiAdapter._save_barrier)
+        replacement = WindowsUiAdapter(source_factory=self.source)
+        count = len(helpers)
+        with self.assertRaises(AmbiguousWriteError):
+            replacement.connect(self.target, stop)
+        self.assertEqual(count, len(helpers))
+
+    def test_m2_read_transport_and_identity_failures_retire_the_connection(self):
+        self.write_layer(0, 80)
+        for failure in (OSError('owned read transport lost'),
+                        {'success': False, 'error_kind': 'identity', 'error': 'owned identity lost'}):
+            with self.subTest(failure=failure):
+                def helper(request, _stop):
+                    if request['operation'] == 'validate':
+                        return {'success': True, 'machine': 'M2'}
+                    self.assertEqual('read_status', request['operation'])
+                    if isinstance(failure, OSError):
+                        raise failure
+                    return failure
+
+                def new_raw(*, source_factory):
+                    return WindowsUiAdapter(runner=helper, source_factory=source_factory)
+
+                adapter = ResilientUiAdapter(raw_factory=new_raw, source_factory=self.source, clock=lambda: 10)
+                self.addCleanup(adapter.disconnect)
+                stop = threading.Event()
+                adapter.connect(self.target, stop)
+                adapter.prepare_mode('preview', stop)
+                snapshot = adapter.read_snapshot(stop)
+                self.assertIsNone(adapter._raw)
+                self.assertTrue(adapter.recovery_state.startswith('waiting:'))
+                self.assertEqual('unknown', snapshot.machine_state)
+                self.assertFalse(snapshot.control_available)
 
     def test_validates_identity_and_uses_only_machine_scoped_settings(self):
         fallback = self.root / 'Configs' / 'BJT.parameters.json'

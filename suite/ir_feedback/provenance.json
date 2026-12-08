@@ -9,21 +9,21 @@
       "upstream_sha256": "314b4e646d81160eae9be839eda7201a76fb99d6ab939363589f940e796d5013",
       "namespace_sha256": "314b4e646d81160eae9be839eda7201a76fb99d6ab939363589f940e796d5013",
       "bytes": 398,
-      "integrated_sha256": "314b4e646d81160eae9be839eda7201a76fb99d6ab939363589f940e796d5013"
+      "integrated_sha256": "ebc0995252776a04a1e2bafda30efc96d851efa222f04be75e3d2837e7b0306e"
     },
     {
       "path": "UiaBridge.dll",
       "upstream_sha256": "939c65d211ff9d144e956eb7b2bae26c4cfab80437c2f0a6c60efa70f4c1b215",
       "namespace_sha256": "939c65d211ff9d144e956eb7b2bae26c4cfab80437c2f0a6c60efa70f4c1b215",
       "bytes": 26624,
-      "integrated_sha256": "939c65d211ff9d144e956eb7b2bae26c4cfab80437c2f0a6c60efa70f4c1b215"
+      "integrated_sha256": "bbf01aea6655a29f508a6060b094f403cf791c6ad7dd1a6df692522072b804ab"
     },
     {
       "path": "UiaBridge.fields.part.cs",
       "upstream_sha256": "e595c2dc7528d0712eb57d912cb56bcffc5a6711eec267788bbc23c75f6e147f",
       "namespace_sha256": "e595c2dc7528d0712eb57d912cb56bcffc5a6711eec267788bbc23c75f6e147f",
       "bytes": 10005,
-      "integrated_sha256": "e595c2dc7528d0712eb57d912cb56bcffc5a6711eec267788bbc23c75f6e147f"
+      "integrated_sha256": "d458ac78502422aec590586d2d0c7a16abae77a806a8c9c7077757aa877c9e50"
     },
     {
       "path": "UiaBridge.metadata.part.cs",
@@ -37,14 +37,14 @@
       "upstream_sha256": "8224937800f3aa7dd8a53fbeaa56e2afa1e3c41f8d4620d017ea36668cdf7a0b",
       "namespace_sha256": "8224937800f3aa7dd8a53fbeaa56e2afa1e3c41f8d4620d017ea36668cdf7a0b",
       "bytes": 6810,
-      "integrated_sha256": "8224937800f3aa7dd8a53fbeaa56e2afa1e3c41f8d4620d017ea36668cdf7a0b"
+      "integrated_sha256": "32b1aacaadfcf522892dac335a8e5a5b0001932ca9591182b99941e77d0e8c80"
     },
     {
       "path": "UiaBridge.process.part.cs",
       "upstream_sha256": "d57ba84055445b3e02c9c3fd79f6a0aa54089284a0d071f952f6660e71ca080b",
       "namespace_sha256": "d57ba84055445b3e02c9c3fd79f6a0aa54089284a0d071f952f6660e71ca080b",
       "bytes": 14547,
-      "integrated_sha256": "d57ba84055445b3e02c9c3fd79f6a0aa54089284a0d071f952f6660e71ca080b"
+      "integrated_sha256": "7834c727af7bba7bebd038fd86bf2ed155bd553fb114233ccc0ef095f9acf039"
     },
     {
       "path": "adapter_contracts.py",
@@ -72,7 +72,7 @@
       "upstream_sha256": "6a955853a712401bd8bd2cf37663de771d0045d60a1c146048e2ca9c644393e7",
       "namespace_sha256": "a61e9e600feaa69e4c75fb4c4ba25739b020ed74728175a065bc3895c257915d",
       "bytes": 17549,
-      "integrated_sha256": "e5adc668252bf477950e6230ecdf34eb4fab54d3b7b25a1cead91e839023a53e"
+      "integrated_sha256": "e0377ac8ed1a17fff0c9ea84aa0b12177a54831b0027838cd1212ddd1c3c2d30"
     },
     {
       "path": "excel_calculation.py",
@@ -93,7 +93,7 @@
       "upstream_sha256": "05a8f20f2b57a47fb1f3a7a7dce6ef77696284b6cd6a30b26c3a0aad57c89830",
       "namespace_sha256": "19040c1bd3e943fdfbe8a312df2a3851dd150574630289750f1866f68d8955f0",
       "bytes": 36752,
-      "integrated_sha256": "d1ca2f123b75cac8852f55a62897a063a3b5cedc1de04cf7b66dcd48806e20a1"
+      "integrated_sha256": "ec31d3863849888638518e1be96ea8f4178e99a117dc8eeb1f8468c1229f922f"
     },
     {
       "path": "excel_worker.ps1",
@@ -128,7 +128,7 @@
       "upstream_sha256": "ba8d45748872182b61627285338efb44fc2400557ead387ad668ad864cd0c0c4",
       "namespace_sha256": "ba8d45748872182b61627285338efb44fc2400557ead387ad668ad864cd0c0c4",
       "bytes": 48826,
-      "integrated_sha256": "a6f3b350871b030022f09f2bf9269f4f2a30283bfbe4090537d0b449b374dd61"
+      "integrated_sha256": "36b01cfb38ae9bb65895d256211acee687356c2f27bb07688b1179de34282e43"
     },
     {
       "path": "observed_session.py",
@@ -177,7 +177,7 @@
       "upstream_sha256": "fd9995fc6574d5437623620c002612a5b89cab142f5eed3d67d36efc9e0a9f92",
       "namespace_sha256": "602ebdbb8c8f77c27da8b8ef6290aa6794d749bde96af4fb69e1be1860b91ac3",
       "bytes": 30238,
-      "integrated_sha256": "dd6bb14c3d2da06bf45e6f2ee07ebb938be579101e2f9948649a2f4e7f3661d7"
+      "integrated_sha256": "44a54df979963e6766bb3ec6644530f1f9ab5afac8414ca9d7db34c48f58c90e"
     },
     {
       "path": "sequence_field_audit.py",
@@ -198,7 +198,7 @@
       "upstream_sha256": "772628e8b0eb2f07bd345860affbf5956f2a0c3c9fd4cb79e5c056ecf90eedd6",
       "namespace_sha256": "c5c74ac1fc4a487220de1b31a6b86b21fc68be90739cd714a168233b7630d2c3",
       "bytes": 53047,
-      "integrated_sha256": "96fbf66f2d42364f5a90b0080c38c457f70816b946522fb284b8a6f5821fc0b6"
+      "integrated_sha256": "cfc9d3fa1b1de1f47878127f2a3386b4fe05c3e5bc53e6263280232d320ff1c4"
     },
     {
       "path": "single_instance.py",
@@ -247,7 +247,7 @@
       "upstream_sha256": "5bc8fbf6a88d7f03701c487b93986dbb2e5a73022b388bb405dd43247392db1f",
       "namespace_sha256": "f88af55db9c74948e7c5e6f8541ca312cd720af1777240402f725ab77cbe9b3d",
       "bytes": 53798,
-      "integrated_sha256": "82366260c47106ddc0e57729fe3dc2d9d5acaccfc7440dbb148ddb84124ecf67"
+      "integrated_sha256": "e3cd7c099b0173589da3497a0090f2aed2a067511487abfed8d095b5cb7b52e7"
     },
     {
       "path": "workbook-replay.settings.json",

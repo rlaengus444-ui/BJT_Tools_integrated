@@ -1,14 +1,14 @@
 # BJT 통합도구
 
-14개 도구를 한 창에서 실행하는 Windows 10·11 64비트 프로그램입니다. M2 IR 피드백 제어를 추가한 [1.12.1 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.12.1)을 제공합니다. 최신 안정판은 [1.9.2](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)이며, 최신 통합판 소스는 [suite](suite/)에 있습니다.
+14개 도구를 한 창에서 실행하는 Windows 10·11 64비트 프로그램입니다. M2 IR 화면 전환과 저장 지연을 개선한 [1.12.2 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.12.2)을 제공합니다. 최신 안정판은 [1.9.2](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)이며, 최신 통합판 소스는 [suite](suite/)에 있습니다.
 
 ## 실행
 
-[Windows EXE ZIP · 1.12.1 평가판 다운로드](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.12.1/BJT_1.12.1_Windows_x64.zip)를 새 폴더에 모두 압축 해제한 뒤 `BJT_통합프로그램.exe`를 실행하세요. Python은 따로 설치하지 않아도 됩니다. 같은 위치의 파일과 `_internal` 폴더를 모두 유지합니다. 이미지 회복제어 내장 Excel 모드에는 **Microsoft Excel 데스크톱**이 필요합니다.
+[Windows EXE ZIP · 1.12.2 평가판 다운로드](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.12.2/BJT_1.12.2_Windows_x64.zip)를 새 폴더에 모두 압축 해제한 뒤 `BJT_통합프로그램.exe`를 실행하세요. Python은 따로 설치하지 않아도 됩니다. 같은 위치의 파일과 `_internal` 폴더를 모두 유지합니다. 이미지 회복제어 내장 Excel 모드에는 **Microsoft Excel 데스크톱**이 필요합니다.
 
-[SHA256SUMS.txt](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.12.1/SHA256SUMS.txt)로 다운로드 파일을 확인할 수 있습니다.
+[SHA256SUMS.txt](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.12.2/SHA256SUMS.txt)로 다운로드 파일을 확인할 수 있습니다.
 
-1.12.1 통합 소스판은 [단일 소스 실행기](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.12.1/BJT_1.12.1_standalone.pyw)에서 실행할 수 있습니다. Python 3.12 x64를 선택하며 첫 실행에 고정 패키지를 설치합니다. [전체 소스 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.12.1/BJT_1.12.1_source.zip)과 [설명서 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.12.1/BJT_1.12.1_manual.zip)도 제공합니다. 단독 배치 참고본은 [standalone](standalone/)에 별도로 보관합니다.
+1.12.2 통합 소스판은 [단일 소스 실행기](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.12.2/BJT_1.12.2_standalone.pyw)에서 실행할 수 있습니다. Python 3.12 x64를 선택하며 첫 실행에 고정 패키지를 설치합니다. [전체 소스 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.12.2/BJT_1.12.2_source.zip)과 [설명서 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.12.2/BJT_1.12.2_manual.zip)도 제공합니다. 단독 배치 참고본은 [standalone](standalone/)에 별도로 보관합니다.
 
 리코터 시뮬레이터에서 피딩 방향을 고릅니다. 뒤 → 앞 피딩을 마치면 앞 → 뒤 복귀 중에 스프래딩롤러가 먼저 분말을 펴고 컴팩팅롤러가 뒤따라 누릅니다. 앞 → 뒤 피딩은 한 번의 주행에서 토출·스프래딩·컴팩팅을 순서대로 진행합니다. AOR 시험·운전 속도 220 mm/s, 토출 두께 2 mm, 분말 안식각 45°, 두 롤러 지름 20 mm, 축 간격 46 mm가 기본값입니다. 세 그래프에서 커서 좌표와 곡선값을 확인할 수 있습니다. 프로그램을 다시 열면 마지막 입력과 그래프 설정이 복원됩니다. 화면 예시는 파형을 보기 쉽게 피딩롤러를 2 RPM으로 설정했습니다. [화면 예시](verification/recoater-1.12.0/recoater-preview.png) · [Windows 검증 기록](https://github.com/rlaengus444-ui/BJT_Tools_integrated/actions/runs/45609232396)
 
@@ -41,6 +41,7 @@ IR 피드백 제어에서 M2를 선택하면 바탕화면 `Monitoring`의 현재
 
 ## 이전 버전
 
+- [1.12.1 평가판 · M2 IR 피드백 제어](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.12.1).
 - [1.12.0 평가판 · AOR 리코터 시뮬레이터](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.12.0) · [배포 검증 기록](verification/recoater-1.12.0/).
 - [안정판 1.9.2](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2): [Windows 검증·배포 기록](verification/step-material-1.9.2/).
 - [통합프로그램 1.6.2](versions/suite-v1.6.2/): 팀드라이브 원본 소스와 출처·무결성 기록.

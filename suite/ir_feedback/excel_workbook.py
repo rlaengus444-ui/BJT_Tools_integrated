@@ -331,7 +331,7 @@ class WorkbookController:
     def __init__(self, spec: WorkbookSpec, target_temperature_c: float, *, timeout=8.0, stop_event=None, maximum_ir_percent=100.0, on_created=None, prepared_workbook=None):
         self.spec = spec
         self.maximum_ir_percent = validate_maximum_ir(maximum_ir_percent)
-        self.timeout = float(timeout)
+        self.timeout = None if timeout is None else float(timeout)
         self.stop_event = stop_event
         if not number(target_temperature_c):
             raise ValueError("목표 온도는 유효한 숫자여야 합니다.")
@@ -392,7 +392,8 @@ class WorkbookController:
                            recommendation=spec.recommendation_cell, target=spec.target_cell,
                            layer=spec.layer_cell, first=self.metadata["first_row"], last=self.metadata["last_row"],
                            max_column=self.metadata["max_column"], slice_inputs=dict(spec.slice_cells()))
-            self._call(request, max(30.0, self.timeout))
+            init_timeout = None if self.timeout is None else max(30.0, self.timeout)
+            self._call(request, init_timeout)
         except Exception:
             self.close(force=True)
             raise
@@ -521,7 +522,9 @@ class WorkbookController:
 
     def reset(self):
         if self._count:
-            self._call({"op": "reset"}, max(30.0, getattr(self, "timeout", 8.0)))
+            timeout = getattr(self, "timeout", 8.0)
+            reset_timeout = None if timeout is None else max(30.0, timeout)
+            self._call({"op": "reset"}, reset_timeout)
         self._count = 0
         self._last_layer = None
 
