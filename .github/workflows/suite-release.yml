@@ -126,7 +126,7 @@ jobs:
       - name: Publish the verified BJT M2 evaluation release
         if: >-
           github.repository == 'rlaengus444-ui/BJT_Tools_integrated' && github.event_name == 'push'
-          && (github.ref == 'refs/heads/deliver/ir-m2-1.12.1' || github.ref == 'refs/heads/deliver/ir-m2-1.12.2')
+          && github.ref == 'refs/heads/deliver/ir-m2-1.12.1'
         env:
           GH_TOKEN: ${{ github.token }}
           BJT_CI_OUTPUT: ${{ runner.temp }}\bjt-suite-native
