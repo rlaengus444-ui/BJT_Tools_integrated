@@ -1,4 +1,4 @@
-"""Exercise M2 control with synthetic controller logs, CSV, and settings."""
+"""Exercise M2 control and shared UI transport with synthetic controller data."""
 
 from datetime import datetime, timedelta
 from dataclasses import replace
@@ -66,7 +66,7 @@ class FakeNativeProcess:
             self.deliveries.append(payload)
             if self.request_file is not None:
                 if payload != 'go':
-                    raise AssertionError('The M2 helper requires a short admission token.')
+                    raise AssertionError('The scoped helper requires a short admission token.')
                 payload = self.request_file.read_text(encoding='utf-8')
             self.request = json.loads(payload)
         if self.returncode is None:
@@ -84,21 +84,25 @@ class FakeNativeProcess:
 
 class M2ControlTests(unittest.TestCase):
     def setUp(self):
+        self.use_machine_fixture('M2')
+
+    def use_machine_fixture(self, machine):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
-        self.target = MachineWindow('M2', 101, 202, 'BinderJet Controller fixture',
+        self.target = MachineWindow(machine, 101, 202, 'BinderJet Controller fixture',
                                     str(self.root / 'Operator.exe'))
-        self.log = self.root / 'Logs' / 'fixture_M2.log'
+        self.log = self.root / 'Logs' / f'fixture_{machine}.log'
         self.log.parent.mkdir()
         self.start_job(datetime.now().replace(microsecond=0) - timedelta(minutes=10))
-        self.config = self.root / 'Machines' / 'M2' / 'Configs' / 'BJT.parameters.json'
+        layout = self.root if machine == 'S3' else self.root / 'Machines' / machine
+        self.config = layout / 'Configs' / 'BJT.parameters.json'
         self.config.parent.mkdir(parents=True)
         self.fields = {}
         self.field_map = {}
         self.printing = []
         motion = []
-        for index, (control, (scope, name, kind)) in enumerate(field_bindings('M2').items(), start=10):
+        for index, (control, (scope, name, kind)) in enumerate(field_bindings(machine).items(), start=10):
             is_ir = name == 'IRHeatingOutputPct'
             value = 'True' if kind == 'toggle' else '50' if is_ir else '1'
             owner_type = 'BoolParameter' if kind == 'toggle' else 'DoubleParameter' if is_ir else 'IntParameter'
@@ -113,8 +117,9 @@ class M2ControlTests(unittest.TestCase):
         self.scale_entry = {'Scope': 'FixtureOnly', 'Name': 'Limit', 'Type': 'IntParameter', 'Value': '1'}
         self.scale.write_text(json.dumps([self.scale_entry]), encoding='utf-8')
         self.save_power('50')
-        self.enterContext(patch('ir_feedback.sequence_field_audit.M2_OWNER_SCHEMA',
-                                _m2_owner_schema(capture(self.target).non_ir)))
+        if machine == 'M2':
+            self.enterContext(patch('ir_feedback.sequence_field_audit.M2_OWNER_SCHEMA',
+                                    _m2_owner_schema(capture(self.target).non_ir)))
 
     def start_job(self, started):
         self.started = started
@@ -174,8 +179,8 @@ class M2ControlTests(unittest.TestCase):
         return clock, helpers
 
     def read_response(self, request):
-        self.assertEqual(('M2', self.target.image_path), (request['machine'], request['image_path']))
-        response = {'success': True, 'machine': 'M2', 'state': 'AUTO', 'entered': True,
+        self.assertEqual((self.target.machine, self.target.image_path), (request['machine'], request['image_path']))
+        response = {'success': True, 'machine': self.target.machine, 'state': 'AUTO', 'entered': True,
                     'fields': dict(self.fields), 'field_map': self.field_map,
                     'setting': self.fields['textBoxHeatingOutput'], 'handles': {'machine': 5, 'state': 6}}
         if request['operation'] == 'metadata':
@@ -283,6 +288,15 @@ class M2ControlTests(unittest.TestCase):
         self.assertEqual(before.non_ir, after.non_ir)
 
     def test_selected_m2_helpers_complete_past_the_old_deadlines_with_one_delivery(self):
+        self.assert_selected_helpers_complete_past_old_deadlines()
+
+    def test_selected_m1_and_s3_helpers_complete_past_the_old_deadlines_with_one_delivery(self):
+        for machine in ('M1', 'S3'):
+            with self.subTest(machine=machine):
+                self.use_machine_fixture(machine)
+                self.assert_selected_helpers_complete_past_old_deadlines()
+
+    def assert_selected_helpers_complete_past_old_deadlines(self):
         def respond(child, timeout):
             request = child.request
             self.assertEqual((self.target.pid, self.target.hwnd), (request['pid'], request['hwnd']))
@@ -291,12 +305,15 @@ class M2ControlTests(unittest.TestCase):
                 raise subprocess.TimeoutExpired('owned fixture startup', timeout)
             if request['operation'] == 'prepare_control':
                 self.assertGreater(child.request_file.stat().st_size, 8192)
-                self.assertEqual(77, len(request['metadata']))
+                self.assertEqual(len(self.field_map), len(request['metadata']))
                 self.assertEqual('설정' * 40, request['metadata'][0]['label'])
             if request['operation'] == 'apply':
                 self.mark_save(request)
                 self.save_power(request['power'])
-                return self.save_response(request)
+                response = self.save_response(request)
+                if self.target.machine in ('M1', 'S3'):
+                    response['setting'] = '45.0000000001'
+                return response
             return self.read_response(request)
 
         clock, helpers = self.transport(respond)
@@ -318,7 +335,7 @@ class M2ControlTests(unittest.TestCase):
                             for child in helpers))
         self.assertEqual(45, capture(self.target).power)
 
-    def test_generic_discovery_and_non_m2_requests_keep_elapsed_limits(self):
+    def test_unscoped_discovery_and_requests_keep_elapsed_limits(self):
         def respond(child, timeout):
             clock.return_value += 20
             raise subprocess.TimeoutExpired('owned fixture waits', timeout)
@@ -326,8 +343,9 @@ class M2ControlTests(unittest.TestCase):
         clock, helpers = self.transport(respond)
         adapter = WindowsUiAdapter()
         requests = ({'operation': 'discover'}, {'operation': 'discover', 'expected_machine': 'M2'},
-                    {'operation': 'read_status', 'machine': 'M1', 'pid': 1, 'hwnd': 2, 'image_path': 'fixture'},
-                    {'operation': 'prepare_control', 'machine': 'S3', 'pid': 1, 'hwnd': 2, 'image_path': 'fixture'})
+                    {'operation': 'discover', 'expected_machine': 'R1', 'expected_image_path': 'fixture'},
+                    {'operation': 'read_status', 'machine': 'M1', 'pid': 1, 'hwnd': 2},
+                    {'operation': 'prepare_control', 'machine': 'S3', 'pid': 1, 'image_path': 'fixture'})
         for request in requests:
             with self.subTest(request=request), self.assertRaises(UiReadTimeout) as caught:
                 adapter._request(request, threading.Event())
@@ -395,13 +413,20 @@ class M2ControlTests(unittest.TestCase):
                 self.assertEqual([['go']], [child.deliveries for child in helpers[count:]])
                 self.assertEqual(not completed or reason == 'disconnect', helpers[-1].killed)
 
-    def test_reconnect_passes_stop_to_exact_m2_discovery(self):
+    def test_reconnect_passes_stop_to_exact_discovery_for_all_supported_machines(self):
+        for machine in ('M2', 'M1', 'S3'):
+            with self.subTest(machine=machine):
+                if machine != 'M2':
+                    self.use_machine_fixture(machine)
+                self.assert_stop_cancels_scoped_discovery()
+
+    def assert_stop_cancels_scoped_discovery(self):
         stop = threading.Event()
 
         def respond(child, timeout):
             request = child.request
             if request['operation'] == 'discover':
-                self.assertEqual(('M2', self.target.image_path),
+                self.assertEqual((self.target.machine, self.target.image_path),
                                  (request['expected_machine'], request['expected_image_path']))
                 clock.return_value += 20
                 if child.polls == 2:
@@ -422,11 +447,20 @@ class M2ControlTests(unittest.TestCase):
         self.assertTrue(helpers[-1].killed)
 
     def test_running_m2_save_hands_off_once_and_observes_until_settled(self):
+        self.assert_running_save_is_reconciled_once()
+
+    def test_running_m1_and_s3_save_hands_off_once_and_observes_until_settled(self):
+        for machine in ('M1', 'S3'):
+            with self.subTest(machine=machine):
+                self.use_machine_fixture(machine)
+                self.assert_running_save_is_reconciled_once()
+
+    def assert_running_save_is_reconciled_once(self):
         def respond(child, timeout):
             request = child.request
             if request['operation'] == 'apply':
                 self.mark_save(request)
-                raise subprocess.TimeoutExpired('owned M2 Save', timeout)
+                raise subprocess.TimeoutExpired('owned Save', timeout)
             return self.read_response(request)
 
         clock, helpers = self.transport(respond)
@@ -553,6 +587,15 @@ class M2ControlTests(unittest.TestCase):
         self.assertEqual(1, sum(process.request['operation'] == 'apply' for process in helpers))
 
     def test_m2_immediate_save_requires_its_own_typed_receipt(self):
+        self.assert_immediate_save_requires_typed_receipt()
+
+    def test_m1_and_s3_immediate_save_require_their_own_typed_receipt(self):
+        for machine in ('M1', 'S3'):
+            with self.subTest(machine=machine):
+                self.use_machine_fixture(machine)
+                self.assert_immediate_save_requires_typed_receipt()
+
+    def assert_immediate_save_requires_typed_receipt(self):
         def respond(child, _timeout):
             if child.request['operation'] == 'apply':
                 self.mark_save(child.request)

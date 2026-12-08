@@ -108,9 +108,9 @@ assert ir_feedback.adapter_contracts.AdapterError.__module__ == 'ir_feedback.ada
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
-class M2ExcelWaitTests(unittest.TestCase):
-    def test_session_selects_elapsed_response_policy_for_m2_only(self):
-        for machine in ('M2', 'S3'):
+class ExcelResponseWaitTests(unittest.TestCase):
+    def test_selected_machine_waits_for_workbook_initialization_and_reset(self):
+        for machine in ('M1', 'M2', 'S3'):
             with self.subTest(machine=machine):
                 stop = threading.Event()
                 adapter = mock.Mock()
@@ -127,14 +127,10 @@ class M2ExcelWaitTests(unittest.TestCase):
                                       factory=controller_factory)
                 with mock.patch('ir_feedback.excel_async.WorkbookController', controller_factory):
                     group._make_controller()
-                if machine == 'M2':
-                    self.assertIsNone(controller_factory.call_args.kwargs['timeout'])
-                else:
-                    self.assertNotIn('timeout', controller_factory.call_args.kwargs)
+                self.assertIsNone(controller_factory.call_args.kwargs['timeout'])
                 for phase, seconds in (('init', 90.0), ('reset', 30.0)):
                     group._begin(phase, '1', seconds)
-                    expected = None if machine == 'M2' else group._started + seconds
-                    self.assertEqual(expected, group._deadline)
+                    self.assertIsNone(group._deadline)
 
     def test_no_deadline_workbook_reset_waits_and_honors_stop(self):
         workbook = object.__new__(WorkbookController)

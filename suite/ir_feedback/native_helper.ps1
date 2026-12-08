@@ -129,12 +129,12 @@ function CheckMachine($root, $pidExpected, $handles, [bool]$requireExact) {
     return $machine
 }
 
-function AssertM2Image($pidExpected) {
+function AssertControllerImage($pidExpected) {
     $script:identityFailure = $true
     $image = [string](Get-Process -Id $pidExpected).Path
     if ([string]::IsNullOrWhiteSpace($image) -or
         -not [string]::Equals($image, [string]$request.image_path, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'The selected M2 executable path changed.'
+        throw "The selected $($request.machine) executable path changed."
     }
     $script:identityFailure = $false
 }
@@ -146,7 +146,7 @@ function AssertAutomatic($root, $pidExpected, $handles) {
     $id = if ($request.machine -ceq 'M2') { 'labelTaskStatus' }
     $state = (ReadNativeLabel $root $pidExpected $stateHandle $id).Trim()
     if ($state -notin @('AUTO','RUNNING')) { throw 'Automatic recipe updates require a fresh AUTO/RUNNING state.' }
-    if (-not $isM2 -and [BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) { throw 'The user is editing a target field; automatic Save is suspended.' }
+    if ($nativeWaitPolicy -eq [BinderJetWaitPolicy]::Bounded -and [BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) { throw 'The user is editing a target field; automatic Save is suspended.' }
     $script:controlWait = $false
 }
 
@@ -167,15 +167,16 @@ function ReadSequenceInventory([scriptblock]$read, [bool]$retryVisibilityChange)
 function ClickNavigation($root, $pidExpected, $handles, [string]$name) {
     $key = if ($name -eq 'btnSequences') { 'sequences' } else { throw 'Unsupported navigation.' }
     $button = HandleOf $handles $key
+    $waitsForResponse = $nativeWaitPolicy -eq [BinderJetWaitPolicy]::WaitForResponse
     if ($button -eq [IntPtr]::Zero) {
-        $button = ReadSequenceInventory { [BinderJetNativeProcess]::FindNavigation($root, $pidExpected, $name, $nativeWaitPolicy) } $isM2
+        $button = ReadSequenceInventory { [BinderJetNativeProcess]::FindNavigation($root, $pidExpected, $name, $nativeWaitPolicy) } $waitsForResponse
     }
-    if (-not $isM2 -and [BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) {
+    if (-not $waitsForResponse -and [BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) {
         $script:controlWait = $true
         throw 'The user is editing a target field; automatic page navigation is suspended.'
     }
     [BinderJetQueuedNavigation]::Click($root, $button, $pidExpected, $nativeWaitPolicy)
-    if ($isM2) { return }
+    if ($waitsForResponse) { return }
     Start-Sleep -Milliseconds 100
     if (-not [BinderJetQueuedNavigation]::Responsive($root, $pidExpected, 250, $nativeWaitPolicy)) { throw 'The target did not acknowledge queued page navigation.' }
 }
@@ -677,12 +678,14 @@ try {
     $json = if ($PSBoundParameters.ContainsKey('RequestJson')) { $RequestJson } else { [Console]::In.ReadToEnd() }
     $request = $json | ConvertFrom-Json
     ImportBundledBridge ([string]$request.bridge_path)
-    $discover = $request.operation -eq 'discover'
-    $isM2 = if ($discover) { $request.expected_machine -ceq 'M2' } else { $request.machine -ceq 'M2' }
-    $nativeWaitPolicy = if ($isM2) { [BinderJetWaitPolicy]::WaitForResponse } else { [BinderJetWaitPolicy]::Bounded }
-    if ($discover) {
-        if ($request.expected_machine -ceq 'M2' -and [string]::IsNullOrWhiteSpace([string]$request.expected_image_path)) {
+    $nativeWaitPolicy = [BinderJetWaitPolicy]::Bounded
+    if ($request.operation -eq 'discover') {
+        $hasImageFilter = -not [string]::IsNullOrWhiteSpace([string]$request.expected_image_path)
+        if ($request.expected_machine -ceq 'M2' -and -not $hasImageFilter) {
             throw 'M2 reconnect requires the selected controller executable path.'
+        }
+        if ($hasImageFilter -and $request.expected_machine -cin $machineCaptions) {
+            $nativeWaitPolicy = [BinderJetWaitPolicy]::WaitForResponse
         }
         $windows = New-Object 'Collections.Generic.List[object]'
         $complete=$true; $visited=0
@@ -723,6 +726,7 @@ try {
         $response = @{success=$true;windows=@($windows.ToArray());complete=$complete}
     } else {
         $readOnly = $request.operation -in @('validate','read_status')
+        $isM2 = $request.machine -ceq 'M2'
         if (-not $readOnly -and $request.machine -cnotin $machineCaptions) {
             throw 'Sequence operations require M1, M2 or S3.'
         }
@@ -731,7 +735,11 @@ try {
         $script:identityFailure = $true
         [BinderJetNativeProcess]::ValidateWindow($root, $pidExpected)
         $script:identityFailure = $false
-        if ($isM2) { AssertM2Image $pidExpected }
+        if ($isM2 -or ($request.machine -cin $machineCaptions -and -not [string]::IsNullOrWhiteSpace([string]$request.image_path))) {
+            AssertControllerImage $pidExpected
+            $nativeWaitPolicy = [BinderJetWaitPolicy]::WaitForResponse
+        }
+        $waitsForResponse = $nativeWaitPolicy -eq [BinderJetWaitPolicy]::WaitForResponse
         if ($request.operation -eq 'validate') {
             $handles = @{}
             if ($isM2) {
@@ -788,7 +796,7 @@ try {
                 $response = @{success=$true;machine=$machine;entered=$true}
             }
             'metadata' {
-                $response = @{success=$true;records=@(ReadSequenceInventory { SequenceMetadata $root $pidExpected } $isM2)}
+                $response = @{success=$true;records=@(ReadSequenceInventory { SequenceMetadata $root $pidExpected } $waitsForResponse)}
             }
             'prepare_control' {
                 $records = @($request.metadata | Where-Object { $null -ne $_ })
@@ -798,7 +806,7 @@ try {
             'recover_control' {
                 # A single read-only operation with no navigation, IR edit or Save.
                 $script:controlWait = $true
-                if (-not $isM2 -and [BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) { throw 'The user is editing a target field; automatic Save is suspended.' }
+                if (-not $waitsForResponse -and [BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) { throw 'The user is editing a target field; automatic Save is suspended.' }
                 if ($null -ne (ValueOf $handles 'scope_proof')) {
                     # No general catch: provider, global identity and scoped inventory
                     # failures cannot fall back to a broader inventory.
@@ -830,8 +838,8 @@ try {
                     -not [BinderJetLeafMetadata]::IsDescendant($root, $scope, $save, $pidExpected)) { throw 'IR/Save no longer belong to the controlled Sequence view.' }
                 $irMap = ValueOf $request.field_map 'textBoxHeatingOutput'
                 if ($null -eq $irMap -or [long](ValueOf $irMap 'hwnd') -ne $ir.ToInt64() -or [string](ValueOf $irMap 'kind') -cne 'text') { throw 'The IR field map no longer matches its verified native handle.' }
-                # M2 can wait for the state reply. Audit the fields after that wait.
-                if ($isM2) {
+                # A selected controller can wait for the state reply. Audit the fields after that wait.
+                if ($waitsForResponse) {
                     [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected)
                     AssertAutomatic $root $pidExpected $handles
                     $script:controlWait = $true
@@ -847,7 +855,7 @@ try {
                     throw 'M2 automatic heating requires at least 0.3 percent IR power.'
                 }
                 if ([string]::IsNullOrWhiteSpace([string]$request.edit_marker) -or [string]::IsNullOrWhiteSpace([string]$request.save_marker)) { throw 'Write-ahead edit/Save markers are required.' }
-                if (-not $isM2) {
+                if (-not $waitsForResponse) {
                     $script:controlWait = $true
                     [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected)
                 }
@@ -856,7 +864,7 @@ try {
                 AssertCsvFile $request.csv_token $request.observation
                 [IO.File]::WriteAllText([string]$request.edit_marker, 'edit-may-have-started')
                 [BinderJetNativeFields]::SetIr($root, $ir, $pidExpected, [string]$request.power, $nativeWaitPolicy)
-                if ($isM2) {
+                if ($waitsForResponse) {
                     [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected)
                     AssertAutomatic $root $pidExpected $handles
                 }
@@ -865,7 +873,7 @@ try {
                 if ([Math]::Abs((FiniteNumber ([string]$after['textBoxHeatingOutput'])) - $desired) -gt 0.000000001) { throw 'IR input readback failed before Save.' }
                 AssertAutomatic $root $pidExpected $handles
                 AssertCsvFile $request.csv_token $request.observation
-                if (-not $isM2) { [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected) }
+                if (-not $waitsForResponse) { [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected) }
                 # This durable marker precedes the only Save. A timeout,
                 # cancellation or uncertain result must never trigger a retry.
                 [IO.File]::WriteAllText([string]$request.save_marker, 'save-may-have-started')

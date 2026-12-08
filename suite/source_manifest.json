@@ -580,7 +580,7 @@
     {
       "path": "ir_feedback/native_helper.ps1",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "36b01cfb38ae9bb65895d256211acee687356c2f27bb07688b1179de34282e43",
+      "sha256": "d17671f5c28606600423044b770f1078f83b9b753155f3de1e32fa5b3264fd9a",
       "tools": [
         "ir_feedback"
       ]
@@ -620,7 +620,7 @@
     {
       "path": "ir_feedback/provenance.json",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "aaf6b9942bb9cd846cec7097d33fe26db40ef58af7698380ada56a98ee3542d0",
+      "sha256": "34a27cc3e3004a7dd539601271a47799e849c90f15ef0b1d5a8b2de4a4b02ea8",
       "tools": [
         "ir_feedback"
       ]
@@ -644,7 +644,7 @@
     {
       "path": "ir_feedback/resilient_adapter.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "44a54df979963e6766bb3ec6644530f1f9ab5afac8414ca9d7db34c48f58c90e",
+      "sha256": "732dd9f2487f3c3ef6860efd86f30aa87e7cbcb4a093296ff27922355135a1c9",
       "tools": [
         "ir_feedback"
       ]
@@ -668,7 +668,7 @@
     {
       "path": "ir_feedback/session.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "cfc9d3fa1b1de1f47878127f2a3386b4fe05c3e5bc53e6263280232d320ff1c4",
+      "sha256": "6210a8af082ae93cc182c3c0f50160b0c0cfdf4b2e3071a4ba79892b6f1e6d74",
       "tools": [
         "ir_feedback"
       ]
@@ -732,7 +732,7 @@
     {
       "path": "ir_feedback/windows_ui_adapter.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "e3cd7c099b0173589da3497a0090f2aed2a067511487abfed8d095b5cb7b52e7",
+      "sha256": "893b940c20294c92208b3a0b72382759c5c06d66be133d5551d52154f014f7c2",
       "tools": [
         "ir_feedback"
       ]

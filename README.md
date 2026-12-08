@@ -1,6 +1,6 @@
 # BJT 통합도구
 
-14개 도구를 한 창에서 실행하는 Windows 10·11 64비트 프로그램입니다. M2 IR 화면 전환과 저장 지연을 개선한 [1.12.2 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.12.2)을 제공합니다. 최신 안정판은 [1.9.2](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)이며, 최신 통합판 소스는 [suite](suite/)에 있습니다.
+14개 도구를 한 창에서 실행하는 Windows 10·11 64비트 프로그램입니다. M1·M2·S3의 IR 화면 전환과 저장 지연을 개선한 [1.12.2 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.12.2)을 제공합니다. 최신 안정판은 [1.9.2](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)이며, 최신 통합판 소스는 [suite](suite/)에 있습니다.
 
 ## 실행
 

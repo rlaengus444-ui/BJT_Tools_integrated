@@ -118,7 +118,7 @@ public sealed class ControllerFixture : Form
         };
         var machine = new TransientLabel { Name = args[3], Text = args[2], Top = 0,
             DelayTrigger = args[1] + ".delay-machine" };
-        var machineDecoy = new Label { Name = args[5], Text = "M1", Top = 20 };
+        var machineDecoy = new Label { Name = args[5], Text = args[2] == "M2" ? "M1" : args[2], Top = 20 };
         var m2Decoy = new Label { Name = "m2Caption", Text = "M2", Top = 100, Visible = args[2] == "M2" };
         string status = args[6];
         var state = new TransientLabel { Name = "labelTaskStatus", Text = status, Top = 40,
@@ -267,6 +267,25 @@ class NativeM2Tests(unittest.TestCase):
         self.assertEqual([(m2["pid"], "M2")], [(row["pid"], row["machine"]) for row in reconnected["windows"]])
         self.assertTrue(clicked.with_suffix(".delay-machine.fired").is_file())
 
+    def test_filtered_reconnect_waits_for_legacy_m1_and_s3_labels(self):
+        for machine in ("M1", "S3"):
+            with self.subTest(machine=machine):
+                endpoint, *_, clicked = self.start_controller(machine, label="legacyMachineCaption")
+                clicked.with_suffix(".delay-machine").write_text("1200")
+                reconnected = self.call_helper("discover", expected_machine=machine)
+                self.assertTrue(clicked.with_suffix(".delay-machine.fired").is_file())
+                self.assertTrue(reconnected["complete"], reconnected)
+                self.assertEqual([(endpoint["pid"], machine)],
+                                 [(row["pid"], row["machine"]) for row in reconnected["windows"]])
+
+    def test_generic_discovery_keeps_bounded_label_reads(self):
+        endpoint, *_, clicked = self.start_controller("M2")
+        clicked.with_suffix(".delay-machine").write_text("1200")
+        found = self.call_helper("discover")
+        self.assertTrue(clicked.with_suffix(".delay-machine.fired").is_file())
+        self.assertEqual([endpoint["pid"]], [row["pid"] for row in found["windows"]])
+        self.assertNotEqual("M2", found["windows"][0]["machine"], found)
+
     def test_m2_caption_without_the_exact_machine_label_leaves_reconnect_incomplete(self):
         m2, *_ = self.start_controller("M2", label="otherLabel", title="BinderJet Controller M2")
         for options in ({}, {"expected_machine": "M2"}):
@@ -301,28 +320,30 @@ class NativeM2Tests(unittest.TestCase):
         wrong_image = self.call_helper("validate", **dict(m2, image_path=str(self.image.with_name("wrong.exe"))))
         self.assertEqual(wrong_image.get("error_kind"), "identity", wrong_image)
 
-    def test_m2_production_transport_accepts_a_large_unicode_request(self):
+    def test_selected_production_transport_accepts_large_unicode_requests(self):
         sys.path.insert(0, str(IR.parent))
         try:
             from ir_feedback.windows_ui_adapter import WindowsUiAdapter
         finally:
             sys.path.pop(0)
-        endpoint, machine, *_ = self.start_controller("M2")
-        self.assertIn((endpoint["pid"], endpoint["hwnd"]), self.owned_windows)
         adapter = WindowsUiAdapter()
         self.addCleanup(adapter.disconnect)
-        stop = threading.Event()
-        timer = threading.Timer(15, stop.set)
-        timer.daemon = True
-        timer.start()
-        try:
-            request = dict(endpoint, operation="validate", transport_padding="한글" * 2048)
-            response = adapter._request(request, stop)
-        finally:
-            timer.cancel()
-        self.assertTrue(response["success"], response)
-        self.assertEqual(response["machine"], "M2")
-        self.assertEqual(response["handles"], {"machine": machine})
+        for family in ("M1", "M2", "S3"):
+            with self.subTest(machine=family):
+                endpoint, machine, *_ = self.start_controller(family)
+                self.assertIn((endpoint["pid"], endpoint["hwnd"]), self.owned_windows)
+                stop = threading.Event()
+                timer = threading.Timer(15, stop.set)
+                timer.daemon = True
+                timer.start()
+                try:
+                    request = dict(endpoint, operation="validate", transport_padding="한글" * 2048)
+                    response = adapter._request(request, stop)
+                finally:
+                    timer.cancel()
+                self.assertTrue(response["success"], response)
+                self.assertEqual(response["machine"], family)
+                self.assertEqual(response["handles"], {"machine": machine} if family == "M2" else {})
 
     def test_sequence_operations_reject_wrong_machine_and_forged_cache(self):
         m2, machine, decoy, _, _, clicked = self.start_controller("M2")
@@ -339,6 +360,10 @@ class NativeM2Tests(unittest.TestCase):
         for machine in ("M1", "S3"):
             with self.subTest(machine=machine):
                 endpoint, *_, clicked = self.start_controller(machine)
+                wrong = dict(endpoint, image_path=str(self.image.with_name("wrong.exe")))
+                blocked = self.call_helper("enter_sequence", **wrong)
+                self.assertEqual(blocked.get("error_kind"), "identity", blocked)
+                self.assertFalse(clicked.exists())
                 entered = self.call_helper("enter_sequence", **endpoint)
                 self.assertTrue(entered.get("entered"), entered)
                 self.assertTrue(clicked.exists())
@@ -365,8 +390,9 @@ class NativeM2Tests(unittest.TestCase):
         self.assertIn("navigation caption is ambiguous", entered.get("error", ""), entered)
         self.assertFalse(clicked.exists())
 
-    def test_s3_keeps_its_bounded_label_and_navigation_waits(self):
+    def test_legacy_requests_without_image_keep_bounded_s3_waits(self):
         endpoint, machine, *_, clicked = self.start_controller("S3")
+        endpoint.pop("image_path")
         clicked.with_suffix(".delay-machine").write_text("1200")
         rejected = self.call_helper("enter_sequence", **endpoint, handles={"machine": machine})
         self.assertIn("WM_GETTEXT within 250 ms", rejected.get("error", ""), rejected)
@@ -374,6 +400,7 @@ class NativeM2Tests(unittest.TestCase):
         self.assertFalse(clicked.exists())
 
         endpoint, machine, *_, clicked = self.start_controller("S3")
+        endpoint.pop("image_path")
         clicked.with_suffix(".delay-navigation").write_text("2500")
         rejected = self.call_helper("enter_sequence", **endpoint, handles={"machine": machine})
         self.assertIn("did not acknowledge queued page navigation", rejected.get("error", ""), rejected)
@@ -426,23 +453,29 @@ class NativeM2Tests(unittest.TestCase):
                     edit_marker=str(directory / "edit"), save_marker=str(directory / "save"),
                     dispatch_receipt=str(directory / "receipt.json"))
 
-    def test_m2_apply_waits_for_label_edit_and_save_once(self):
-        endpoint, *_, clicked = self.start_controller("M2", status="AUTO")
-        prepared = self.prepare_sequence(endpoint)
-        token = self.observation_token(clicked.parent)
-        apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="80")
-        clicked.with_suffix(".delay-machine").write_text("4100")
-        clicked.with_suffix(".delay-state.after-edit").write_text("1200")
-        clicked.with_suffix(".delay-edit").write_text("1200")
-        clicked.with_suffix(".delay-save").write_text("1200")
+    def test_selected_apply_waits_for_reads_edit_and_save_once(self):
+        for machine in ("M1", "M2", "S3"):
+            with self.subTest(machine=machine):
+                endpoint, *_, clicked = self.start_controller(machine, status="AUTO")
+                clicked.with_suffix(".delay-navigation").write_text("1200")
+                prepared = self.prepare_sequence(endpoint)
+                self.assertTrue(clicked.with_suffix(".delay-navigation.fired").is_file())
+                self.assertEqual(clicked.read_text().splitlines(), ["clicked"])
+                token = self.observation_token(clicked.parent, machine=machine)
+                apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="80")
+                clicked.with_suffix(".delay-machine").write_text("4100" if machine == "M2" else "1600")
+                clicked.with_suffix(".delay-recipe-read").write_text("1200")
+                clicked.with_suffix(".delay-state.after-edit").write_text("1200")
+                clicked.with_suffix(".delay-edit").write_text("1200")
+                clicked.with_suffix(".delay-save").write_text("1200")
 
-        applied = self.call_helper("apply", **apply)
-        self.assertTrue(applied.get("save_invoked"), applied)
-        self.assertEqual(applied["setting"], "80")
-        for delay in ("machine", "state", "edit", "save"):
-            self.assertTrue(clicked.with_suffix(f".delay-{delay}.fired").is_file(), delay)
-        self.assertEqual(clicked.with_suffix(".edited").read_text().splitlines(), ["edited"])
-        self.assertEqual(clicked.with_suffix(".saved").read_text().splitlines(), ["80,250,True"])
+                applied = self.call_helper("apply", **apply)
+                self.assertTrue(applied.get("save_invoked"), applied)
+                self.assertEqual(applied["setting"], "80")
+                for delay in ("machine", "recipe-read", "state", "edit", "save"):
+                    self.assertTrue(clicked.with_suffix(f".delay-{delay}.fired").is_file(), delay)
+                self.assertEqual(clicked.with_suffix(".edited").read_text().splitlines(), ["edited"])
+                self.assertEqual(clicked.with_suffix(".saved").read_text().splitlines(), ["80,250,True"])
 
     def test_m2_apply_checks_fresh_state_after_a_delayed_read(self):
         endpoint, *_, clicked = self.start_controller("M2", status="AUTO")
@@ -456,22 +489,6 @@ class NativeM2Tests(unittest.TestCase):
         self.assertEqual(rejected.get("error_kind"), "control_wait", rejected)
         self.assertIn("require a fresh AUTO/RUNNING state", rejected.get("error", ""), rejected)
         for marker in ("edit_marker", "save_marker", "dispatch_receipt"):
-            self.assertFalse(Path(apply[marker]).exists())
-        self.assertFalse(clicked.with_suffix(".saved").exists())
-
-    def test_s3_keeps_its_bounded_edit_delivery(self):
-        endpoint, *_, clicked = self.start_controller("S3")
-        prepared = self.prepare_sequence(endpoint)
-        token = self.observation_token(clicked.parent, machine="S3")
-        apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="80")
-        clicked.with_suffix(".delay-edit").write_text("2500")
-
-        rejected = self.call_helper("apply", **apply)
-        self.assertIn("IR edit acknowledgement timed out", rejected.get("error", ""), rejected)
-        self.assertTrue(clicked.with_suffix(".delay-edit.fired").is_file())
-        self.assertTrue(Path(apply["edit_marker"]).is_file())
-        self.assertEqual(clicked.with_suffix(".edited").read_text().splitlines(), ["edited"])
-        for marker in ("save_marker", "dispatch_receipt"):
             self.assertFalse(Path(apply[marker]).exists())
         self.assertFalse(clicked.with_suffix(".saved").exists())
 
@@ -558,12 +575,12 @@ class NativeM2Tests(unittest.TestCase):
         self.assertFalse(Path(apply["dispatch_receipt"]).exists())
         self.assertFalse(clicked.with_suffix(".saved").exists())
 
-    def test_m2_rechecks_automatic_state_after_the_delayed_pre_save_recipe_read(self):
-        for state in ("IDLE", "ESTOP"):
-            with self.subTest(state=state):
-                endpoint, *_, clicked = self.start_controller("M2", status="AUTO")
+    def test_selected_apply_rechecks_automatic_state_after_delayed_recipe_read(self):
+        for machine, state in (("M1", "IDLE"), ("M2", "IDLE"), ("M2", "ESTOP"), ("S3", "ESTOP")):
+            with self.subTest(machine=machine, state=state):
+                endpoint, *_, clicked = self.start_controller(machine, status="AUTO")
                 prepared = self.prepare_sequence(endpoint)
-                token = self.observation_token(clicked.parent)
+                token = self.observation_token(clicked.parent, machine=machine)
                 apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="80")
                 clicked.with_suffix(".delay-recipe-read.after-edit").write_text(f"1200\n{state}")
 

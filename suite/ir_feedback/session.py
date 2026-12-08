@@ -9,6 +9,7 @@ from pathlib import Path
 import threading
 import time
 
+from . import excel_async
 from .adapter_contracts import AdapterError, AmbiguousWriteError, ControlUnavailable, ControlSuspended, ObservationSuspended, ObservationExpired, MachineWindow
 from .adapter_contracts import SUPPORTED_MACHINES
 from .layer_algorithm import LayerAdaptiveController, LayerSettings
@@ -181,7 +182,8 @@ def run_ui_session(options, stop_event, emit, adapter_factory=default_adapter_fa
             return
         if options.mode != "monitor":
             if options.workbook_spec is not None:
-                if options.target.machine == "M2" and workbook_group_factory is None:
+                if (options.target.machine in SUPPORTED_MACHINES and workbook_group_factory is None
+                        and AsyncWorkbookGroup is excel_async.AsyncWorkbookGroup):
                     workbook_group_factory = partial(AsyncWorkbookGroup, wait_for_response=True)
                 excel_calc = ExcelCalculation(options.workbook_spec, options.target_temperature_c,
                     100.0, stop_event, controller_factory=WorkbookController,

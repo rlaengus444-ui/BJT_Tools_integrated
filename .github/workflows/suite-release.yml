@@ -123,10 +123,10 @@ jobs:
         shell: pwsh
         run: |
           python release_tools/stage_public_draft.py --output "$env:BJT_CI_OUTPUT" --release-id "$env:BJT_PUBLIC_DRAFT_ID"
-      - name: Publish the verified BJT M2 evaluation release
+      - name: Publish the verified BJT IR evaluation release
         if: >-
           github.repository == 'rlaengus444-ui/BJT_Tools_integrated' && github.event_name == 'push'
-          && github.ref == 'refs/heads/deliver/ir-m2-1.12.1'
+          && (github.ref == 'refs/heads/deliver/ir-m2-1.12.1' || github.ref == 'refs/heads/deliver/ir-m2-1.12.2')
         env:
           GH_TOKEN: ${{ github.token }}
           BJT_CI_OUTPUT: ${{ runner.temp }}\bjt-suite-native

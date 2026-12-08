@@ -49,10 +49,11 @@ def m2_release_id(tag_name, commit, run_id):
         return candidates[0]['id']
 
     version = tag_name.removeprefix('v')
-    title = f'BJT 통합프로그램 {version} · M2 IR 피드백 평가판'
+    evaluation = 'IR 피드백 평가판' if version == '1.12.2' else 'M2 IR 피드백 평가판'
+    title = f'BJT 통합프로그램 {version} · {evaluation}'
     update = (
-        'M2 입력란에 포커스가 있어도 Sequences 화면으로 전환하고 IR 설정을 저장합니다. '
-        'UI와 Excel 응답이 지연되면 기다리고, 저장은 한 번만 요청합니다. '
+        'M1·M2·S3 입력란에 포커스가 있어도 Sequences 화면으로 전환하고 IR 설정을 저장합니다. '
+        'UI와 Excel 응답이 지연되면 완료를 기다리고, 저장은 한 번만 요청합니다. '
         '설정 파일에서 저장값을 확인하면 다음 층에서 자동 제어를 재개합니다.\n\n'
         'Sequences는 화면 전체 설정을 저장하므로 마지막 확인 이후 수정한 값도 함께 저장될 수 있습니다.\n\n'
         if version == '1.12.2' else ''
@@ -66,7 +67,7 @@ def m2_release_id(tag_name, commit, run_id):
         '`BJT_통합프로그램.exe`를 실행하세요. `_internal` 폴더를 함께 유지합니다. '
         '내장 이미지 회복제어 모드에는 Microsoft Excel 데스크톱이 필요합니다.\n\n'
         '기존 평가판의 실제 M2에서는 창 식별과 설정 조회까지 확인했습니다. '
-        '출력 저장은 모의 Windows 컨트롤러로 검증했습니다. '
+        '이번 버전의 출력 저장은 모의 Windows 컨트롤러로 검증했습니다. '
         'IR의 실제 장비 적용과 최종 제어 승인은 보류 상태입니다.\n\n'
         f'[Windows 빌드·검증](https://github.com/{REPOSITORY}/actions/runs/{run_id}) · '
         f'빌드 커밋 `{commit}`. `SHA256SUMS.txt`에서 다운로드 파일을 확인할 수 있습니다.'
