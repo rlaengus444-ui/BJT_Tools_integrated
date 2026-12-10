@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.12.2",
+  "suite_version": "1.13.0",
   "tools": [
     {
       "id": "bjt",
@@ -173,6 +173,16 @@
       "embedded_base": false,
       "sha256": "0e2a25658b80d00c55de4f9f556e6cd5c2d97046fd88a629c753077995ee0ad0",
       "bytes": 42434
+    },
+    {
+      "id": "vld4",
+      "label": "VLD4 시편 검사",
+      "description": "VLD4 3D 뷰어 · 사각 시편의 기준 방향별 중앙 치수 · STL·CSV 저장",
+      "source": "bjt_vld4/app.py",
+      "controller": "Inspector",
+      "embedded_base": false,
+      "sha256": "6d870cd907f631f5176b2def029a4ba2f92ae369f27d791ad44ef94ee8415929",
+      "bytes": 25592
     }
   ],
   "dependencies": [
@@ -244,7 +254,7 @@
     {
       "path": "suite_state.py",
       "purpose": "사용자별 전체 도구 입력값 저장 및 복원",
-      "sha256": "3abd5499786173ae5e8d340caf29a9d5b228caf67d15cd644f5206aa8086c37c"
+      "sha256": "6d298766b533d9e111c542265dd1a3f25f5b41122ca289bf2d2478dfff0a271a"
     },
     {
       "path": "oven_i18n.py",
@@ -787,6 +797,34 @@
         "recoater"
       ],
       "sha256": "4d547eb2348175f70115ba2bb7baa0f8bf0bc8c8e987ac973a52a5b335bffafe"
+    },
+    {
+      "path": "bjt_vld4/__init__.py",
+      "tools": [
+        "vld4"
+      ],
+      "sha256": "0f019f72bbf88488c4966f0f5844c7c86a9619c77af66efc54366bd075bfa013"
+    },
+    {
+      "path": "bjt_vld4/inspection.py",
+      "tools": [
+        "vld4"
+      ],
+      "sha256": "d6b3644b0173c4a5d17f267b1c25635528631111db229da11eae36ee54de639f"
+    },
+    {
+      "path": "bjt_vld4/scan_io.py",
+      "tools": [
+        "vld4"
+      ],
+      "sha256": "bb7e044ff15d9d8ac72ab06fb2a803f7f9632cbc3745842e07b408cdcc412606"
+    },
+    {
+      "path": "bjt_vld4/viewer.py",
+      "tools": [
+        "vld4"
+      ],
+      "sha256": "df47c88e28ef44bb6715824bee038f605048a9c724fc3324ccce9017e9eadb4b"
     }
   ]
 }

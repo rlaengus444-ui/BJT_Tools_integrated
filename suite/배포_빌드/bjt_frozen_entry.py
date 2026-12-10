@@ -48,7 +48,7 @@ REQUIRED = ('numpy', 'scipy', 'scipy.optimize', 'scipy.ndimage', 'PIL.ImageTk',
             'skimage.measure', 'trimesh', 'shapely', 'numba', 'numba.typed',
             'llvmlite.binding', 'rtree', 'cv2', 'tkinterdnd2', 'vtk',
             'matplotlib.backends.backend_tkagg', 'tifffile', 'png', 'imagecodecs',
-            'manifold3d', 'fcl', 'plotly.offline')
+            'manifold3d', 'fcl', 'plotly.offline', 'zstandard', 'defusedxml.ElementTree')
 _validated = False
 
 def embedded_runtime_check():
@@ -130,7 +130,7 @@ def diagnose():
         name: importlib.metadata.version(name) for name in
         ('numpy', 'Pillow', 'scipy', 'scikit-image', 'trimesh', 'shapely', 'numba',
          'llvmlite', 'rtree', 'opencv-python', 'tkinterdnd2', 'vtk', 'matplotlib',
-         'tifffile', 'pypng', 'imagecodecs', 'manifold3d', 'python-fcl', 'plotly')}
+         'tifffile', 'pypng', 'imagecodecs', 'manifold3d', 'python-fcl', 'plotly', 'zstandard', 'defusedxml')}
     checks['native_module_paths'] = {name: str(getattr(importlib.import_module(name), '__file__', ''))
                                     for name in ('numpy', 'scipy', 'PIL', 'numba', 'llvmlite', 'vtk', 'cv2', 'imagecodecs')}
     if os.name == 'nt':
@@ -229,7 +229,7 @@ def tool_dispatch(arguments):
     if extra and parsed.tool == 'chitu_checker':
         from chitu_overlap.cli import main as chitu_main
         return chitu_main(extra)
-    if extra and parsed.tool in ('bjt', 'alignment'):
+    if extra and parsed.tool in ('bjt', 'alignment', 'vld4'):
         module = ToolLoader().load(parsed.tool)
         sys.argv = [str(BASE / tool_specs()[parsed.tool]['source']), *extra]
         result = module.main() if parsed.tool == 'bjt' else module.main(extra)

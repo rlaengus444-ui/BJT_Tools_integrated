@@ -123,8 +123,8 @@ class ChituIntegrationTests(unittest.TestCase):
         from suite_loader import read_manifest, verify_sources
         manifest = read_manifest()
         self.assertRegex(manifest['suite_version'], r'^\d+\.\d+\.\d+$')
-        self.assertEqual(len(manifest['tools']), 14)
-        self.assertTrue({'ir_feedback', 'recoater'} <= {tool['id'] for tool in manifest['tools']})
+        self.assertEqual(len(manifest['tools']), 15)
+        self.assertTrue({'ir_feedback', 'recoater', 'vld4'} <= {tool['id'] for tool in manifest['tools']})
         spec = next(tool for tool in manifest['tools'] if tool['id'] == 'chitu_checker')
         self.assertFalse(spec['embedded_base'])
         self.assertEqual(spec['controller'], 'ChituCheckerApp')

@@ -52,6 +52,7 @@ invoke('bjt_cli_no_original_bootstrap', ['--tool', 'bjt', '--help'], 0)
 invoke('alignment_cli_no_original_bootstrap', ['--tool', 'alignment', '--help'], 0)
 invoke('compare_help', ['--compare-cli', '--help'], 0)
 invoke('chitu_help', ['--tool', 'chitu_checker', '--help'], 0)
+invoke('vld4_help', ['--tool', 'vld4', '--help'], 0, lambda s: 'KEYENCE VLD4' in s)
 with tempfile.TemporaryDirectory(prefix='BJT_EXE_CLI_') as directory:
     root = Path(directory)
     left, right = root / '왼쪽 입력', root / '오른쪽 입력'

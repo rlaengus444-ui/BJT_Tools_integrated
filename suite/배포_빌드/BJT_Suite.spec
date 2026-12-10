@@ -71,7 +71,7 @@ for distribution in ('numpy', 'scipy', 'Pillow', 'scikit-image', 'trimesh', 'sha
                      'rtree', 'opencv-python', 'tkinterdnd2', 'vtk', 'matplotlib', 'tifffile', 'pypng',
                      'imagecodecs', 'networkx', 'ImageIO', 'lazy-loader', 'packaging', 'contourpy', 'cycler',
                      'fonttools', 'kiwisolver', 'pyparsing', 'python-dateutil', 'six',
-                     'manifold3d', 'python-fcl', 'plotly', 'narwhals', 'cadquery-ocp'):
+                     'manifold3d', 'python-fcl', 'plotly', 'narwhals', 'cadquery-ocp', 'zstandard', 'defusedxml'):
     datas += copy_metadata(distribution)
 
 a = Analysis([str(HERE / 'bjt_frozen_entry.py')], pathex=[str(APP), str(HERE)],

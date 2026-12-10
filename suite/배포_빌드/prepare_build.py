@@ -74,7 +74,7 @@ for path in SOURCE.iterdir():
     if path.is_file() and (path.suffix.lower() in ('.py', '.pyw', '.json') or
                            path.name in PRODUCT_DOCUMENTS):
         shutil.copy2(path, STAGE / path.name)
-for name in ('sources', 'manuals', 'chitu_overlap', 'powdernest', 'powdernest_native', 'ir_feedback'):
+for name in ('sources', 'manuals', 'chitu_overlap', 'powdernest', 'powdernest_native', 'ir_feedback', 'bjt_vld4'):
     shutil.copytree(SOURCE / name, STAGE / name, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.nbi', '*.nbc'))
 # Development-only, opt-in frozen verification. These fixtures create files in
@@ -130,7 +130,8 @@ inventory.append({'distribution': 'CPython', 'version': sys.version.split()[0],
 runtime_distributions = ('numpy', 'scipy', 'Pillow', 'scikit-image', 'trimesh', 'shapely', 'numba', 'llvmlite',
     'rtree', 'opencv-python', 'tkinterdnd2', 'vtk', 'matplotlib', 'tifffile', 'pypng', 'imagecodecs',
     'networkx', 'ImageIO', 'lazy-loader', 'packaging', 'contourpy', 'cycler', 'fonttools', 'kiwisolver',
-    'pyparsing', 'python-dateutil', 'six', 'PyInstaller', 'manifold3d', 'python-fcl', 'plotly', 'narwhals', 'cadquery-ocp')
+    'pyparsing', 'python-dateutil', 'six', 'PyInstaller', 'manifold3d', 'python-fcl', 'plotly', 'narwhals',
+    'cadquery-ocp', 'zstandard', 'defusedxml')
 for name in runtime_distributions:
     distribution = importlib.metadata.distribution(name)
     entries = []
@@ -212,7 +213,9 @@ def inspect(tree):
             if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                 imports.add(node.args[0].value)
 
-for path in list(STAGE.glob('*.py')) + list((STAGE / 'sources').glob('*.py')) + list((STAGE / 'chitu_overlap').rglob('*.py')) + list((STAGE / 'powdernest').rglob('*.py')) + list((STAGE / 'ir_feedback').rglob('*.py')):
+package_paths = (path for name in ('chitu_overlap', 'powdernest', 'ir_feedback', 'bjt_vld4')
+                 for path in (STAGE / name).rglob('*.py'))
+for path in (*STAGE.glob('*.py'), *(STAGE / 'sources').glob('*.py'), *package_paths):
     tree = ast.parse(path.read_text(encoding='utf-8-sig'))
     inspect(tree)
     for node in tree.body:

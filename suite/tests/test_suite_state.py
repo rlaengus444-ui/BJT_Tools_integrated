@@ -211,7 +211,7 @@ class AllToolCloseReopenTests(unittest.TestCase):
             except tk.TclError:
                 pass
 
-    def test_all_thirteen_controllers_close_and_reopen_with_input_collections(self):
+    def test_all_controllers_close_and_reopen_with_input_collections(self):
         from suite_ui import SuiteApp, create_root
         from PIL import Image
         import numpy as np
@@ -248,7 +248,7 @@ class AllToolCloseReopenTests(unittest.TestCase):
                     self.fail('Suite did not finish asynchronous IR archive/worker shutdown')
 
                 root, first = open_suite()
-                self.assertEqual(len(first.controllers), 14)
+                self.assertEqual(len(first.controllers), 15)
                 c = first.controllers
                 c['bjt'].input_var.set(str(base / '새 모델.stl'))
                 c['bjt'].output_var.set(str(base / '별도 출력.stl'))
@@ -313,6 +313,8 @@ class AllToolCloseReopenTests(unittest.TestCase):
                 c['recoater'].fields['layer'].set('0.125')
                 c['recoater'].speed.set('12.5')
                 c['recoater'].camera.set('full')
+                c['vld4'].change_reference(np.array([[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]]))
+                c['vld4'].axis_enabled['Y'].set(False)
                 expected = {key: capture_inputs(key, value) for key, value in c.items()}
                 close_suite(root, first)
                 self.assertFalse(first.close_errors)
