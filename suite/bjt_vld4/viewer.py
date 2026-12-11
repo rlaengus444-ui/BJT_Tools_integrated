@@ -9,6 +9,9 @@ from PIL import Image, ImageDraw, ImageTk
 
 BACKGROUND = "#121c29"
 AXIS_COLORS = {"X": "#ff9188", "Y": "#93e6a9", "Z": "#9dbfff"}
+MEASUREMENT_COLORS = {
+    **AXIS_COLORS, "D1": "#ff9188", "D2": "#93e6a9", "D3": "#e7bbff", "H": "#9dbfff",
+}
 NUMBER_COLOR = "#ffeb55"
 
 
@@ -191,7 +194,7 @@ class MeshViewer(tk.Canvas):
         self.label_locations.clear()
         if self.scan is None:
             self.create_text(
-                width / 2, height / 2, text=".vld4 파일을 여기에 놓으세요",
+                width / 2, height / 2, text="VLD4, STEP 또는 STL 파일을 여기에 놓으세요",
                 fill="#d7e2ef", font=("Malgun Gothic", 16, "bold"),
                 width=width - 24, justify="center",
             )
@@ -262,7 +265,10 @@ class MeshViewer(tk.Canvas):
             if np.linalg.norm(end - start) < 4:
                 continue
             self.create_line(*start, *end, width=5, fill=BACKGROUND)
-            self.create_line(*start, *end, width=2, fill=AXIS_COLORS[axis], arrow="both")
+            color = MEASUREMENT_COLORS[axis]
+            self.create_line(*start, *end, width=2, fill=color, arrow="both")
+            if axis not in AXIS_COLORS:
+                self.create_text(*end, text=axis, fill=color, anchor="sw", font=("Segoe UI", 9, "bold"))
 
     def draw_labels(self, basis, width, height):
         if not self.scan.specimens:

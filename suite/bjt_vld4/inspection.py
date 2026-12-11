@@ -1,4 +1,4 @@
-"""Find rectangular specimens and measure their centerlines."""
+"""Find specimens and measure their centerlines."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,10 +9,14 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import ConvexHull, QhullError
 
-from bjt_vld4.scan_io import ConversionError, atomic_output, check_cancel, load_vld4
+from bjt_vld4.cylinder import CylinderFit, fit_cylinder
+from bjt_vld4.scan_io import (
+    STEP_SUFFIXES, ConversionError, atomic_output, check_cancel, load_step, load_stl, load_vld4,
+)
 
 
 AXES = ("X", "Y", "Z")
+DIAMETER_AXES = ("D1", "D2", "D3")
 SCAN_DIRECTIONS = {
     sign + name: vector * factor
     for name, vector in zip(AXES, np.eye(3))
@@ -111,24 +115,73 @@ class Specimen:
 
 
 @dataclass
+class CylinderSpecimen:
+    number: int
+    face_ids: np.ndarray
+    fit: CylinderFit
+
+    @property
+    def anchor(self):
+        return self.fit.anchor
+
+    @property
+    def basis(self):
+        return self.fit.basis
+
+    @property
+    def row_depth(self):
+        return self.fit.row_depth
+
+    @property
+    def diameter(self):
+        diameters = self.fit.diameters
+        if any(axis is None for axis in diameters):
+            return None
+        return sum(axis.length for axis in diameters) / len(DIAMETER_AXES)
+
+    def measurement_lines(self):
+        return {**dict(zip(DIAMETER_AXES, self.fit.diameters)), "H": self.fit.height}
+
+    def measurement_notes(self):
+        notes = []
+        if self.diameter is None:
+            notes.append("지름 측정 불가")
+        if self.fit.height is None:
+            notes.append("높이 측정 불가")
+        elif self.fit.height.note:
+            notes.append(f"높이 {self.fit.height.note}")
+        return notes
+
+
+@dataclass
 class Scan:
     source: Path
-    buffers: tuple[bytes, bytes]
+    buffers: tuple[bytes, bytes] | None
     vertices: np.ndarray
     faces: np.ndarray
     normals: np.ndarray
-    specimens: list[Specimen]
+    specimens: list[Specimen | CylinderSpecimen]
 
 
 def load_scan(source, cancel=None):
-    buffers = load_vld4(source, cancel)
-    vertices = np.frombuffer(buffers[0], "<f4").reshape(-1, 8)[:, :3].copy()
-    indices = np.frombuffer(buffers[1], "<u4")
-    if indices.max() >= len(vertices):
-        raise ConversionError("삼각형이 파일에 없는 정점을 참조합니다.")
+    source = Path(source)
+    suffix = source.suffix.lower()
+    buffers = None
+    if suffix == ".vld4":
+        buffers = load_vld4(source, cancel)
+        vertices = np.frombuffer(buffers[0], "<f4").reshape(-1, 8)[:, :3].copy()
+        indices = np.frombuffer(buffers[1], "<u4")
+        if indices.max() >= len(vertices):
+            raise ConversionError("삼각형이 파일에 없는 정점을 참조합니다.")
+        faces = indices.astype(np.int32).reshape(-1, 3)
+    elif suffix == ".stl":
+        vertices, faces = load_stl(source, cancel)
+    elif suffix in STEP_SUFFIXES:
+        vertices, faces = load_step(source, cancel)
+    else:
+        raise ConversionError("VLD4, STEP(.step·.stp) 또는 STL 파일을 선택하세요.")
     if not np.isfinite(vertices).all():
         raise ConversionError("메시에 유효하지 않은 좌표가 있습니다.")
-    faces = indices.astype(np.int32).reshape(-1, 3)
     specimens = find_specimens(vertices, faces, cancel=cancel)
     a, b, c = vertices[faces].transpose(1, 0, 2)
     normal = np.cross(b - a, c - a)
@@ -158,13 +211,18 @@ def find_specimens(vertices, faces, *, reference=None, cancel=None):
     for face_ids in np.split(order, boundaries):
         check_cancel(cancel)
         if len(face_ids) >= 8:
-            part = fit_specimen(points, welded[face_ids], face_ids, cancel=cancel)
+            component = welded[face_ids]
+            part = fit_specimen(points, component, face_ids, cancel=cancel)
             if part is not None:
                 if reference is not None:
                     part.basis = reference @ part.basis
                     part.center = reference @ part.center
                     part.anchor = reference @ part.anchor
                 found.append(part)
+            elif reference is None:
+                cylinder = fit_cylinder(points, component, cancel=cancel)
+                if cylinder is not None:
+                    found.append(CylinderSpecimen(0, face_ids, cylinder))
     return number_specimens(found)
 
 
@@ -301,7 +359,8 @@ def merge_specimens(automatic, additional):
     merged = []
     for part in automatic:
         alternative = custom.pop(part.face_ids[0], None)
-        if alternative is not None and alternative.alignment > part.alignment + 1e-12:
+        if (isinstance(part, Specimen) and alternative is not None
+                and alternative.alignment > part.alignment + 1e-12):
             alternative.number = part.number
             part = alternative
         merged.append(part)
@@ -312,12 +371,29 @@ def merge_specimens(automatic, additional):
 
 
 def save_csv(destination, specimens, measurements, axes, overwrite=False, *, reference=None):
+    has_cylinders = any(isinstance(item, CylinderSpecimen) for item in specimens)
     columns = [f"{axis} (mm)" for axis in axes]
+    cylinder_columns = [
+        "형상", "평균 지름 (mm)", "높이 (mm)", *(f"지름 {i} (mm)" for i in range(1, 4)),
+        *(f"지름 {i} 방향 (스캔 XYZ)" for i in range(1, 4)), "높이 방향 (스캔 XYZ)",
+    ] if has_cylinders else []
     with atomic_output(destination, overwrite, text=True) as stream:
         writer = csv.writer(stream)
         directions = [f"{axis} 방향 (스캔 XYZ)" for axis in axes]
-        writer.writerow(["시편 번호", *columns, "측정 비고", "기준", *directions])
+        writer.writerow(["시편 번호", *columns, "측정 비고", "기준", *directions, *cylinder_columns])
         for item in specimens:
+            if isinstance(item, CylinderSpecimen):
+                fit = item.fit
+                height = fit.height.length if fit.height is not None else None
+                values = [item.diameter, height, *(d.length if d is not None else None for d in fit.diameters)]
+                writer.writerow([
+                    item.number, *[""] * len(axes), " / ".join(item.measurement_notes()),
+                    "시편 자동", *[""] * len(axes), "원기둥",
+                    *(f"{value:.3f}" if value is not None else "" for value in values),
+                    *(format_direction(direction) for direction in fit.directions),
+                    format_direction(fit.basis[:, 2]),
+                ])
+                continue
             records = measurements[item.number]
             values = []
             notes = []
@@ -329,4 +405,5 @@ def save_csv(destination, specimens, measurements, axes, overwrite=False, *, ref
             frame = item.basis if reference is None else reference
             label = "시편 자동" if reference is None else "사용자 지정"
             vectors = [format_direction(frame[:, AXES.index(axis)]) for axis in axes]
-            writer.writerow([item.number, *values, " / ".join(notes), label, *vectors])
+            shape = ["사각", *[""] * (len(cylinder_columns) - 1)] if has_cylinders else []
+            writer.writerow([item.number, *values, " / ".join(notes), label, *vectors, *shape])

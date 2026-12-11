@@ -59,7 +59,27 @@ def vld4_bytes(xml):
     return bytes(header) + zstandard.ZstdCompressor().compress(xml)
 
 
+def write_step_box(path, size=(24.0, 12.0, 8.0), unit='MM'):
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.IFSelect import IFSelect_RetDone
+    from OCP.Interface import Interface_Static
+    from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
+
+    writer = STEPControl_Writer()
+    previous = Interface_Static.CVal_s('write.step.unit')
+    try:
+        # The writer uses this unit for the supplied model coordinates.
+        assert Interface_Static.SetCVal_s('write.step.unit', unit)
+        assert writer.Transfer(BRepPrimAPI_MakeBox(*size).Shape(), STEPControl_AsIs) == IFSelect_RetDone
+        with path.open('wb') as output:
+            assert writer.WriteStream(output) == IFSelect_RetDone
+    finally:
+        Interface_Static.SetCVal_s('write.step.unit', previous)
+
+
 def verify(root, app, directory):
+    from trimesh import Trimesh
+
     directory.mkdir()
     box, box_faces = open_box()
     marker = [(0, 0, -12), (11, 0, -12), (0, 3, -12)]
@@ -70,6 +90,8 @@ def verify(root, app, directory):
     app.select_tool('vld4')
     root.update()
     tool = app.controllers['vld4']
+    assert tool.open_button['text'] == '파일 열기'
+    assert tool.stl_button.instate(['disabled'])
 
     def wait_for(condition):
         deadline = time.monotonic() + 10
@@ -80,7 +102,8 @@ def verify(root, app, directory):
         root.update()
 
     manual = app.open_manual('vld4')
-    assert manual.manual['id'] == 'vld4' and manual.manual['document_version'] == '1.13.0'
+    assert manual.manual['id'] == 'vld4' and manual.manual['document_version'] == '1.13.1'
+    assert manual.manual['title'] == '시편 측정기'
     manual.destroy()
     target = tool.viewer
     callback = root.tk.splitlist(target.dnd_bind('<<Drop>>'))[0]
@@ -89,6 +112,7 @@ def verify(root, app, directory):
               '%A': 'copy', '%a': 'copy', '%ST': 'DND_Files', '%TT': 'DND_Files', '%T': 'DND_Files'}
     assert root.tk.call(callback, *(values.get(token, '0') for token in target._subst_format_dnd)) == 'copy'
     wait_for(lambda: tool.scan is not None and len(target.label_locations) == 2)
+    assert tool.stl_button.instate(['!disabled'])
     assert tool.table.get_children() == ('1', '2')
     assert tool.measurements[1]['Z'].note == '하단 경계 추정'
     assert tool.measurements[2]['Z'] is None
@@ -137,5 +161,50 @@ def verify(root, app, directory):
     assert struct.unpack_from('<I', data, 80)[0] == len(faces) == 21
     facet_type = np.dtype([('normal', '<f4', 3), ('vertices', '<f4', (3, 3)), ('attribute', '<u2')])
     np.testing.assert_array_equal(np.frombuffer(data, dtype=facet_type, offset=84)['vertices'], vertices[faces])
+
+    step_path = directory / '인치 시편.STP'
+    write_step_box(step_path, size=(1., .5, .25), unit='INCH')
+    with patch('tkinter.filedialog.askopenfilename', return_value=str(step_path)) as browse:
+        tool.open_button.invoke()
+        assert browse.call_args.kwargs['title'] == '파일 열기'
+        assert set(browse.call_args.kwargs['filetypes'][0][1]) == {'*.vld4', '*.step', '*.stp', '*.stl'}
+    assert tool.busy and tool.stl_button.instate(['disabled'])
+    wait_for(lambda: not tool.busy)
+    assert tool.scan.source == step_path
+    np.testing.assert_allclose(np.ptp(tool.scan.vertices, axis=0), [25.4, 12.7, 6.35])
+    assert tool.table.get_children() == ('1',) and tool.csv_button.instate(['!disabled'])
+    assert tool.stl_button.instate(['disabled'])
+
+    root.tk.call('set', 'vld4DropValues', (str(stl_path),))
+    values['%D'] = root.tk.eval('set vld4DropValues')
+    assert root.tk.call(callback, *(values.get(token, '0') for token in target._subst_format_dnd)) == 'copy'
+    wait_for(lambda: not tool.busy)
+    assert tool.scan.source == stl_path and tool.stl_button.instate(['disabled'])
+    with patch('tkinter.filedialog.asksaveasfilename') as save:
+        tool.stl_button.invoke()
+        tool.export_stl()
+        save.assert_not_called()
+
+    ascii_path = directory / '전체 스캔 텍스트.STL'
+    ascii_path.write_text(Trimesh(vertices=vertices, faces=faces, process=False).export(file_type='stl_ascii'),
+                          encoding='ascii')
+    tool.open_scan(ascii_path)
+    wait_for(lambda: not tool.busy)
+    assert tool.scan.source == ascii_path and len(tool.scan.faces) == 21
+    assert tool.table.get_children() == ('1', '2') and tool.stl_button.instate(['disabled'])
+
+    invalid = directory / '깨진.step'
+    invalid.write_text('not a STEP file', encoding='ascii')
+    with patch('tkinter.messagebox.showerror') as error:
+        tool.open_scan(invalid)
+        wait_for(lambda: not tool.busy)
+        error.assert_called_once()
+    assert tool.scan.source == ascii_path and tool.stl_button.instate(['disabled'])
+    tool.open_scan(source)
+    wait_for(lambda: not tool.busy)
+    assert tool.scan.source == source and tool.stl_button.instate(['!disabled'])
+
     return {'passed': True, 'native_drop_callback': True, 'tilted_and_oblique_dimensions': True,
-            'csv_rows': len(rows), 'stl_facets': len(faces), 'original_scan_coordinates': True}
+            'csv_rows': len(rows), 'stl_facets': len(faces), 'original_scan_coordinates': True,
+            'step_inch_dimensions_mm': [25.4, 12.7, 6.35], 'ascii_stl_facets': len(faces),
+            'stl_export_only_for_vld4': True}

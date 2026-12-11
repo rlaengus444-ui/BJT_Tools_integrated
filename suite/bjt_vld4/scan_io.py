@@ -9,6 +9,7 @@ from xml.etree.ElementTree import ParseError
 
 from defusedxml.ElementTree import DefusedXMLParser
 from defusedxml.common import DefusedXmlException
+import numpy as np
 import zstandard
 
 
@@ -30,6 +31,8 @@ VERTEX_STRIDE = 32  # float32 XYZ, normal XYZ, and two additional fields
 POSITION = struct.Struct("<3f")
 INDICES = struct.Struct("<3I")
 FACET = struct.Struct("<12fH")
+STEP_SUFFIXES = (".step", ".stp")
+MODEL_SUFFIXES = (".vld4", *STEP_SUFFIXES, ".stl")
 
 
 class ConversionError(Exception):
@@ -157,6 +160,138 @@ def load_vld4(source, cancel=None):
     if source.suffix.lower() != ".vld4":
         raise ConversionError(".vld4 파일을 선택하세요.")
     return read_scan(read_document(source, cancel))
+
+
+def load_stl(source, cancel=None):
+    """Read binary or ASCII STL coordinates as millimeters."""
+    facet_dtype = np.dtype([
+        ("normal", "<f4", (3,)), ("vertices", "<f4", (3, 3)), ("attributes", "<u2"),
+    ])
+    check_cancel(cancel)
+    with source.open("rb") as stream:
+        header = stream.read(84)
+        count = struct.unpack_from("<I", header, 80)[0] if len(header) == 84 else 0
+        if not count or os.fstat(stream.fileno()).st_size != 84 + count * facet_dtype.itemsize:
+            word = header.removeprefix(b"\xef\xbb\xbf").lower().split(maxsplit=1)[:1]
+            if word == [b"solid"]:
+                stream.seek(0)
+                return load_ascii_stl(stream, cancel)
+            raise ConversionError("STL 파일 형식이 올바르지 않거나 데이터가 잘려 있습니다.")
+        facets = np.fromfile(stream, dtype=facet_dtype, count=count)
+    if len(facets) != count:
+        raise ConversionError("STL 삼각형 데이터가 잘려 있습니다.")
+    check_cancel(cancel)
+    vertices = facets["vertices"].reshape(-1, 3)
+    if not np.isfinite(vertices).all():
+        raise ConversionError("STL에 유효하지 않은 좌표가 있습니다.")
+    points, indices = np.unique(vertices, axis=0, return_inverse=True)
+    check_cancel(cancel)
+    return points, indices.astype(np.int32).reshape(-1, 3)
+
+
+def load_ascii_stl(stream, cancel):
+    from trimesh import load_mesh
+
+    # The text loader can return the finished solids from a truncated file.
+    # Check every solid boundary and compare its declared facets to the mesh.
+    inside_solid = False
+    facet_count = 0
+    for number, line in enumerate(stream):
+        if number % 8192 == 0:
+            check_cancel(cancel)
+        tokens = line.removeprefix(b"\xef\xbb\xbf").split(maxsplit=1)
+        if not tokens:
+            continue
+        keyword = tokens[0].lower()
+        if keyword in (b"solid", b"endsolid"):
+            opening = keyword == b"solid"
+            if inside_solid == opening:
+                raise ConversionError("텍스트 STL의 solid 시작과 끝이 맞지 않습니다.")
+            inside_solid = opening
+        elif not inside_solid:
+            raise ConversionError("텍스트 STL의 solid 블록 밖에 알 수 없는 내용이 있습니다.")
+        elif keyword == b"facet":
+            facet_count += 1
+    if inside_solid:
+        raise ConversionError("텍스트 STL 데이터가 끝나기 전에 잘려 있습니다.")
+
+    stream.seek(0)
+    check_cancel(cancel)
+    try:
+        mesh = load_mesh(stream, file_type="stl", process=False)
+    except (ValueError, TypeError) as exc:
+        raise ConversionError("텍스트 STL의 삼각형 데이터를 읽을 수 없습니다.") from exc
+    check_cancel(cancel)
+    if not len(mesh.faces):
+        raise ConversionError("STL 파일에 읽을 수 있는 삼각형이 없습니다.")
+    if len(mesh.faces) != facet_count:
+        raise ConversionError("텍스트 STL의 삼각형 데이터가 올바르지 않습니다.")
+    return np.asarray(mesh.vertices), np.asarray(mesh.faces)
+
+
+def load_step(source, cancel=None):
+    """Tessellate STEP faces in millimeters, retaining their model placement."""
+    check_cancel(cancel)
+    try:
+        from OCP.BRep import BRep_Tool
+        from OCP.BRepMesh import BRepMesh_IncrementalMesh
+        from OCP.IFSelect import IFSelect_RetDone
+        from OCP.Poly import Poly_MergeNodesTool
+        from OCP.Precision import Precision
+        from OCP.STEPControl import STEPControl_Reader
+        from OCP.TColStd import TColStd_SequenceOfAsciiString
+        from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED
+        from OCP.TopExp import TopExp_Explorer
+        from OCP.TopLoc import TopLoc_Location
+        from OCP.TopoDS import TopoDS
+    except ImportError as exc:
+        raise ConversionError("STEP 형상을 읽는 내장 CAD 라이브러리를 불러오지 못했습니다.") from exc
+
+    try:
+        reader = STEPControl_Reader()
+        # Python opens the stream so Windows filenames use Unicode paths.
+        with source.open("rb") as stream:
+            if reader.ReadStream(source.name, stream) != IFSelect_RetDone:
+                raise ConversionError("올바른 STEP 파일을 읽을 수 없습니다.")
+        check_cancel(cancel)
+        length_units, angle_units, solid_angle_units = (TColStd_SequenceOfAsciiString() for _ in range(3))
+        reader.FileUnits(length_units, angle_units, solid_angle_units)
+        if not length_units.Length():
+            raise ConversionError("STEP 파일의 길이 단위 정보를 확인할 수 없습니다.")
+        reader.SetSystemLengthUnit(1.0)
+        if reader.TransferRoots() <= 0:
+            raise ConversionError("STEP 파일에 읽을 수 있는 CAD 형상이 없습니다.")
+        shape = reader.OneShape()
+        if shape.IsNull():
+            raise ConversionError("STEP 파일에 읽을 수 있는 CAD 형상이 없습니다.")
+        check_cancel(cancel)
+
+        # Use the same CAD meshing resolution as the suite's STEP importer.
+        mesher = BRepMesh_IncrementalMesh(shape, 0.02, False, 0.2, False)
+        if not mesher.IsDone():
+            raise ConversionError("STEP 표면을 삼각형으로 변환하지 못했습니다.")
+        merged = Poly_MergeNodesTool(math.pi, Precision.Confusion_s())
+        merged.SetDropDegenerative(True)
+        explorer = TopExp_Explorer(shape, TopAbs_FACE)
+        while explorer.More():
+            check_cancel(cancel)
+            face = TopoDS.Face_s(explorer.Current())
+            location = TopLoc_Location()
+            mesh = BRep_Tool.Triangulation_s(face, location)
+            if mesh is None or not mesh.NbTriangles():
+                raise ConversionError("STEP 파일에 삼각형으로 변환할 수 없는 면이 있습니다.")
+            merged.AddTriangulation(mesh, location.Transformation(), face.Orientation() == TopAbs_REVERSED)
+            explorer.Next()
+        mesh = merged.Result()
+        if mesh is None or not mesh.NbTriangles():
+            raise ConversionError("STEP 파일에 표시할 수 있는 표면이 없습니다.")
+        vertices = np.array([mesh.Node(i).Coord() for i in range(1, mesh.NbNodes() + 1)], dtype=np.float64)
+        check_cancel(cancel)
+        faces = np.array([mesh.Triangle(i).Get() for i in range(1, mesh.NbTriangles() + 1)], dtype=np.int32)
+        check_cancel(cancel)
+        return vertices, faces - 1
+    except (RuntimeError, ValueError) as exc:
+        raise ConversionError(f"STEP 파일을 처리하지 못했습니다. {exc}") from exc
 
 
 @contextmanager

@@ -32,14 +32,15 @@ class SourceReleaseNativeTests(unittest.TestCase):
         hashes = {item['path']: item['sha256'] for item in manifest['dependencies']
                   if item.get('tools') == ['vld4']}
         hashes[source['source']] = source['sha256']
-        self.assertEqual(len(hashes), 5)
+        self.assertIn('bjt_vld4/cylinder.py', hashes)
+        self.assertEqual(len(hashes), 6)
         names = (*hashes, 'manuals/vld4.json', 'manuals/vld4.html', 'manuals/index.html')
         payload = make_zip((paths[name], name) for name in names)
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
             for name, digest in hashes.items():
                 self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest)
             self.assertIn(b'href="vld4.html"', archive.read('manuals/index.html'))
-            self.assertEqual(json.loads(archive.read('manuals/vld4.json'))['document_version'], '1.13.0')
+            self.assertEqual(json.loads(archive.read('manuals/vld4.json'))['document_version'], '1.13.1')
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 # BJT 통합도구
 
-Windows 10·11 64비트용 프로그램입니다. [1.13.0 통합 소스](suite/)에서 VLD4 시편 검사를 포함한 15개 도구를 한 창에서 실행합니다. M1·M2·S3의 IR 화면 전환과 저장 지연을 개선한 다운로드는 [1.12.2 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.12.2)에서 제공하며, 최신 안정판은 [1.9.2](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)입니다.
+Windows 10·11 64비트용 프로그램입니다. [1.13.1 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.13.1)은 시편 측정기를 포함해 15개 도구를 한 창에서 실행합니다. 안정판 다운로드는 [1.9.2](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)에서 제공합니다.
 
 ## 실행
 
@@ -36,7 +36,7 @@ IR 피드백 제어에서 M2를 선택하면 바탕화면 `Monitoring`의 현재
 | 치투 오브젝트 검사 | 파일 끌어놓기, 겹침·접촉·최소 간격 검사, 문제 쌍 3D 확인 |
 | 리코터 시뮬레이터 | 피딩 방향 선택, 파형에 따른 분말 공급, 토출·더미·연속피딩 비교 그래프와 커서 좌표 |
 | IR 피드백 제어 | 이미지 회복제어 Excel 내장, 수동 이미지 분석, 층별 IR 제어·그래프·CSV/PNG 저장 |
-| VLD4 시편 검사 | KEYENCE VL 스캔 3D 확인, +X·+Z 기준 지정, 사각 시편의 중앙 치수 CSV 및 전체 메시 STL 저장 |
+| 시편 측정기 | VLD4·STEP(.step/.stp)·STL 열기, 사각 시편 중앙 치수와 원기둥 평균 지름·높이 측정 및 CSV 내보내기, VLD4를 STL로 저장 |
 
 입력값과 입력 목록은 종료할 때 사용자별로 저장되고 다음 실행에서 복원됩니다. 도구별 조작법은 프로그램의 사용설명서 또는 [오프라인 설명서](suite/manuals/index.html)를 확인하세요.
 

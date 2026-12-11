@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.13.0",
+  "suite_version": "1.13.1",
   "tools": [
     {
       "id": "bjt",
@@ -176,13 +176,13 @@
     },
     {
       "id": "vld4",
-      "label": "VLD4 시편 검사",
-      "description": "VLD4 3D 뷰어 · 사각 시편의 기준 방향별 중앙 치수 · STL·CSV 저장",
+      "label": "시편 측정기",
+      "description": "VLD4·STEP·STL 뷰어 및 시편 치수 측정 · CSV 내보내기 · VLD4를 STL로 저장",
       "source": "bjt_vld4/app.py",
       "controller": "Inspector",
       "embedded_base": false,
-      "sha256": "6d870cd907f631f5176b2def029a4ba2f92ae369f27d791ad44ef94ee8415929",
-      "bytes": 25592
+      "sha256": "866bc4236351be9999b9b9b4a65ae8366cea5e0a8f6fba2fdc5ef8ae0826543f",
+      "bytes": 29101
     }
   ],
   "dependencies": [
@@ -806,25 +806,32 @@
       "sha256": "0f019f72bbf88488c4966f0f5844c7c86a9619c77af66efc54366bd075bfa013"
     },
     {
+      "path": "bjt_vld4/cylinder.py",
+      "tools": [
+        "vld4"
+      ],
+      "sha256": "01c9f938446edf6370191e8382cfec808bbdb57618d766251198178d2bece8b4"
+    },
+    {
       "path": "bjt_vld4/inspection.py",
       "tools": [
         "vld4"
       ],
-      "sha256": "d6b3644b0173c4a5d17f267b1c25635528631111db229da11eae36ee54de639f"
+      "sha256": "69ee085be76887983089673afa6393fee8e55d3b963d059f64612f60e4c50bbc"
     },
     {
       "path": "bjt_vld4/scan_io.py",
       "tools": [
         "vld4"
       ],
-      "sha256": "bb7e044ff15d9d8ac72ab06fb2a803f7f9632cbc3745842e07b408cdcc412606"
+      "sha256": "e56852153f8b15251cee239307acf526dcc83f931eb20de0c779ba2cc39780f8"
     },
     {
       "path": "bjt_vld4/viewer.py",
       "tools": [
         "vld4"
       ],
-      "sha256": "df47c88e28ef44bb6715824bee038f605048a9c724fc3324ccce9017e9eadb4b"
+      "sha256": "9f059aafd21c3bf3089eb4eaf198ca551ff92a09cae41d6e2e84fff96844a4f9"
     }
   ]
 }

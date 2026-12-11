@@ -1,4 +1,4 @@
-"""Windows desktop viewer, measurement table, and exporter for KEYENCE VLD4."""
+"""Windows desktop viewer and measurements for scanned and CAD specimens."""
 
 import argparse
 from pathlib import Path
@@ -11,11 +11,15 @@ import numpy as np
 from tkinterdnd2 import DND_FILES
 
 from bjt_vld4.inspection import (
-    AXES, SCAN_DIRECTIONS, find_specimens, format_direction,
+    AXES, DIAMETER_AXES, SCAN_DIRECTIONS, CylinderSpecimen, Specimen, find_specimens, format_direction,
     load_scan, make_reference, merge_specimens, save_csv,
 )
-from bjt_vld4.scan_io import OperationCancelled, save_stl
+from bjt_vld4.scan_io import MODEL_SUFFIXES, STEP_SUFFIXES, OperationCancelled, save_stl
 from bjt_vld4.viewer import MeshViewer
+
+
+TOOL_TITLE = "시편 측정기"
+OPEN_LABEL = "파일 열기"
 
 
 class Inspector:
@@ -33,13 +37,13 @@ class Inspector:
         self.reference_dialog = None
         self.standalone = isinstance(window, tk.Tk)
         if self.standalone:
-            window.title("VLD4 시편 검사")
+            window.title(TOOL_TITLE)
             window.geometry("1280x760")
             window.minsize(960, 590)
         window.configure(background="#e8edf3")
 
         self.file_name = tk.StringVar(window, value="선택한 파일 없음")
-        self.status = tk.StringVar(window, value="VLD4 파일을 열거나 뷰어에 놓으세요.")
+        self.status = tk.StringVar(window, value="VLD4, STEP 또는 STL 파일을 열거나 뷰어에 놓으세요.")
         self.specimen_count = tk.StringVar(window, value="—")
         self.reference_name = tk.StringVar(window, value="시편 자동")
         self.only_specimens = tk.BooleanVar(window)
@@ -128,7 +132,7 @@ class Inspector:
         toolbar = ttk.Frame(self.window, style="Vld4.Surface.TFrame", padding=(12, 7))
         toolbar.pack(fill="x")
         if self.standalone:
-            ttk.Label(toolbar, text="VLD4 시편 검사", style="Vld4.Title.TLabel").pack(side="left")
+            ttk.Label(toolbar, text=TOOL_TITLE, style="Vld4.Title.TLabel").pack(side="left")
         name = ttk.Label(toolbar, textvariable=self.file_name, style="Vld4.Surface.TLabel",
                          width=32, anchor="w")
         name.pack(side="left", padx=(18, 8))
@@ -136,7 +140,7 @@ class Inspector:
                                      style="Vld4.TButton")
         self.stl_button.pack(side="right", padx=(7, 0))
         self.open_button = ttk.Button(
-            toolbar, text="VLD4 열기", style="Vld4.Primary.TButton", command=self.browse,
+            toolbar, text=OPEN_LABEL, style="Vld4.Primary.TButton", command=self.browse,
         )
         self.open_button.pack(side="right")
 
@@ -196,7 +200,8 @@ class Inspector:
         table_frame = ttk.Frame(table_panel, style="Vld4.Surface.TFrame")
         table_frame.pack(fill="both", expand=True)
         self.table = ttk.Treeview(
-            table_frame, columns=("number", *AXES, "note"), show="headings",
+            table_frame, columns=("number", *AXES, "diameter", "height", "note"),
+            displaycolumns=("number", *AXES, "note"), show="headings",
             selectmode="browse", height=10, style="Vld4.Treeview",
         )
         self.table.heading("number", text="번호")
@@ -204,16 +209,24 @@ class Inspector:
         for axis in AXES:
             self.table.heading(axis, text=f"{axis} (mm)")
             self.table.column(axis, width=66, minwidth=53, anchor="e", stretch=True)
+        for key, label, width in (("diameter", "평균 지름 (mm)", 116), ("height", "높이 (mm)", 91)):
+            self.table.heading(key, text=label)
+            self.table.column(key, width=width, minwidth=width, anchor="e", stretch=True)
         self.table.heading("note", text="측정 비고")
         self.table.column("note", width=105, minwidth=85, anchor="center")
         scroll = ttk.Scrollbar(table_frame, orient="vertical", command=self.table.yview)
-        self.table.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
-        self.table.pack(side="left", fill="both", expand=True)
+        horizontal = ttk.Scrollbar(table_frame, orient="horizontal", command=self.table.xview)
+        self.table.configure(yscrollcommand=scroll.set, xscrollcommand=horizontal.set)
+        self.table.grid(row=0, column=0, sticky="nsew")
+        scroll.grid(row=0, column=1, sticky="ns")
+        horizontal.grid(row=1, column=0, sticky="ew")
+        table_frame.rowconfigure(0, weight=1)
+        table_frame.columnconfigure(0, weight=1)
         self.table.tag_configure("alternate", background="#f3f6fa")
         self.table.bind("<<TreeviewSelect>>", self.on_table_selection)
 
         self.measurement_note = tk.StringVar(self.window, value="")
+        self.measurement_help = ""
         self.note_label = ttk.Label(
             table_panel, textvariable=self.measurement_note, style="Vld4.Surface.TLabel",
             wraplength=360, justify="left",
@@ -228,8 +241,9 @@ class Inspector:
         if self.busy:
             return
         chosen = filedialog.askopenfilename(
-            parent=self.window, title="VLD4 열기",
-            filetypes=[("KEYENCE VLD4", "*.vld4")],
+            parent=self.window, title=OPEN_LABEL,
+            filetypes=[("측정 파일", tuple(f"*{suffix}" for suffix in MODEL_SUFFIXES)),
+                       ("KEYENCE VLD4", "*.vld4"), ("STEP", ("*.step", "*.stp")), ("STL", "*.stl")],
         )
         if chosen:
             self.open_scan(Path(chosen))
@@ -239,11 +253,11 @@ class Inspector:
         if self.busy:
             return "refuse_drop"
         if len(names) != 1:
-            self.status.set("한 번에 VLD4 파일 하나를 놓으세요.")
+            self.status.set("한 번에 파일 하나를 놓으세요.")
             return "refuse_drop"
         source = Path(names[0])
-        if source.suffix.lower() != ".vld4" or not source.is_file():
-            self.status.set(".vld4 파일을 놓으세요.")
+        if source.suffix.lower() not in MODEL_SUFFIXES or not source.is_file():
+            self.status.set(".vld4, .step, .stp 또는 .stl 파일을 놓으세요.")
             return "refuse_drop"
         self.open_scan(source)
         return "copy"
@@ -265,13 +279,12 @@ class Inspector:
         self.selected = None
         self.file_name.set(scan.source.name)
         if self.standalone:
-            self.window.title(f"{scan.source.name} | VLD4 시편 검사")
+            self.window.title(f"{scan.source.name} | {TOOL_TITLE}")
         self.only_specimens.set(False)
         self.viewer.only_specimens = False
         self.apply_reference(self.reference, additional, reset_camera=True)
-        self.status.set(
-            f"{scan.source.name}  ·  삼각형 {len(scan.faces):,}개  ·  사각 시편 {len(scan.specimens)}개"
-        )
+        note = "  ·  STEP 치수는 메시 기준" if scan.source.suffix.lower() in STEP_SUFFIXES else ""
+        self.status.set(f"{scan.source.name}  ·  삼각형 {len(scan.faces):,}개  ·  {self.specimen_summary()}{note}")
 
     def open_reference(self):
         if self.busy:
@@ -410,19 +423,41 @@ class Inspector:
         self.measurements = {item.number: {} for item in current}
         self.specimen_count.set(f"{len(current)}개")
         self.refresh_measurements()
-        self.status.set(f"{self.reference_name.get()} 기준 · 사각 시편 {len(current)}개")
+        self.status.set(f"{self.reference_name.get()} 기준 · {self.specimen_summary()}")
 
     def enabled_axes(self):
         return tuple(axis for axis in AXES if self.axis_enabled[axis].get())
 
+    def specimen_summary(self):
+        cylinders = sum(isinstance(item, CylinderSpecimen) for item in self.scan.specimens)
+        return f"사각 {len(self.scan.specimens) - cylinders}개 · 원기둥 {cylinders}개"
+
+    def has_specimen_type(self, kind):
+        return self.scan is not None and any(isinstance(item, kind) for item in self.scan.specimens)
+
     def refresh_measurements(self):
         axes = self.enabled_axes()
-        self.table.configure(displaycolumns=("number", *axes, "note"))
+        has_cylinders = self.has_specimen_type(CylinderSpecimen)
+        has_boxes = self.has_specimen_type(Specimen)
+        box_columns = axes if has_boxes or not has_cylinders else ()
+        cylinder_columns = ("diameter", "height") if has_cylinders else ()
+        self.table.configure(displaycolumns=("number", *box_columns, *cylinder_columns, "note"))
         self.table.delete(*self.table.get_children())
         if not self.scan:
             return
         estimated = False
         for item in self.scan.specimens:
+            if isinstance(item, CylinderSpecimen):
+                height = item.fit.height
+                diameter = item.diameter
+                size = (f"{diameter:.3f}" if diameter is not None else "—",
+                        f"{height.length:.3f}" if height is not None else "—")
+                self.table.insert(
+                    "", "end", iid=str(item.number),
+                    values=(item.number, "", "", "", *size, " / ".join(item.measurement_notes())),
+                    tags=("alternate",) if item.number % 2 == 0 else (),
+                )
+                continue
             records = self.measurements[item.number]
             for axis in axes:
                 if axis not in records:
@@ -439,20 +474,22 @@ class Inspector:
                     estimated = True
             self.table.insert(
                 "", "end", iid=str(item.number),
-                values=(item.number, *values, " / ".join(notes)),
+                values=(item.number, *values, "", "", " / ".join(notes)),
                 tags=("alternate",) if item.number % 2 == 0 else (),
             )
         if self.selected is not None:
             self.table.selection_set(str(self.selected))
             self.table.see(str(self.selected))
         if not self.scan.specimens:
-            self.measurement_note.set("측정할 수 있는 사각 시편을 찾지 못했습니다.")
+            self.measurement_help = "측정할 수 있는 사각 또는 원기둥 시편을 찾지 못했습니다."
+        elif has_cylinders:
+            self.measurement_help = "원기둥을 선택하면 지름 세 값과 측정 방향을 볼 수 있습니다."
         elif not axes:
-            self.measurement_note.set("측정할 축을 켜 주세요.")
+            self.measurement_help = "측정할 축을 켜 주세요."
         elif estimated:
-            self.measurement_note.set("추정값은 스캔에 남은 시편의 하단 경계를 기준으로 계산합니다.")
+            self.measurement_help = "추정값은 스캔에 남은 시편의 하단 경계를 기준으로 계산합니다."
         else:
-            self.measurement_note.set("")
+            self.measurement_help = ""
         self.update_selected_view()
         self.sync_actions()
 
@@ -473,6 +510,17 @@ class Inspector:
                 self.update_selected_view()
 
     def update_selected_view(self):
+        specimens = self.scan.specimens if self.scan is not None else ()
+        item = next((part for part in specimens if part.number == self.selected), None)
+        if isinstance(item, CylinderSpecimen):
+            self.viewer.select(item.number, item.measurement_lines())
+            readings = []
+            for label, value, angle in zip(DIAMETER_AXES, item.fit.diameters, item.fit.angles):
+                length = f"{value.length:.3f} mm" if value is not None else "측정 불가"
+                readings.append(f"{label}  {length} ({np.degrees(angle):.1f}°)")
+            self.measurement_note.set("원통축에 수직인 투영 외곽에서 잰 지름\n" + "  /  ".join(readings))
+            return
+        self.measurement_note.set(self.measurement_help)
         records = self.measurements.get(self.selected, {})
         self.viewer.select(self.selected, {axis: records.get(axis) for axis in self.enabled_axes()})
 
@@ -496,7 +544,7 @@ class Inspector:
         return destination, overwrite
 
     def export_stl(self):
-        if not self.scan or self.busy:
+        if not self.scan or self.scan.buffers is None or self.busy:
             return
         target = self.save_path(".stl", self.scan.source.with_suffix(".stl").name)
         if target:
@@ -510,7 +558,9 @@ class Inspector:
 
     def export_csv(self):
         axes = self.enabled_axes()
-        if not self.scan or not self.scan.specimens or not axes or self.busy:
+        has_cylinders = self.has_specimen_type(CylinderSpecimen)
+        has_boxes = self.has_specimen_type(Specimen)
+        if self.busy or not (has_cylinders or (has_boxes and axes)):
             return
         target = self.save_path(".csv", f"{self.scan.source.stem}_측정.csv")
         if not target:
@@ -518,7 +568,7 @@ class Inspector:
         destination, overwrite = target
         try:
             save_csv(
-                destination, self.scan.specimens, self.measurements, axes, overwrite,
+                destination, self.scan.specimens, self.measurements, axes if has_boxes else (), overwrite,
                 reference=self.reference,
             )
         except OSError as exc:
@@ -566,15 +616,17 @@ class Inspector:
     def sync_actions(self):
         has_scan = self.scan is not None
         has_specimens = has_scan and bool(self.scan.specimens)
+        has_cylinders = self.has_specimen_type(CylinderSpecimen)
+        has_boxes = self.has_specimen_type(Specimen)
         for widget, enabled in (
             (self.open_button, not self.busy),
             (self.reference_button, not self.busy),
-            (self.stl_button, has_scan and not self.busy),
-            (self.csv_button, has_specimens and bool(self.enabled_axes()) and not self.busy),
+            (self.stl_button, has_scan and self.scan.buffers is not None and not self.busy),
+            (self.csv_button, not self.busy and (has_cylinders or (has_boxes and self.enabled_axes()))),
             (self.top_button, has_scan),
             (self.home_button, has_scan),
             (self.filter_button, has_specimens),
-            *((widget, has_specimens) for widget in self.axis_buttons),
+            *((widget, has_boxes) for widget in self.axis_buttons),
         ):
             widget.state(["!disabled"] if enabled else ["disabled"])
 
@@ -582,7 +634,7 @@ class Inspector:
 def main(argv=None):
     from suite_ui import create_root
 
-    parser = argparse.ArgumentParser(description="View and inspect a KEYENCE VLD4 scan.")
+    parser = argparse.ArgumentParser(description="시편 측정기 · KEYENCE VLD4, STEP, STL 파일 열기")
     parser.add_argument("scan", nargs="?", type=Path)
     args = parser.parse_args(argv)
     window = create_root()

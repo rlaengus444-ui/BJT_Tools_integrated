@@ -124,8 +124,10 @@ def require_vld4_check(report):
     checks = phases.get('save', {}).get('vld4_scan_and_exports', {})
     restored = phases.get('restore', {}).get('fresh_process_inputs_restored', {})
     if (any(checks.get(key) is not True for key in
-            ('passed', 'native_drop_callback', 'tilted_and_oblique_dimensions', 'original_scan_coordinates'))
-            or checks.get('csv_rows') != 2 or checks.get('stl_facets') != 21
+            ('passed', 'native_drop_callback', 'tilted_and_oblique_dimensions', 'original_scan_coordinates',
+             'stl_export_only_for_vld4'))
+            or checks.get('csv_rows') != 2 or checks.get('stl_facets') != 21 or checks.get('ascii_stl_facets') != 21
+            or checks.get('step_inch_dimensions_mm') != [25.4, 12.7, 6.35]
             or restored.get('passed') is not True or 'vld4' not in restored.get('tools', [])):
         raise RuntimeError('Frozen VLD4 scan, measurements, exports and input restoration evidence is required')
 
@@ -226,7 +228,7 @@ ZIP을 모두 풀고 BJT_통합프로그램.exe를 실행하세요.
 Python과 .NET 설치가 필요하지 않습니다. _internal 폴더를 함께 보관하세요.
 {expected_tools}개 도구 중 치투 배치 검사에서 겹침·표면 접촉·최소 간격을 검사합니다.
 리코터 시뮬레이터에서 두 롤러 앞 파우더의 단면과 높이 그래프를 확인할 수 있습니다.
-VLD4 시편 검사에서 KEYENCE VL 스캔을 열고 +X·+Z 방향을 지정하세요. 중앙 치수는 CSV로, 원본 스캔 전체는 STL로 저장합니다.
+시편 측정기에서 VLD4·STEP·STL을 열고 +X·+Z 방향을 지정하세요. 측정값은 CSV로, VLD4 원본 스캔은 STL로 저장할 수 있습니다.
 IR 피드백 제어에는 이미지 회복제어 Excel 계산시트가 포함됩니다.
 이미지 회복제어와 사용자 Excel 수식에는 설치된 Microsoft Excel 데스크톱이 필요합니다.
 IR 지원 장비는 M1·M2·S3입니다. 장비와 BJTController 창을 선택하고 연결을 누릅니다.
