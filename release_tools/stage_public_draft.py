@@ -12,9 +12,11 @@ import subprocess
 REPOSITORY = 'rlaengus444-ui/BJT_Tools_integrated'
 M2_RELEASE_REF = 'refs/heads/deliver/ir-m2-1.12.1'
 M2_PATCH_REF = 'refs/heads/deliver/ir-m2-1.12.2'
+IR_LOG_SAVE_REF = 'refs/heads/deliver/ir-log-save-1.13.2'
 M2_RELEASE_REFS = {
     M2_RELEASE_REF: '1.12.1',
     M2_PATCH_REF: '1.12.2',
+    IR_LOG_SAVE_REF: '1.13.2',
 }
 RELEASE_REFS = {
     'refs/heads/feature/recoater-simulator-1.11.0': '1.11.0',
@@ -49,7 +51,7 @@ def m2_release_id(tag_name, commit, run_id):
         return candidates[0]['id']
 
     version = tag_name.removeprefix('v')
-    evaluation = 'IR 피드백 평가판' if version == '1.12.2' else 'M2 IR 피드백 평가판'
+    evaluation = 'IR 피드백 평가판' if version in ('1.12.2', '1.13.2') else 'M2 IR 피드백 평가판'
     title = f'BJT 통합프로그램 {version} · {evaluation}'
     update = (
         'M1·M2·S3 입력란에 포커스가 있어도 Sequences 화면으로 전환하고 IR 설정을 저장합니다. '
@@ -58,6 +60,11 @@ def m2_release_id(tag_name, commit, run_id):
         'Sequences는 화면 전체 설정을 저장하므로 마지막 확인 이후 수정한 값도 함께 저장될 수 있습니다.\n\n'
         if version == '1.12.2' else ''
     )
+    if version == '1.13.2':
+        update = (
+            'M1·M2·S3의 작업 로그를 IR 값 입력 전에 확인합니다. 입력이 끝난 뒤 로그가 추가되거나 '
+            '층 기록이 갱신돼도 Save를 진행합니다. 1.13.1에 포함된 시편 측정기를 사용할 수 있습니다.\n\n'
+        )
     notes = (
         'IR 피드백 제어에서 M2를 선택하면 바탕화면 `Monitoring`의 현재 런 CSV에서 '
         '새 완료 층의 `T_recoating`을 읽어 `Sequences → Heating output`에 다음 층 출력을 저장합니다. '

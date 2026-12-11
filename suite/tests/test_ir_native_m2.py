@@ -193,6 +193,104 @@ def ps_literal(path):
     return "'" + str(path).replace("'", "''") + "'"
 
 
+@unittest.skipUnless(os.name == "nt", "Native Windows PowerShell job verification")
+class NativeJobProofTests(unittest.TestCase):
+    def verify_log_change(self, machine, mutation, added=""):
+        with tempfile.TemporaryDirectory(prefix="bjt-job-proof-") as temporary:
+            directory = Path(temporary)
+            logs = directory / "Logs"
+            logs.mkdir()
+            log = logs / f"current_{machine}.log"
+            prefix = b"[BJT - AUTO]: AutoPrint started!\n[BJT - AUTO]: Layer: 7 -> Current Z = 14\n"
+            log.write_bytes(prefix)
+            proof = dict(path=str(log), start=0, offset=len(prefix), layer=7,
+                         sha256=hashlib.sha256(prefix).hexdigest(), run_key="a" * 64)
+            request = dict(machine=machine, image_path=str(directory / "BinderJetController.exe"),
+                           case=mutation, added=added, proof=proof)
+            script = f"$helper = {ps_literal(IR / 'native_helper.ps1')}\n" + r"""
+$ErrorActionPreference = 'Stop'
+[Console]::InputEncoding = [Text.Encoding]::UTF8
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$request = ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd())
+$machineCaptions = @('M1','M2','S3')
+$tokens = $null; $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile($helper, [ref]$tokens, [ref]$errors)
+if ($errors.Count) { throw ($errors | Out-String) }
+foreach ($definition in $ast.EndBlock.Statements) {
+    if ($definition -is [Management.Automation.Language.FunctionDefinitionAst]) {
+        . ([scriptblock]::Create($definition.Extent.Text))
+    }
+}
+$originalSelection = ${function:SelectJobProofLog}
+$script:selections = 0
+function SelectJobProofLog([string]$directory, [string]$machine) {
+    if ((++$script:selections) -eq 2) {
+        switch ($request.case) {
+            'append' { [IO.File]::AppendAllText($request.proof.path, $request.added) }
+            'rewrite' {
+                [IO.File]::WriteAllText($request.proof.path, $request.added)
+                [IO.File]::SetLastWriteTimeUtc($request.proof.path, [DateTime]::UtcNow.AddSeconds(5))
+            }
+            'timestamp' {
+                [IO.File]::SetLastWriteTimeUtc($request.proof.path, [DateTime]::UtcNow.AddSeconds(5))
+            }
+            'rotate' {
+                $other = Join-Path $directory ('next_' + $machine + '.log')
+                [IO.File]::Copy($request.proof.path, $other)
+                [IO.File]::SetLastWriteTimeUtc($other, [DateTime]::UtcNow.AddSeconds(5))
+            }
+            'replace' {
+                $replacement = Join-Path $directory 'replacement.tmp'
+                [IO.File]::WriteAllText($replacement, $request.added)
+                [IO.File]::Replace($replacement, $request.proof.path, (Join-Path $directory 'old.tmp'))
+            }
+        }
+    }
+    & $originalSelection $directory $machine
+}
+try {
+    AssertJobProof $request.proof 7
+    @{ accepted = $true; selections = $script:selections } | ConvertTo-Json -Compress
+} catch {
+    @{ accepted = $false; selections = $script:selections; error = $_.Exception.Message;
+       observation_wait = [bool]$script:observationWait } | ConvertTo-Json -Compress
+}
+"""
+            result = powershell(script, input=json.dumps(request))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        response = json.loads(result.stdout.lstrip("\ufeff"))
+        self.assertGreaterEqual(response["selections"], 2, response)
+        return response
+
+    def test_same_job_can_append_during_verification_on_each_machine(self):
+        for machine in ("M1", "M2", "S3"):
+            with self.subTest(machine=machine):
+                response = self.verify_log_change(
+                    machine, "append", "[BJT]: Recoating pass completed\n[BJT - AUTO]: Layer: 8 -> Current Z = 15\n")
+                self.assertTrue(response["accepted"], response)
+
+    def test_timestamp_refresh_can_keep_unchanged_job_evidence(self):
+        response = self.verify_log_change("M1", "timestamp")
+        self.assertTrue(response["accepted"], response)
+
+    def test_changed_or_incomplete_job_evidence_is_rejected(self):
+        rewritten = "[BJT - AUTO]: AutoPrint started!\n[BJT - AUTO]: Layer: 7 -> Current Z = 99\n"
+        cases = (
+            ("append", "[BJT - AUTO]: AutoPrint started!\n"),
+            ("append", "[BJT - AUTO]: AutoPrint finished!\n"),
+            ("append", "[BJT - AUTO]: Layer: 9 -> Current Z = 16\n"),
+            ("append", "[BJT - AUTO]: AutoPrint cancelled."),
+            ("rewrite", rewritten),
+            ("rotate", ""),
+            ("replace", rewritten + "[BJT]: Recoating pass completed\n"),
+        )
+        for mutation, added in cases:
+            with self.subTest(mutation=mutation, added=added):
+                response = self.verify_log_change("M1", mutation, added)
+                self.assertFalse(response["accepted"], response)
+                self.assertTrue(response["observation_wait"], response)
+
+
 @unittest.skipUnless(os.name == "nt", "Native Windows WinForms fixture")
 class NativeM2Tests(unittest.TestCase):
     @classmethod
@@ -593,21 +691,23 @@ class NativeM2Tests(unittest.TestCase):
                 self.assertFalse(Path(apply["dispatch_receipt"]).exists())
                 self.assertFalse(clicked.with_suffix(".saved").exists())
 
-    def test_m2_rechecks_the_job_between_edit_and_save(self):
-        endpoint, *_, clicked = self.start_controller("M2", status="AUTO")
-        prepared = self.prepare_sequence(endpoint)
-        token = self.observation_token(clicked.parent)
-        clicked.with_suffix(".advance-log").write_text(token["job"]["path"])
-        clicked.with_suffix(".delay-state.after-edit").write_text("1200")
-        apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="62.5")
-        rejected = self.call_helper("apply", **apply)
-        self.assertEqual(rejected.get("error_kind"), "observation_wait", rejected)
-        self.assertIn("production layer advanced", rejected.get("error", ""), rejected)
-        self.assertTrue(clicked.with_suffix(".delay-state.fired").is_file())
-        self.assertTrue(Path(apply["edit_marker"]).exists())
-        self.assertFalse(Path(apply["save_marker"]).exists())
-        self.assertFalse(Path(apply["dispatch_receipt"]).exists())
-        self.assertFalse(clicked.with_suffix(".saved").exists())
+    def test_admitted_save_completes_after_same_job_log_advances(self):
+        for machine in ("M1", "M2", "S3"):
+            with self.subTest(machine=machine):
+                endpoint, *_, clicked = self.start_controller(machine, status="AUTO")
+                prepared = self.prepare_sequence(endpoint)
+                token = self.observation_token(clicked.parent, machine)
+                log = Path(token["job"]["path"])
+                clicked.with_suffix(".advance-log").write_text(str(log))
+                clicked.with_suffix(".delay-state.after-edit").write_text("1200")
+                apply = self.apply_request(endpoint, prepared, token, clicked.parent, power="62.5")
+                response = self.call_helper("apply", **apply)
+                self.assertTrue(clicked.with_suffix(".delay-state.fired").is_file())
+                self.assertIn("Layer: 9", log.read_text(encoding="utf-8"))
+                self.assertTrue(response["success"], response)
+                self.assertTrue(Path(apply["save_marker"]).exists())
+                self.assertTrue(Path(apply["dispatch_receipt"]).exists())
+                self.assertEqual(clicked.with_suffix(".saved").read_text().splitlines(), ["62.5,250,True"])
 
 
 if __name__ == "__main__":

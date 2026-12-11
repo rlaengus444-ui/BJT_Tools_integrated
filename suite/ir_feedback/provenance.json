@@ -128,7 +128,7 @@
       "upstream_sha256": "ba8d45748872182b61627285338efb44fc2400557ead387ad668ad864cd0c0c4",
       "namespace_sha256": "ba8d45748872182b61627285338efb44fc2400557ead387ad668ad864cd0c0c4",
       "bytes": 48826,
-      "integrated_sha256": "d17671f5c28606600423044b770f1078f83b9b753155f3de1e32fa5b3264fd9a"
+      "integrated_sha256": "3151fefa38cdbd78637b803a6e4fde19ae3257d1f5f8979ab7506312ad4dcf35"
     },
     {
       "path": "observed_session.py",

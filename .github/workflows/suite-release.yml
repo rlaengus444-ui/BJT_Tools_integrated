@@ -9,6 +9,7 @@ name: Integrated suite Windows verification and draft release
       - codex/integrated-packing-policy-1.9.0
       - deliver/ir-m2-1.12.1
       - deliver/ir-m2-1.12.2
+      - deliver/ir-log-save-1.13.2
   workflow_dispatch:
     inputs:
       upload_private_draft:
@@ -126,7 +127,7 @@ jobs:
       - name: Publish the verified BJT IR evaluation release
         if: >-
           github.repository == 'rlaengus444-ui/BJT_Tools_integrated' && github.event_name == 'push'
-          && (github.ref == 'refs/heads/deliver/ir-m2-1.12.1' || github.ref == 'refs/heads/deliver/ir-m2-1.12.2')
+          && (github.ref == 'refs/heads/deliver/ir-m2-1.12.1' || github.ref == 'refs/heads/deliver/ir-m2-1.12.2' || github.ref == 'refs/heads/deliver/ir-log-save-1.13.2')
         env:
           GH_TOKEN: ${{ github.token }}
           BJT_CI_OUTPUT: ${{ runner.temp }}\bjt-suite-native

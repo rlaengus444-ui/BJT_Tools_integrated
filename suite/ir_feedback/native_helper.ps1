@@ -229,9 +229,21 @@ function SelectJobProofLog([string]$directory, [string]$machine) {
     return $selected
 }
 
+function ReadJobProofRange([IO.FileStream]$stream, [long]$start, [int]$count) {
+    $bytes = New-Object byte[] $count
+    [void]$stream.Seek($start, [IO.SeekOrigin]::Begin)
+    $read = 0
+    while ($read -lt $count) {
+        $part = $stream.Read($bytes, $read, $count - $read)
+        if ($part -eq 0) { StopObservation 'Incomplete controller job log read.' }
+        $read += $part
+    }
+    return ,$bytes
+}
+
 function AssertJobProof($proof, [int]$index) {
     # The Python reader binds its parsed job context to this exact consumed
-    # window. Re-read it and all new bytes here, inside both native apply gates.
+    # window. Verify it and the captured tail before changing the IR input.
     # No wall-clock or same-layer guess can authorize a different run.
     if ($null -eq $proof) { StopObservation 'Current job proof is unavailable; waiting for a verified run.' }
     $path = [string](ValueOf $proof 'path')
@@ -249,37 +261,34 @@ function AssertJobProof($proof, [int]$index) {
             -not [string]::Equals([IO.Path]::GetFullPath([IO.Path]::GetDirectoryName($path)), [IO.Path]::GetFullPath($directory), [StringComparison]::OrdinalIgnoreCase)) { throw 'Job proof is outside the selected controller log directory.' }
         $selected=SelectJobProofLog $directory ([string]$request.machine)
         if ($null -eq $selected -or -not [string]::Equals($selected.FullName, [IO.Path]::GetFullPath($path), [StringComparison]::OrdinalIgnoreCase)) { StopObservation 'The selected controller job log changed.' }
-        $length=$selected.Length; $mtime=$selected.LastWriteTimeUtc.Ticks
-        if ($length -lt $offset -or ($length - $offset) -gt 1048576) { StopObservation 'Controller job log was replaced or advanced beyond the verification bound.' }
-        $buffer = New-Object byte[] ([int]($length - $start))
-        $again = New-Object byte[] $buffer.Length
-        foreach ($bytes in @($buffer,$again)) {
-            # Reopen each pass: atomic replacement must not leave both checks
-            # on a retired handle. Reselect before and after every bounded read.
-            $current=SelectJobProofLog $directory ([string]$request.machine)
-            if ($null -eq $current -or $current.FullName -cne $selected.FullName -or
-                $current.Length -ne $length -or $current.LastWriteTimeUtc.Ticks -ne $mtime) { StopObservation 'Controller log selection changed during verification.' }
-            $stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-            try {
-                if ($stream.Length -ne $length) { StopObservation 'Controller job log length changed.' }
-                [void]$stream.Seek($start,[IO.SeekOrigin]::Begin)
-                $read=0
-                while ($read -lt $bytes.Length) {
-                    $part=$stream.Read($bytes,$read,$bytes.Length-$read)
-                    if ($part -eq 0) { StopObservation 'Incomplete controller job log read.' }; $read+=$part
-                }
-                if ($stream.Length -ne $length) { StopObservation 'Controller job log is being written.' }
-            } finally { $stream.Dispose(); $stream=$null }
-            $current=SelectJobProofLog $directory ([string]$request.machine)
-            if ($null -eq $current -or $current.FullName -cne $selected.FullName -or
-                $current.Length -ne $length -or $current.LastWriteTimeUtc.Ticks -ne $mtime) { StopObservation 'Controller log selection changed after verification.' }
+        $sharing = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+        $current = $selected
+        $first = $null
+        # Reopen the log to verify the common bytes and capture a fresh tail.
+        # Bytes appended after the second snapshot belong to the next observation.
+        for ($pass = 0; $pass -lt 2; $pass++) {
+            if ($pass -eq 1) {
+                $current = SelectJobProofLog $directory ([string]$request.machine)
+                if ($null -eq $current -or $current.FullName -cne $selected.FullName -or
+                    $current.CreationTimeUtc.Ticks -ne $selected.CreationTimeUtc.Ticks -or
+                    $current.Length -lt $length) { StopObservation 'Controller log selection changed during verification.' }
+            }
+            $selectedLength = $current.Length
+            $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $sharing)
+            $length = $stream.Length
+            if ($length -lt $selectedLength -or $length -lt $offset -or ($length - $offset) -gt 1048576) { StopObservation 'Controller job log was replaced or advanced beyond the verification bound.' }
+            $buffer = ReadJobProofRange $stream $start ([int]($length - $start))
+            if ($stream.Length -lt $length) { StopObservation 'Controller job log length changed.' }
+            $stream.Dispose(); $stream = $null
+            if ($pass -eq 0) { $first = $buffer }
         }
+        $prefixLength = [int]($offset - $start)
         $sha = [Security.Cryptography.SHA256]::Create()
-        $prefix = ([BitConverter]::ToString($sha.ComputeHash($buffer,0,[int]($offset - $start)))).Replace('-','').ToLowerInvariant()
+        $prefix = ([BitConverter]::ToString($sha.ComputeHash($buffer, 0, $prefixLength))).Replace('-','').ToLowerInvariant()
         if ($prefix -cne $expectedHash -or
-            [Convert]::ToBase64String($buffer) -cne [Convert]::ToBase64String($again)) { StopObservation 'Controller job evidence changed after calculation.' }
-        if ($buffer.Length -eq 0 -or $buffer[$buffer.Length-1] -ne 10) { StopObservation 'Incomplete controller job log tail.' }
-        $tail = [Text.Encoding]::UTF8.GetString($buffer,[int]($offset-$start),[int]($length-$offset))
+            [Convert]::ToBase64String($buffer, 0, $first.Length) -cne [Convert]::ToBase64String($first)) { StopObservation 'Controller job evidence changed after calculation.' }
+        if ($buffer[$buffer.Length - 1] -ne 10) { StopObservation 'Incomplete controller job log tail.' }
+        $tail = [Text.Encoding]::UTF8.GetString($buffer, $prefixLength, [int]($length - $offset))
         foreach ($line in ($tail -split "`n")) {
             if ($line -notmatch 'AUTO') { continue }
             if ($line.Contains('AutoPrint started!') -or $line.Contains('AutoPrint finished!') -or
@@ -342,7 +351,7 @@ function CsvContentHash([string]$path, [long]$expectedSize) {
     }
 }
 
-function AssertCsvFile($token, $observation) {
+function AssertCsvFile($token, $observation, [switch]$AfterIrEdit) {
     $script:observationWait = $false
     $script:deadlineWait = $false
     $path = [string](ValueOf $token 'path')
@@ -374,9 +383,10 @@ function AssertCsvFile($token, $observation) {
     }
     $finished = ValueOf $token 'finished_ticks'
     if (($finished -isnot [int] -and $finished -isnot [long]) -or $finished -le 0 -or $finished -gt [DateTime]::MaxValue.Ticks) { throw 'A valid integer completed-row UTC timestamp is required.' }
-    $index = [int]$observation.row_index
-    AssertJobProof (ValueOf $token 'job') $index
-    # Last check after the bounded CSV and job reads. A future clock is a
+    if (-not $AfterIrEdit) {
+        AssertJobProof (ValueOf $token 'job') ([int]$observation.row_index)
+    }
+    # Last check after the bounded reads. A future clock is a
     # different observation fault and does not grant history retention.
     $now = [DateTime]::UtcNow
     $fileAge = ($now - $file.LastWriteTimeUtc).TotalSeconds
@@ -872,7 +882,8 @@ try {
                 AssertOtherFields $after $request.baseline
                 if ([Math]::Abs((FiniteNumber ([string]$after['textBoxHeatingOutput'])) - $desired) -gt 0.000000001) { throw 'IR input readback failed before Save.' }
                 AssertAutomatic $root $pidExpected $handles
-                AssertCsvFile $request.csv_token $request.observation
+                # The controller may log more layers while the admitted edit is in flight.
+                AssertCsvFile $request.csv_token $request.observation -AfterIrEdit
                 if (-not $waitsForResponse) { [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected) }
                 # This durable marker precedes the only Save. A timeout,
                 # cancellation or uncertain result must never trigger a retry.
