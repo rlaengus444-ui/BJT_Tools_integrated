@@ -283,7 +283,7 @@ class CsvContinuityTests(unittest.TestCase):
         @contextmanager
         def grow(path):
             with original(path) as stream:
-                if path != self.csv:
+                if not path.samefile(self.csv):
                     yield stream
                     return
 
