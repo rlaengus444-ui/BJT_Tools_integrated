@@ -54,6 +54,12 @@
       "integrated_sha256": "09ead8f12d652a5a4a19f5e9fce2628e52434c56ef563ec0ed65627a4f5d0c6c"
     },
     {
+      "path": "bounded_io.py",
+      "origin": "local",
+      "bytes": 787,
+      "integrated_sha256": "c0a87b3ab836c08dc871172b0a00c1c016a5a27f6da80fb0a6a2bb4dc70ae69e"
+    },
+    {
       "path": "build_uia_bridge.ps1",
       "upstream_sha256": "38822a0856b26f32a905ccfebc0bfe3b2e512541f2856febda5a38b0a3e4e07b",
       "namespace_sha256": "38822a0856b26f32a905ccfebc0bfe3b2e512541f2856febda5a38b0a3e4e07b",
@@ -64,8 +70,8 @@
       "path": "csv_source.py",
       "upstream_sha256": "2059aec43e6045434361b816f644781e64a6f032083c96708e08bd022707b2af",
       "namespace_sha256": "477ee425a4d219820bd351c7f6cdada7d5c013621f795de65b784f53bfc4c289",
-      "bytes": 31857,
-      "integrated_sha256": "a3a7da19febe19019a430c2c01b9cb657afe7e06884bf412359bf7dbe0dd136c"
+      "bytes": 42149,
+      "integrated_sha256": "c7c9dd584d33538790a1d8b4876f766c453ef6348c95bc35936fd2642a16b9a4"
     },
     {
       "path": "excel_async.py",
@@ -92,8 +98,8 @@
       "path": "excel_workbook.py",
       "upstream_sha256": "05a8f20f2b57a47fb1f3a7a7dce6ef77696284b6cd6a30b26c3a0aad57c89830",
       "namespace_sha256": "19040c1bd3e943fdfbe8a312df2a3851dd150574630289750f1866f68d8955f0",
-      "bytes": 36752,
-      "integrated_sha256": "79de866fb0c1fe9265a5045642994dec70b6cc96c1a6f94132e4d7949838af89"
+      "bytes": 38473,
+      "integrated_sha256": "1a5d50d86e743887220e8e7f1c7027003e15e3eb9d81eeb39f0dc21345b33f0c"
     },
     {
       "path": "excel_worker.ps1",
@@ -127,8 +133,8 @@
       "path": "native_helper.ps1",
       "upstream_sha256": "ba8d45748872182b61627285338efb44fc2400557ead387ad668ad864cd0c0c4",
       "namespace_sha256": "ba8d45748872182b61627285338efb44fc2400557ead387ad668ad864cd0c0c4",
-      "bytes": 48826,
-      "integrated_sha256": "7a3b20c6a060f166c0917671aaec951fd7f708a69d7ed5492eb56193879abb53"
+      "bytes": 60453,
+      "integrated_sha256": "4cf103e8da7f86426779a019a3c95990c9a838f8b5fbae7a4784fea2cc341194"
     },
     {
       "path": "observed_session.py",
@@ -180,6 +186,12 @@
       "integrated_sha256": "732dd9f2487f3c3ef6860efd86f30aa87e7cbcb4a093296ff27922355135a1c9"
     },
     {
+      "path": "rust_parser.py",
+      "origin": "local",
+      "bytes": 3465,
+      "integrated_sha256": "b6f79307fdc5dd53fec0680c4f070adaa66a09a9da4c9ee979810d1fdc856cb7"
+    },
+    {
       "path": "sequence_field_audit.py",
       "upstream_sha256": "7baf56ded63c10d0ed07ef266aac9597835ecc92a13ca78f54de7ffc90372d42",
       "namespace_sha256": "7baf56ded63c10d0ed07ef266aac9597835ecc92a13ca78f54de7ffc90372d42",
@@ -211,8 +223,8 @@
       "path": "slice_data.py",
       "upstream_sha256": "c9e16e8f95be8bdee1742910bf2d9fd3dd4f90d9460e3a4765714d60cff8f652",
       "namespace_sha256": "c9e16e8f95be8bdee1742910bf2d9fd3dd4f90d9460e3a4765714d60cff8f652",
-      "bytes": 13164,
-      "integrated_sha256": "c9e16e8f95be8bdee1742910bf2d9fd3dd4f90d9460e3a4765714d60cff8f652"
+      "bytes": 13207,
+      "integrated_sha256": "9d40401385303da4b56208caf4ed16baf6a2980e2d56e5bc10204ee8765007c3"
     },
     {
       "path": "slice_panel.py",
@@ -274,6 +286,8 @@
     "excel_workbook.py": "Optional exact-byte expected_sha256 pin; custom Excel default unchanged.",
     "excel_async.py": "Read-only ExcelGroupFence.retirement_status accessor.",
     "standalone_ir.py": "Workbook/settings selection and close-worker readiness hooks; original defaults preserved.",
-    "m2": "M2 uses exact controller identity, its existing production CSV and job log, the M2 Sequence field audit, and the same bounded IR Save transaction. Dispatch rejects M2 settings below the heater-confirmation minimum of 0.3%."
+    "m2": "M2 uses exact controller identity, its existing production CSV and job log, the M2 Sequence field audit, and the same bounded IR Save transaction. Dispatch rejects M2 settings below the heater-confirmation minimum of 0.3%.",
+    "bounded_io.py": "Local bounded file reader for ordinary slicing images and Monitoring CSV.",
+    "rust_parser.py": "Local ctypes binding for the optional Rust IR parser."
   }
 }

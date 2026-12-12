@@ -1,14 +1,14 @@
 # BJT 통합도구
 
-Windows 10·11 64비트용 프로그램입니다. [1.13.3 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.13.3)은 시편 측정기를 포함해 15개 도구를 한 창에서 실행합니다. 안정판 다운로드는 [1.9.2](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)에서 제공합니다.
+Windows 10·11 64비트용 프로그램입니다. [1.13.4 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.13.4)은 시편 측정기를 포함해 15개 도구를 한 창에서 실행합니다. 안정판 다운로드는 [1.9.2](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)에서 제공합니다.
 
 ## 실행
 
-[Windows EXE ZIP · 1.13.3 평가판 다운로드](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.3/BJT_1.13.3_Windows_x64.zip)를 새 폴더에 모두 압축 해제한 뒤 `BJT_통합프로그램.exe`를 실행하세요. Python은 따로 설치하지 않아도 됩니다. 같은 위치의 파일과 `_internal` 폴더를 모두 유지합니다. 이미지 회복제어 내장 Excel 모드에는 **Microsoft Excel 데스크톱**이 필요합니다.
+[Windows EXE ZIP · 1.13.4 평가판 다운로드](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.4/BJT_1.13.4_Windows_x64.zip)를 새 폴더에 모두 압축 해제한 뒤 `BJT_통합프로그램.exe`를 실행하세요. Python은 따로 설치하지 않아도 됩니다. 같은 위치의 파일과 `_internal` 폴더를 모두 유지합니다. 이미지 회복제어 내장 Excel 모드에는 **Microsoft Excel 데스크톱**이 필요합니다.
 
-[SHA256SUMS.txt](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.3/SHA256SUMS.txt)로 다운로드 파일을 확인할 수 있습니다.
+[SHA256SUMS.txt](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.4/SHA256SUMS.txt)로 다운로드 파일을 확인할 수 있습니다.
 
-1.13.3 통합 소스판은 [단일 소스 실행기](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.3/BJT_1.13.3_standalone.pyw)에서 실행할 수 있습니다. Python 3.12 x64를 선택하며 첫 실행에 고정 패키지를 설치합니다. [전체 소스 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.3/BJT_1.13.3_source.zip)과 [설명서 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.3/BJT_1.13.3_manual.zip)도 제공합니다. 단독 배치 참고본은 [standalone](standalone/)에 별도로 보관합니다.
+1.13.4 통합 소스판은 [단일 소스 실행기](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.4/BJT_1.13.4_standalone.pyw)에서 실행할 수 있습니다. Python 3.12 x64를 선택하며 첫 실행에 고정 패키지를 설치합니다. [전체 소스 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.4/BJT_1.13.4_source.zip)과 [설명서 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.4/BJT_1.13.4_manual.zip)도 제공합니다. 단독 배치 참고본은 [standalone](standalone/)에 별도로 보관합니다.
 
 리코터 시뮬레이터에서 피딩 방향을 고릅니다. 뒤 → 앞 피딩을 마치면 앞 → 뒤 복귀 중에 스프래딩롤러가 먼저 분말을 펴고 컴팩팅롤러가 뒤따라 누릅니다. 앞 → 뒤 피딩은 한 번의 주행에서 토출·스프래딩·컴팩팅을 순서대로 진행합니다. AOR 시험·운전 속도 220 mm/s, 토출 두께 2 mm, 분말 안식각 45°, 두 롤러 지름 20 mm, 축 간격 46 mm가 기본값입니다. 세 그래프에서 커서 좌표와 곡선값을 확인할 수 있습니다. 프로그램을 다시 열면 마지막 입력과 그래프 설정이 복원됩니다. 화면 예시는 파형을 보기 쉽게 피딩롤러를 2 RPM으로 설정했습니다. [화면 예시](verification/recoater-1.12.0/recoater-preview.png) · [Windows 검증 기록](https://github.com/rlaengus444-ui/BJT_Tools_integrated/actions/runs/45609232396)
 
@@ -16,17 +16,20 @@ Windows 10·11 64비트용 프로그램입니다. [1.13.3 평가판](https://git
 
 소스 실행: `python suite/run_suite.py`. 필요한 Python 환경과 패키지는 [suite/suite_runtime.py](suite/suite_runtime.py)와 [빌드 안내](suite/배포_빌드/재빌드_안내.txt)를 참고하세요.
 
-## 1.13.3의 IR 피드백 개선
+## 1.13.4의 IR 피드백 개선
 
 M1·M2·S3에서 바탕화면 `Monitoring`의 현재 작업 CSV에 기록된 완료 층의 `T_recoating`으로 다음 층의 `Heating output`을 계산합니다. M2에서 계산값이 0.3% 미만이면 기존 출력 설정을 유지합니다.
 
+- Rust로 작업 로그에서 자동 출력 기록을 찾고 CSV의 행 경계와 날짜를 판독합니다. 지원하지 않는 형식이나 라이브러리를 사용할 수 없는 환경에서는 기존 Python 처리를 사용합니다.
+- 일반 슬라이싱 이미지와 CSV를 작은 단위로 읽어 메모리 사용을 줄입니다. CSV는 매번 두 번 읽어 비교하고, 같은 판독 안에서 동일한 구간의 해시만 재사용합니다.
+- Excel 파일 준비 중 수식의 시트 참조와 셀을 검사할 때 중복 처리를 줄였습니다. 내장 파일의 원본 해시와 사용자 지정 시트의 수식 검사는 유지합니다.
 - IR 입력 후 Save 직전에 CSV에 다음 행이 추가되거나 수정 시각만 바뀌어도 같은 파일·작업과 기존 계산 내용이 확인되면 저장을 한 번 진행합니다. 저장 결과가 불확실한 요청은 반복하지 않습니다.
 - 장시간 출력 도중 다시 연결할 때 최근 로그에 없는 작업 시작 기록을 앞쪽에서 찾습니다.
 - 내장 이미지 회복제어 Excel은 3,001번째 계산부터 작업용 사본에 수식 행을 추가하며 기존 이력을 유지합니다. 사용자 지정 시트에는 기존 수식 범위가 적용됩니다.
 
-모의 Windows 컨트롤러에서 세 장비 모두 CSV 추가 뒤 저장과 완료 기록이 각각 한 번 남는 것을 확인했습니다. Microsoft Excel에서는 계산 횟수를 경계 직전으로 설정해 2,997~3,002회 결과와 초기화 후 결과를 비교했습니다.
+이전 1.13.3 평가판에서는 모의 Windows 컨트롤러로 세 장비의 CSV 추가 뒤 저장과 완료 기록을 확인했습니다. 1.13.4에서는 합성 입력으로 판독 결과를 비교하고, 내장 Excel 파일의 해시와 계산 영역이 유지되는지 확인했습니다.
 
-M2 PC에 프로그램을 설치하는 것과 실제 운전 중 IR 제어를 검증하는 것은 별개입니다. 실제 장비의 출력 저장과 히터 동작은 검증하지 않았으며 최종 제어 승인은 보류 중입니다.
+실제 장비 운전 중의 출력 저장과 히터 동작은 시험하지 않았습니다.
 
 ## 포함 기능
 

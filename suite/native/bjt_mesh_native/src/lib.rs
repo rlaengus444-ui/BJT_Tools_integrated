@@ -7,6 +7,8 @@
 use std::mem::{align_of, size_of};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+mod ir;
+
 const OK: i32 = 0;
 const NULL_POINTER: i32 = 1;
 const ALIGNMENT: i32 = 2;

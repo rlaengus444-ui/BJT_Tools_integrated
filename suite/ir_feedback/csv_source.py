@@ -14,6 +14,9 @@ from pathlib import Path
 import re
 import time
 
+from . import rust_parser
+from .bounded_io import read_bounded
+
 try:
     from .adapter_contracts import AdapterError, MachineWindow, SUPPORTED_MACHINES
 except ImportError:
@@ -128,6 +131,25 @@ class JobContext:
     log_identity: str = ""
 
 
+def _auto_lines(data):
+    """Yield byte positions, retaining the original AUTO and line-length rules."""
+    parser = rust_parser.backend()
+    spans = parser.log_spans(data) if parser is not None else None
+    if spans is not None:
+        for i in range(0, len(spans), 2):
+            yield spans[i], data[spans[i]:spans[i + 1]]
+        return
+    lines = data.split(b"\n")
+    pending = lines.pop()
+    if len(pending) > 65536 or any(len(line) > 65536 for line in lines):
+        raise CsvSourceError("원본 로그의 한 줄이 허용 크기를 초과했습니다.")
+    position = 0
+    for line in lines:
+        if b"AUTO" in line:
+            yield position, line
+        position += len(line) + 1
+
+
 class JobLog:
     MAX_INITIAL_BYTES = 8 * 1024 * 1024
     MAX_APPEND_BYTES = 1024 * 1024
@@ -156,16 +178,10 @@ class JobLog:
 
     @staticmethod
     def _parse(path, identity, incarnation, context, pending, offset, raw):
-        lines = (pending + raw).split(b"\n")
+        data = pending + raw
         line_position = offset - len(pending)
-        pending = lines.pop()
-        if len(pending) > 65536 or any(len(line) > 65536 for line in lines):
-            raise CsvSourceError("원본 로그의 한 줄이 허용 크기를 초과했습니다.")
-        for raw_line in lines:
-            start_position = line_position
-            line_position += len(raw_line) + 1
-            if b"AUTO" not in raw_line:
-                continue
+        for relative, raw_line in _auto_lines(data):
+            start_position = line_position + relative
             line = raw_line.decode("utf-8-sig", errors="replace").strip()
             if "AutoPrint started!" in line:
                 stamp = log_timestamp(line)
@@ -184,7 +200,7 @@ class JobLog:
                     first_started=log_timestamp(line) if first_layer is None else context.first_started)
             if any(text in line for text in ("AutoPrint finished!", "AutoPrint cancelled.", "Stopping printing as requested.")):
                 context = replace(context, state="IDLE")
-        return context, pending
+        return context, data[data.rfind(b"\n") + 1:]
 
     def _previous_start(self, stream, end, tail):
         """Search backwards, joining the one line cut by each block boundary."""
@@ -348,8 +364,12 @@ class JobLog:
                 if selected != path or checked != first or (current.st_dev, current.st_ino) != identity or current.st_size < end:
                     self._provisional = None
                     continue
+                # The entire old window was just hashed and its overlap compared
+                # byte for byte. Reuse only when that overlap covers both windows.
+                unchanged = old is not None and not reset and start == old_start and end == offset
+                window_hash = base["window_hash"] if unchanged else hashlib.sha256(first).digest()
                 staged = dict(context=context, path=path, identity=identity, offset=end, pending=pending,
-                              last_stat=signature, window_start=start, window_hash=hashlib.sha256(first).digest(),
+                              last_stat=signature, window_start=start, window_hash=window_hash,
                               incarnation=base['incarnation'])
                 if recovery is not None:
                     staged["recovery"] = recovery
@@ -391,25 +411,46 @@ class JobLog:
 RECORD_TIME_FORMATS = ("%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f")
 
 
-def record_time(text: str) -> datetime | None:
+def _parsed_record_time(text: str) -> datetime | None:
+    parser = rust_parser.backend()
+    text = text.strip()
+    if parser is not None:
+        value = parser.record_time(text)
+        if value is not None:
+            return value
     for pattern in RECORD_TIME_FORMATS:
         try:
-            value = datetime.strptime(text.strip(), pattern)
-            return value if value.year >= 2000 else None
+            return datetime.strptime(text, pattern)
         except ValueError: pass
     return None
 
 
+def record_time(text: str) -> datetime | None:
+    value = _parsed_record_time(text)
+    return value if value is not None and value.year >= 2000 else None
+
+
 def unset_record_time(text: str) -> bool:
     """Recognize only blank or the original writer's DateTime.MinValue."""
-    if not text.strip():
-        return True
-    for pattern in RECORD_TIME_FORMATS:
-        try:
-            return datetime.strptime(text.strip(), pattern) == datetime.min
-        except ValueError:
-            pass
-    return False
+    return not text.strip() or _parsed_record_time(text) == datetime.min
+
+
+def _row_ends(data, maximum):
+    parser = rust_parser.backend()
+    ends = parser.csv_ends(data) if parser is not None and maximum == 65536 else None
+    if ends is not None:
+        yield from ends
+        return
+    quoted = False
+    start = 0
+    for end, byte in enumerate(data):
+        if byte == 34:
+            quoted = not quoted
+        if end - start > maximum:
+            raise CsvSourceError("Monitoring CSV 한 행이 64 KiB 상한을 초과했습니다.")
+        if byte == 10 and not quoted:
+            yield end
+            start = end + 1
 
 
 @dataclass(frozen=True)
@@ -613,9 +654,9 @@ class MonitoringCsvReader:
                     # Two complete reads on the same shared handle detect in-place writes
                     # even when size and timestamps are restored by the writer.
                     stream.seek(0)
-                    first = stream.read(self.MAX_FILE_BYTES + 1)
+                    first = read_bounded(stream, self.MAX_FILE_BYTES, expected_size=before.st_size)
                     stream.seek(0)
-                    second = stream.read(self.MAX_FILE_BYTES + 1)
+                    second = read_bounded(stream, self.MAX_FILE_BYTES, expected_size=before.st_size)
                     after = os.fstat(stream.fileno())
                     current = self.path.stat()
                     if (len(first) == before.st_size and first == second and
@@ -629,8 +670,14 @@ class MonitoringCsvReader:
                             and current.st_size > before.st_size and second.startswith(first)):
                         continue
                     return CsvSnapshot(self.latest, context, None, False, "CSV 기록 중 · 완전한 행을 기다립니다.")
+                # Scope digest reuse strictly to this immutable double-checked read.
+                digests = {}
+                def prefix_digest(length):
+                    if length not in digests:
+                        digests[length] = hashlib.sha256(memoryview(first)[:length]).digest()
+                    return digests[length]
                 reset = self.identity is not None and (self.identity != identity or before.st_size < self.offset or
-                    self.prefix_hash != hashlib.sha256(first[:self.offset]).digest())
+                    self.prefix_hash != prefix_digest(self.offset))
                 if reset:
                     self.generation += 1
                     self._clear_file()
@@ -638,14 +685,10 @@ class MonitoringCsvReader:
                 raw = first[self.offset:self.offset + (self.MAX_FILE_BYTES if initial else 1024 * 1024)]
             self.identity = identity
             combined = self.pending + raw
-            quoted = False
             start = 0
             latest = self.latest
             sample = None
-            for end, byte in enumerate(combined):
-                if byte == 34: quoted = not quoted
-                if end - start > self.MAX_ROW_BYTES: raise CsvSourceError("Monitoring CSV 한 행이 64 KiB 상한을 초과했습니다.")
-                if byte != 10 or quoted: continue
+            for end in _row_ends(combined, self.MAX_ROW_BYTES):
                 encoded = combined[start:end+1]
                 start = end + 1
                 decoded = encoded.decode("utf-8-sig" if self.header is None else "utf-8")
@@ -677,14 +720,14 @@ class MonitoringCsvReader:
             self.pending = combined[start:]
             self.offset += len(raw)
             self.latest, self.last_signature = latest, signature
-            self.prefix_hash = hashlib.sha256(first[:self.offset]).digest()
+            self.prefix_hash = prefix_digest(self.offset)
             token = None
             waiting_for_anchor = self._history_prefix_open and self._skipped_history_rows > 0
             if not self.pending and self.offset == before.st_size and not waiting_for_anchor:
                 token = {"path":str(self.path), "size":before.st_size,
                          "st_dev":str(identity[0]), "st_ino":str(identity[1]),
                          "mtime_ticks":before.st_mtime_ns // 100 + 621355968000000000,
-                         "sha256":hashlib.sha256(first).hexdigest()}
+                         "sha256":self.prefix_hash.hex()}
                 proof = getattr(self.log, 'proof', None)
                 token['job'] = proof(context) if proof is not None else None
                 if latest is not None and latest.finished is not None:
@@ -710,7 +753,7 @@ class MonitoringCsvReader:
                 if published is not None:
                     previous, size, digest = published
                     if (latest == previous and self.offset - len(self.pending) == size
-                            and hashlib.sha256(memoryview(first)[:size]).digest() == digest):
+                            and prefix_digest(size) == digest):
                         self._published = published
                         pending_history_key = latest.key
             if latest is not None and latest.measurement_valid and token is not None:

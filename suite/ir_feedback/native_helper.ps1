@@ -241,6 +241,19 @@ function ReadJobProofRange([IO.FileStream]$stream, [long]$start, [int]$count) {
     return ,$bytes
 }
 
+function SameJobPrefix([byte[]]$first, [byte[]]$buffer) {
+    if ($buffer.Length -lt $first.Length) { return $false }
+    # ISO-8859-1 maps every byte to one distinct code unit. Ordinal comparison
+    # preserves NULs and arbitrary bytes without two multi-MiB Base64 strings.
+    $encoding = [Text.Encoding]::GetEncoding(28591)
+    for ($i = 0; $i -lt $first.Length; $i += 32768) {
+        $count = [Math]::Min(32768, $first.Length - $i)
+        if (-not [string]::Equals($encoding.GetString($first, $i, $count),
+                $encoding.GetString($buffer, $i, $count), [StringComparison]::Ordinal)) { return $false }
+    }
+    return $true
+}
+
 function AssertJobProof($proof, [int]$index, [switch]$AfterIrEdit) {
     # The Python reader binds its parsed job context to this exact consumed
     # window. Verify it and the captured tail before changing the IR input.
@@ -286,8 +299,7 @@ function AssertJobProof($proof, [int]$index, [switch]$AfterIrEdit) {
         $prefixLength = [int]($offset - $start)
         $sha = [Security.Cryptography.SHA256]::Create()
         $prefix = ([BitConverter]::ToString($sha.ComputeHash($buffer, 0, $prefixLength))).Replace('-','').ToLowerInvariant()
-        if ($prefix -cne $expectedHash -or
-            [Convert]::ToBase64String($buffer, 0, $first.Length) -cne [Convert]::ToBase64String($first)) { StopObservation 'Controller job evidence changed after calculation.' }
+        if ($prefix -cne $expectedHash -or -not (SameJobPrefix $first $buffer)) { StopObservation 'Controller job evidence changed after calculation.' }
         if ($buffer[$buffer.Length - 1] -ne 10) { StopObservation 'Incomplete controller job log tail.' }
         $tail = [Text.Encoding]::UTF8.GetString($buffer, $prefixLength, [int]($length - $offset))
         foreach ($line in ($tail -split "`n")) {

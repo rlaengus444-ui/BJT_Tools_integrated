@@ -8,10 +8,13 @@ from pathlib import Path
 TARGET = 'x86_64-pc-windows-msvc'
 TOOLCHAIN = '1.99.1'
 BINARY = 'bjt_mesh_native.dll'
+IR_ROWS = 256
+IR_REPETITIONS = 3
 EXPORTS = frozenset((
     'bjt_mesh_abi_version', 'bjt_mesh_edge_row_size', 'bjt_mesh_edge_row_align',
     'bjt_mesh_counts_size', 'bjt_mesh_platform_supported', 'bjt_mesh_sort_count_edges',
     'bjt_mesh_triangle_pack_abi_version', 'bjt_mesh_pack_grid_triangles',
+    'bjt_ir_abi_version', 'bjt_ir_record_time', 'bjt_ir_log_spans', 'bjt_ir_csv_ends',
 ))
 
 
@@ -60,7 +63,7 @@ def verify_native(directory, *, expected_source=None):
                    getattr(getattr(pe, 'DIRECTORY_ENTRY_EXPORT', None), 'symbols', [])
                    if symbol.name is not None}
         if pe.FILE_HEADER.Machine != 0x8664 or not EXPORTS.issubset(exports):
-            raise RuntimeError('Native DLL requires AMD64 PE and all eight ABI exports')
+            raise RuntimeError('Native DLL requires AMD64 PE and all mesh and IR ABI exports')
         if any(symbol.forwarder for symbol in pe.DIRECTORY_ENTRY_EXPORT.symbols
                if symbol.name and symbol.name.decode('ascii') in EXPORTS):
             raise RuntimeError('Native ABI exports must execute in the bundled DLL')
@@ -95,3 +98,10 @@ def require_probe(report, proof, *, commit, manifest_sha256, executable_sha256):
         usage = report.get('native_calls', {}).get(name, {})
         if usage.get('success_calls', 0) <= 0 or usage.get('rows', 0) <= 0:
             raise RuntimeError('Frozen probe did not execute nonempty native ' + name)
+    ir = report.get('ir_parser', {})
+    if (ir.get('abi_version') != 1 or ir.get('parity') is not True
+            or ir.get('rows') != IR_ROWS or ir.get('repetitions') != IR_REPETITIONS
+            or ir.get('calls') != {'record_time': IR_ROWS * 3, 'log_spans': 1, 'csv_ends': 1}
+            or any(type(ir.get('median_ns', {}).get(key)) is not int or ir['median_ns'][key] <= 0
+                   for key in ('rust', 'python'))):
+        raise RuntimeError('Current frozen IR Rust parser calls, parity and timings are required')

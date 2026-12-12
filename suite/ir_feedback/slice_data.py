@@ -10,6 +10,8 @@ import math
 import re
 import zipfile
 
+from .bounded_io import read_bounded
+
 EXTENSIONS = frozenset(('.png', '.bmp', '.tif', '.tiff', '.jpg', '.jpeg'))
 FEATURE_NAMES = ('image_valid', 'center_coverage_pct', 'center_intensity_pct', 'whole_coverage_pct',
                  'previous_image_valid', 'previous_center_coverage_pct', 'previous_center_intensity_pct',
@@ -224,7 +226,7 @@ def analyze(paths, config, *, cancel=None, progress=None):
             names = resolved
             def read(name):
                 with open(name, 'rb') as stream:
-                    return stream.read(MAX_IMAGE_BYTES + 1)
+                    return read_bounded(stream, MAX_IMAGE_BYTES)
         mapped = _mapping(names, config)
         records = []; geometry = None; previous_layer = None; powder_run = 0
         measurements = {}

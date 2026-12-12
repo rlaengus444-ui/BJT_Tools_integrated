@@ -14,11 +14,13 @@ M2_RELEASE_REF = 'refs/heads/deliver/ir-m2-1.12.1'
 M2_PATCH_REF = 'refs/heads/deliver/ir-m2-1.12.2'
 IR_LOG_SAVE_REF = 'refs/heads/deliver/ir-log-save-1.13.2'
 IR_CONTINUITY_REF = 'refs/heads/deliver/ir-continuity-1.13.3'
+IR_RUST_REF = 'refs/heads/deliver/ir-rust-1.13.4'
 M2_RELEASE_REFS = {
     M2_RELEASE_REF: '1.12.1',
     M2_PATCH_REF: '1.12.2',
     IR_LOG_SAVE_REF: '1.13.2',
     IR_CONTINUITY_REF: '1.13.3',
+    IR_RUST_REF: '1.13.4',
 }
 RELEASE_REFS = {
     'refs/heads/feature/recoater-simulator-1.11.0': '1.11.0',
@@ -53,7 +55,7 @@ def m2_release_id(tag_name, commit, run_id):
         return candidates[0]['id']
 
     version = tag_name.removeprefix('v')
-    evaluation = 'IR 피드백 평가판' if version in ('1.12.2', '1.13.2', '1.13.3') else 'M2 IR 피드백 평가판'
+    evaluation = 'IR 피드백 평가판' if version in ('1.12.2', '1.13.2', '1.13.3', '1.13.4') else 'M2 IR 피드백 평가판'
     title = f'BJT 통합프로그램 {version} · {evaluation}'
     update = (
         'M1·M2·S3 입력란에 포커스가 있어도 Sequences 화면으로 전환하고 IR 설정을 저장합니다. '
@@ -93,6 +95,21 @@ def m2_release_id(tag_name, commit, run_id):
             'Microsoft Excel에서 계산 횟수를 경계 직전으로 설정해 2,997~3,002회 결과와 초기화 후 결과를 비교했습니다. '
             'M2 PC에 프로그램을 설치하는 것과 실제 운전 중 IR 제어를 검증하는 것은 별개입니다. '
             '실제 장비의 출력 저장과 히터 동작은 검증하지 않았으며 최종 제어 승인은 보류 상태입니다.\n\n'
+        )
+    if version == '1.13.4':
+        intro = 'M1·M2·S3의 IR 피드백 제어에서 로그·CSV 판독과 슬라이싱 이미지 처리를 개선했습니다.\n\n'
+        update = (
+            '- Rust로 자동 출력 로그를 찾고 CSV 행 경계와 날짜를 판독합니다. '
+            '지원하지 않는 형식이나 라이브러리를 사용할 수 없는 환경에서는 기존 Python 처리를 사용합니다.\n'
+            '- 일반 이미지와 CSV를 작은 단위로 읽습니다. CSV는 두 번 읽어 비교하고, '
+            '로그와 CSV의 같은 구간을 중복 계산하는 작업을 줄였습니다.\n'
+            '- Excel 파일 준비 중 셀과 수식의 시트 참조를 확인하는 작업을 줄였습니다. '
+            '기존 파일 및 수식 검증 조건은 유지합니다.\n'
+            '- 저장 결과가 불확실한 요청은 반복하지 않습니다. M2에서 계산값이 0.3% 미만이면 기존 출력 설정을 유지합니다.\n\n'
+        )
+        verification = (
+            '합성 입력으로 판독 결과를 비교하고 내장 Excel 파일의 해시와 계산 영역을 확인했습니다. '
+            '실제 장비 운전 중의 출력 저장과 히터 동작은 시험하지 않았습니다.\n\n'
         )
     notes = (
         f'{intro}{update}'
