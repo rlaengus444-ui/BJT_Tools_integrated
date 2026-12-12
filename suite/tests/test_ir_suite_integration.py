@@ -29,10 +29,10 @@ from suite_loader import read_manifest, verify_sources
 
 
 NON_IR_SOURCE_HASHES = {
-    'bjt': 'ab9bdb6771c8c42752e38280df87b97edc76884e53644ab212467247b8099372',
-    'arrange': 'e642a123eeba3a8664d79a1167883f4561f181496e2f1767fccdf3274c69ea8d',
-    'overlay': '5455ce414fdfe390c8244a61de6c2cbbf65117567e9fcbb14cef5de3b0dd8264',
-    'exchanger': '71c8ae1e272cdbfb0f21acae101628073c5c04bc50ac73f5e57240cb33856a5b',
+    'bjt': 'a955a80b66bfedc8af2e362e9c7d53c08c704a62104f24058179f0ad75252141',
+    'arrange': '3ecc01d9da1cf34572205b0ca4e3f38eeef1660d5c68da0a8c13292044b56d6d',
+    'overlay': 'fbb487cd477b06122dfaf954ea80f41117f4a14d03e1da31bd35588ccbe58c88',
+    'exchanger': 'ec899a70fd327452f95dc3931fe49e438e4d9b0ff13887c816428450b63c6ea7',
     'alignment': 'aa54ddb053b84e062b2152bdccb2ef374651925622a726dba246e9d54069c648',
     'thermal': '2a2d75f97786ac0fc1738cee66afc64be7cdfae0fd624ff3ef329609c52faece',
     'compare': '08d9217ac71333052cbd9d906c4f61020f6901f34f0caab809a98b8354ea80c7',

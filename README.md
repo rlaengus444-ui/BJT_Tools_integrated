@@ -1,20 +1,27 @@
 # BJT 통합도구
 
-Windows 10·11 64비트용 프로그램입니다. [1.13.4 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.13.4)은 시편 측정기를 포함해 15개 도구를 한 창에서 실행합니다. 안정판 다운로드는 [1.9.2](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)에서 제공합니다.
+Windows 10·11 64비트용 프로그램입니다. [1.13.5 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.13.5)은 시편 측정기를 포함해 15개 도구를 한 창에서 실행합니다. 안정판 다운로드는 [1.9.2](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)에서 제공합니다.
 
 ## 실행
 
-[Windows EXE ZIP · 1.13.4 평가판 다운로드](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.4/BJT_1.13.4_Windows_x64.zip)를 새 폴더에 모두 압축 해제한 뒤 `BJT_통합프로그램.exe`를 실행하세요. Python은 따로 설치하지 않아도 됩니다. 같은 위치의 파일과 `_internal` 폴더를 모두 유지합니다. 이미지 회복제어 내장 Excel 모드에는 **Microsoft Excel 데스크톱**이 필요합니다.
+[Windows EXE ZIP · 1.13.5 평가판 다운로드](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.5/BJT_1.13.5_Windows_x64.zip)를 새 폴더에 모두 압축 해제한 뒤 `BJT_통합프로그램.exe`를 실행하세요. Python은 따로 설치하지 않아도 됩니다. 같은 위치의 파일과 `_internal` 폴더를 모두 유지합니다. 이미지 회복제어 내장 Excel 모드에는 **Microsoft Excel 데스크톱**이 필요합니다.
 
-[SHA256SUMS.txt](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.4/SHA256SUMS.txt)로 다운로드 파일을 확인할 수 있습니다.
+[SHA256SUMS.txt](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.5/SHA256SUMS.txt)로 다운로드 파일을 확인할 수 있습니다.
 
-1.13.4 통합 소스판은 [단일 소스 실행기](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.4/BJT_1.13.4_standalone.pyw)에서 실행할 수 있습니다. Python 3.12 x64를 선택하며 첫 실행에 고정 패키지를 설치합니다. [전체 소스 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.4/BJT_1.13.4_source.zip)과 [설명서 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.4/BJT_1.13.4_manual.zip)도 제공합니다. 단독 배치 참고본은 [standalone](standalone/)에 별도로 보관합니다.
+1.13.5 통합 소스판은 [단일 소스 실행기](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.5/BJT_1.13.5_standalone.pyw)에서 실행할 수 있습니다. Python 3.12 x64를 선택하며 첫 실행에 고정 패키지를 설치합니다. [전체 소스 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.5/BJT_1.13.5_source.zip)과 [설명서 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.13.5/BJT_1.13.5_manual.zip)도 제공합니다. 단독 배치 참고본은 [standalone](standalone/)에 별도로 보관합니다.
 
 리코터 시뮬레이터에서 피딩 방향을 고릅니다. 뒤 → 앞 피딩을 마치면 앞 → 뒤 복귀 중에 스프래딩롤러가 먼저 분말을 펴고 컴팩팅롤러가 뒤따라 누릅니다. 앞 → 뒤 피딩은 한 번의 주행에서 토출·스프래딩·컴팩팅을 순서대로 진행합니다. AOR 시험·운전 속도 220 mm/s, 토출 두께 2 mm, 분말 안식각 45°, 두 롤러 지름 20 mm, 축 간격 46 mm가 기본값입니다. 세 그래프에서 커서 좌표와 곡선값을 확인할 수 있습니다. 프로그램을 다시 열면 마지막 입력과 그래프 설정이 복원됩니다. 화면 예시는 파형을 보기 쉽게 피딩롤러를 2 RPM으로 설정했습니다. [화면 예시](verification/recoater-1.12.0/recoater-preview.png) · [Windows 검증 기록](https://github.com/rlaengus444-ui/BJT_Tools_integrated/actions/runs/45609232396)
 
 팀드라이브에는 단일 Python 실행 소스를 보관합니다. [팀드라이브 코드 폴더](https://drive.google.com/drive/folders/1ffXj9JWRcAyPcOwZdqnlgoKYIwc7ZDvp)
 
 소스 실행: `python suite/run_suite.py`. 필요한 Python 환경과 패키지는 [suite/suite_runtime.py](suite/suite_runtime.py)와 [빌드 안내](suite/배포_빌드/재빌드_안내.txt)를 참고하세요.
+
+## 1.13.5의 Shell Printing 개선
+
+- STL은 작업마다 별도의 임시 폴더에서 검증한 후 저장합니다. 임시 파일이나 실행 기록의 이름이 입력과 겹쳐도 원본을 덮지 않습니다.
+- 배치·겹치기는 파일을 쓰기 전에 입력과 출력의 충돌을 확인합니다. 입력과 다른 출력 폴더를 선택하세요.
+- 슬라이스 교체는 모든 백업을 검증한 후 시작합니다. 도중에 실패하면 변경된 파일만 복구해 내용을 대조합니다. 원본은 별도로 보관하고 작업용 복사본을 사용하세요.
+- Rust로 이미지 합성과 STL 모서리 검사를 가속합니다. 사용하지 않는 보간 방식 두 가지의 초기화를 줄였습니다. IR 피드백, 쉘 두께, 격자와 층수의 계산 방식은 유지합니다.
 
 ## 1.13.4의 IR 피드백 개선
 

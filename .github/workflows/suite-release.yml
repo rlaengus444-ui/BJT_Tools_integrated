@@ -12,6 +12,7 @@ name: Integrated suite Windows verification and draft release
       - deliver/ir-log-save-1.13.2
       - deliver/ir-continuity-1.13.3
       - deliver/ir-rust-1.13.4
+      - deliver/shell-printing-1.13.5
   workflow_dispatch:
     inputs:
       upload_private_draft:
@@ -126,10 +127,11 @@ jobs:
         shell: pwsh
         run: |
           python release_tools/stage_public_draft.py --output "$env:BJT_CI_OUTPUT" --release-id "$env:BJT_PUBLIC_DRAFT_ID"
-      - name: Publish the verified BJT IR evaluation release
+      - name: Publish the verified BJT evaluation release
         if: >-
           github.repository == 'rlaengus444-ui/BJT_Tools_integrated' && github.event_name == 'push'
-          && (github.ref == 'refs/heads/deliver/ir-m2-1.12.1' || github.ref == 'refs/heads/deliver/ir-m2-1.12.2' || github.ref == 'refs/heads/deliver/ir-log-save-1.13.2' || github.ref == 'refs/heads/deliver/ir-continuity-1.13.3' || github.ref == 'refs/heads/deliver/ir-rust-1.13.4')
+          && (github.ref == 'refs/heads/deliver/ir-m2-1.12.1' || github.ref == 'refs/heads/deliver/ir-m2-1.12.2' || github.ref == 'refs/heads/deliver/ir-log-save-1.13.2' || github.ref == 'refs/heads/deliver/ir-continuity-1.13.3' || github.ref == 'refs/heads/deliver/ir-rust-1.13.4'
+              || github.ref == 'refs/heads/deliver/shell-printing-1.13.5')
         env:
           GH_TOKEN: ${{ github.token }}
           BJT_CI_OUTPUT: ${{ runner.temp }}\bjt-suite-native

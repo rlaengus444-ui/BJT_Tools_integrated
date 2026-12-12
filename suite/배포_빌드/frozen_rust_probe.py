@@ -9,7 +9,7 @@ import sys
 import tempfile
 from time import perf_counter_ns
 
-from release_native import IR_REPETITIONS, IR_ROWS, digest, verify_native
+from release_native import IR_REPETITIONS, IR_ROWS, OVERLAY_OPS, OVERLAY_SHAPE, digest, verify_native
 
 EXPECTED_CASES = ('reconstruct_crop_center', 'hex_line_xyz_bmp', 'square_line_xy_png',
                   'hex_face_xyz', 'shell_only', 'model_full')
@@ -51,6 +51,71 @@ def reject_missing_dll(module, backend, base):
     finally:
         wrapper._library_path = original
         wrapper._load_backend.cache_clear()
+
+
+def exercise_overlay(module, backend):
+    """Require a real native result for each operation and exact NumPy parity."""
+    import numpy as np
+    rng = np.random.default_rng(1135)
+    planes = [rng.integers(0, 256, size=OVERLAY_SHAPE, dtype=np.uint8) for _ in range(4)]
+    before = [a.tobytes() for a in planes]
+    calls = dict.fromkeys(OVERLAY_OPS, 0)
+    original = backend.overlay_u8
+
+    def instrument(arrays, operation, *args):
+        result = original(arrays, operation, *args)
+        if result is None:
+            raise RuntimeError('Production Rust overlay declined ' + operation)
+        calls[operation] += 1
+        return result
+
+    previous = os.environ.get('BJT_MESH_BACKEND')
+    pixels = 0
+    try:
+        backend.overlay_u8 = instrument
+        for label, white in (('grayscale max', True), ('grayscale min', True),
+                             ('add clamp', True), ('binary union', True), ('binary union', False)):
+            args = (planes, label, 128, white, 202, 17)
+            os.environ['BJT_MESH_BACKEND'] = 'rust'
+            if module._overlay_backend() is not backend:
+                raise RuntimeError('Overlay must use the verified production Rust instance')
+            actual = module.overlay_arrays(*args)
+            os.environ['BJT_MESH_BACKEND'] = 'python'
+            if module._overlay_backend() is not None:
+                raise RuntimeError('Forced Python overlay unexpectedly selected Rust')
+            expected = module.overlay_arrays(*args)
+            if (actual.dtype != np.uint8 or actual.shape != OVERLAY_SHAPE
+                    or not np.array_equal(actual, expected) or before != [a.tobytes() for a in planes]):
+                raise RuntimeError('Overlay source or output pixels changed: ' + label)
+            pixels += actual.size
+    finally:
+        backend.overlay_u8 = original
+        if previous is None:
+            os.environ.pop('BJT_MESH_BACKEND', None)
+        else:
+            os.environ['BJT_MESH_BACKEND'] = previous
+    if calls != dict.fromkeys(OVERLAY_OPS, 1):
+        raise RuntimeError('Missing production Rust overlay calls')
+    return {'abi_version': 1, 'parity': True, 'calls': calls, 'pixels': pixels}
+
+
+def exercise_edge_rows(module, backend):
+    """Check row bytes and disk bucket IDs separately from aggregate counts."""
+    import numpy as np
+    triangles = np.array([[[0, 0, 0], [-3, 0, 0], [0, 2, 0]],
+                          [[0, 0, -5], [0, 0, 0], [0, -4, -5]],
+                          [[1, 2, 3], [1, 2, 3], [1.25, -9, 0]]], dtype='<f4')
+    bits = triangles.view('<u4')
+    before = bits.tobytes()
+    rows = np.empty(len(bits) * 3, dtype=module._BJT_EDGE_DTYPE)
+    ids = np.empty(len(rows), dtype=np.uint16)
+    actual, buckets = np.empty_like(rows), np.empty_like(ids)
+    with np.errstate(over='ignore'):
+        module._bjt_edges_and_buckets(bits, rows, ids, 255)
+    if (not backend.build_edge_rows(bits, actual, buckets, 255) or bits.tobytes() != before
+            or actual.tobytes() != rows.tobytes() or buckets.tobytes() != ids.tobytes()):
+        raise RuntimeError('Frozen Rust edge rows or bucket IDs differ from the reference')
+    return True
 
 
 def exercise_ir(expected_path, root):
@@ -125,28 +190,36 @@ def run(base):
     if not getattr(sys, 'frozen', False) or base.name != '_internal':
         raise RuntimeError('Rust release proof must run inside the frozen Windows bundle')
     native = verify_native(base / 'native')
-    module = ToolLoader().load('bjt')
+    loader = ToolLoader()
+    module = loader.load('bjt')
     backend = module._bjt_native_edge_backend('rust')
     expected_path = (base / 'native/bjt_mesh_native.dll').resolve()
-    if backend.path != expected_path or not backend.can_pack_grid:
-        raise RuntimeError('Production BJT must load _internal/native/bjt_mesh_native.dll with packing')
+    if (backend.path != expected_path or not backend.can_pack_grid
+            or not backend.can_build_edge_rows or not backend.can_overlay):
+        raise RuntimeError('Production BJT must load the bundled mesh and overlay kernels')
     rejected = reject_missing_dll(module, backend, base)
     backend = module._bjt_native_edge_backend('rust')
-    if backend.path != expected_path or not backend.can_pack_grid:
+    if (backend.path != expected_path or not backend.can_pack_grid
+            or not backend.can_build_edge_rows or not backend.can_overlay):
         raise RuntimeError('Production Rust backend changed after the absence test')
+    overlay = exercise_overlay(loader.load('overlay'), backend)
+    edge_rows_parity = exercise_edge_rows(module, backend)
     helper = base / 'frozen_validation/bjt_fixtures.py'
     spec = importlib.util.spec_from_file_location('_bjt_frozen_rust_fixtures', helper)
     fixtures = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = fixtures
     spec.loader.exec_module(fixtures)
-    usage = {name: {'success_calls': 0, 'rows': 0} for name in ('sort_count', 'pack_grid_triangles')}
+    usage = {name: {'success_calls': 0, 'rows': 0}
+             for name in ('sort_count', 'pack_grid_triangles', 'build_edge_rows')}
     originals = {name: getattr(backend, name) for name in usage}
     def instrument(name):
         def execute(rows, *args, **kwargs):
             value = originals[name](rows, *args, **kwargs)
+            if name == 'build_edge_rows' and value is not True:
+                raise RuntimeError('Production Rust edge row preparation declined a fixture')
             if len(rows):
                 usage[name]['success_calls'] += 1
-                usage[name]['rows'] += len(rows)
+                usage[name]['rows'] += len(rows) * (3 if name == 'build_edge_rows' else 1)
             return value
         return execute
     previous = os.environ.get('BJT_MESH_BACKEND')
@@ -159,7 +232,7 @@ def run(base):
                 raise RuntimeError('Instrumented instance is not the production Rust backend')
             rust = fixtures.run(module, Path(directory) / 'rust')
             if any(value['success_calls'] <= 0 or value['rows'] <= 0 for value in usage.values()):
-                raise RuntimeError('BJT fixtures did not execute both nonempty Rust kernels')
+                raise RuntimeError('BJT fixtures did not execute all nonempty Rust mesh kernels')
             rust_usage = {name: dict(value) for name, value in usage.items()}
             os.environ['BJT_MESH_BACKEND'] = 'python'
             if module._bjt_native_edge_backend() is not None:
@@ -179,7 +252,7 @@ def run(base):
     return {'passed': True, 'frozen': True, 'commit': os.environ.get('BJT_RELEASE_COMMIT'),
             'native': native, 'backend_path': str(backend.path), 'can_pack_grid': True,
             'missing_dll_rejected': rejected, 'native_calls': rust_usage,
-            'ir_parser': ir_parser,
+            'ir_parser': ir_parser, 'overlay': overlay, 'edge_rows_parity': edge_rows_parity,
             'parity': True, 'fixture_count': len(cases), 'cases': cases,
             'rust_fixtures': rust, 'python_fixtures': python,
             'source_manifest_sha256': digest(base / 'source_manifest.json'),

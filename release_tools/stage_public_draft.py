@@ -15,12 +15,14 @@ M2_PATCH_REF = 'refs/heads/deliver/ir-m2-1.12.2'
 IR_LOG_SAVE_REF = 'refs/heads/deliver/ir-log-save-1.13.2'
 IR_CONTINUITY_REF = 'refs/heads/deliver/ir-continuity-1.13.3'
 IR_RUST_REF = 'refs/heads/deliver/ir-rust-1.13.4'
+SHELL_PRINTING_REF = 'refs/heads/deliver/shell-printing-1.13.5'
 M2_RELEASE_REFS = {
     M2_RELEASE_REF: '1.12.1',
     M2_PATCH_REF: '1.12.2',
     IR_LOG_SAVE_REF: '1.13.2',
     IR_CONTINUITY_REF: '1.13.3',
     IR_RUST_REF: '1.13.4',
+    SHELL_PRINTING_REF: '1.13.5',
 }
 RELEASE_REFS = {
     'refs/heads/feature/recoater-simulator-1.11.0': '1.11.0',
@@ -56,6 +58,8 @@ def m2_release_id(tag_name, commit, run_id):
 
     version = tag_name.removeprefix('v')
     evaluation = 'IR 피드백 평가판' if version in ('1.12.2', '1.13.2', '1.13.3', '1.13.4') else 'M2 IR 피드백 평가판'
+    if version == '1.13.5':
+        evaluation = 'Shell Printing 평가판'
     title = f'BJT 통합프로그램 {version} · {evaluation}'
     update = (
         'M1·M2·S3 입력란에 포커스가 있어도 Sequences 화면으로 전환하고 IR 설정을 저장합니다. '
@@ -110,6 +114,21 @@ def m2_release_id(tag_name, commit, run_id):
         verification = (
             '합성 입력으로 판독 결과를 비교하고 내장 Excel 파일의 해시와 계산 영역을 확인했습니다. '
             '실제 장비 운전 중의 출력 저장과 히터 동작은 시험하지 않았습니다.\n\n'
+        )
+    if version == '1.13.5':
+        intro = 'Shell Printing에서 원본 파일을 보호하고 이미지 합성과 STL 검사를 가속했습니다.\n\n'
+        update = (
+            '- STL을 작업마다 만든 임시 폴더에서 검증한 뒤 최종 파일로 저장합니다. '
+            '실행 기록과 출력이 입력을 덮는 경우도 확인합니다.\n'
+            '- 슬라이싱 배치와 폴더 겹치기에서 입력과 출력이 충돌하는지 먼저 확인합니다. '
+            '교체는 전체 백업을 확인한 뒤 진행하며 복구한 파일을 원본과 대조합니다.\n'
+            '- Rust로 폴더 겹치기와 STL 모서리 검사를 가속하고, '
+            '사용하지 않는 보간 방식 두 가지의 시작 검사를 분리했습니다.\n'
+            '- IR 피드백과 쉘 두께, 격자 및 층수 계산 방식은 그대로 유지했습니다.\n\n'
+        )
+        verification = (
+            '원본은 별도로 보관하세요. 교체는 작업용 복사본에서 진행하고, '
+            '배치와 겹치기 결과는 입력과 다른 폴더에 저장하세요. 실제 장비 출력은 시험하지 않았습니다.\n\n'
         )
     notes = (
         f'{intro}{update}'

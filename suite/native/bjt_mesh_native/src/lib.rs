@@ -8,6 +8,8 @@ use std::mem::{align_of, size_of};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 mod ir;
+mod mesh_rows;
+mod overlay;
 
 const OK: i32 = 0;
 const NULL_POINTER: i32 = 1;

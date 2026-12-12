@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.13.4",
+  "suite_version": "1.13.5",
   "tools": [
     {
       "id": "bjt",
@@ -7,8 +7,8 @@
       "description": "3D 모델·슬라이싱 이미지에서 쉘·격자 STL 생성",
       "source": "sources/260914_BJT_model_to_lattice_STL_all_in_one.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\260914_BJT_model_to_lattice_STL_all_in_one.py",
-      "sha256": "ab9bdb6771c8c42752e38280df87b97edc76884e53644ab212467247b8099372",
-      "bytes": 538331,
+      "sha256": "a955a80b66bfedc8af2e362e9c7d53c08c704a62104f24058179f0ad75252141",
+      "bytes": 538589,
       "controller": "App",
       "embedded_base": true
     },
@@ -18,8 +18,8 @@
       "description": "이미지·STL 배치, 이동·회전·복제 및 레이어 합성",
       "source": "sources/slicing arrange.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\slicing arrange.py",
-      "sha256": "e642a123eeba3a8664d79a1167883f4561f181496e2f1767fccdf3274c69ea8d",
-      "bytes": 111281,
+      "sha256": "3ecc01d9da1cf34572205b0ca4e3f38eeef1660d5c68da0a8c13292044b56d6d",
+      "bytes": 112008,
       "controller": "SliceLayoutApp",
       "embedded_base": false
     },
@@ -29,8 +29,8 @@
       "description": "여러 슬라이싱 폴더의 레이어별 합성",
       "source": "sources/slice_folder_overlay.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\slice_folder_overlay.py",
-      "sha256": "5455ce414fdfe390c8244a61de6c2cbbf65117567e9fcbb14cef5de3b0dd8264",
-      "bytes": 25838,
+      "sha256": "fbb487cd477b06122dfaf954ea80f41117f4a14d03e1da31bd35588ccbe58c88",
+      "bytes": 27813,
       "controller": "App",
       "embedded_base": true
     },
@@ -40,12 +40,12 @@
       "description": "번호 범위 검사, 백업 및 안전한 이미지 교체",
       "source": "sources/slice exchanger.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\slice exchanger.py",
-      "sha256": "71c8ae1e272cdbfb0f21acae101628073c5c04bc50ac73f5e57240cb33856a5b",
-      "bytes": 18784,
+      "sha256": "ec899a70fd327452f95dc3931fe49e438e4d9b0ff13887c816428450b63c6ea7",
+      "bytes": 19916,
       "controller": "ImageReplaceApp",
       "embedded_base": false,
       "integration_adapter": "slice_replace_validation.py",
-      "adaptation": "원본 교체/백업/롤백 코드를 보존하고 실제 비트수·TIFF 전체 프레임 형식 검사와 최종검사 진행 로그를 연결."
+      "adaptation": "검증된 전체 백업 후 교체, 변경 파일 복구 대조 및 전체 프레임 형식 검사."
     },
     {
       "id": "alignment",
@@ -192,6 +192,18 @@
       "original_path": "C:\\Users\\Kain\\Documents\\Codex\\2026-10-23\\new-chat\\outputs\\slice-compare\\compare_engine.py"
     },
     {
+      "path": "slice_file_safety.py",
+      "purpose": "Shell Printing 원본 파일 보호·출력 충돌 확인·임시 파일 게시",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger"
+      ],
+      "sha256": "0158544be587338806168b91a037add3ccc747ac82a630e37a268c18d59eb9e2",
+      "bytes": 4430
+    },
+    {
       "path": "slice_replace_validation.py",
       "sha256": "70fac8ce7984f7eae0ff7ac4ec5d785ec956a1c2457a30eadb4f3794a345000c",
       "purpose": "슬라이싱 교체 전후 실제 비트수·전체 프레임 형식 검증"
@@ -263,9 +275,13 @@
     },
     {
       "path": "bjt_mesh_native.py",
-      "purpose": "BJT 선택적 Rust 메시 검증·STL 기록 ABI 어댑터",
-      "sha256": "92a1bb775a771f5409a715d5b9059c2c0c9798cfe53bdbc8be19ccfb03bb9905",
-      "bytes": 8387
+      "purpose": "BJT 선택적 Rust 메시 검증·STL 기록 및 이미지 합성 ABI 어댑터",
+      "sha256": "feeb2c6c326312cceff35fb5c323cb7ea86ffd617621343592ad273a98b9fc90",
+      "bytes": 13289,
+      "tools": [
+        "bjt",
+        "overlay"
+      ]
     },
     {
       "path": "packing_service.py",

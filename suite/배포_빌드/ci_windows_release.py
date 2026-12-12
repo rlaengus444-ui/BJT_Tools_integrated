@@ -88,9 +88,9 @@ def build_native(output, reports, environment):
     run(['cargo', 'test', '--offline', '--locked', '--manifest-path',
          SOURCE / 'native/bjt_mesh_native/Cargo.toml', '--target', TARGET],
         SOURCE, environment, reports / 'rust-cargo-test.log')
-    rust_tests = 10
+    rust_tests = 14
     if f'test result: ok. {rust_tests} passed; 0 failed; 0 ignored;' not in (reports / 'rust-cargo-test.log').read_text(encoding='utf-8'):
-        raise RuntimeError('Expected all ten native Rust unit tests without skips')
+        raise RuntimeError(f'Expected all {rust_tests} native Rust unit tests without skips')
     run([sys.executable, SOURCE / 'native/build_bjt_mesh_native.py', '--target', TARGET],
         SOURCE, environment, reports / 'rust-native-build.log')
     proof = verify_native(SOURCE / 'native',
@@ -112,6 +112,7 @@ def build_native(output, reports, environment):
          'import json, pathlib, bjt_mesh_native as m; from ir_feedback import rust_parser as ir; '
          's=m.backend_status(); '
          'assert s["available"] and s["can_pack_grid"], s; '
+         'assert s["can_build_edge_rows"] and s["can_overlay"], s; '
          'assert m.get_backend("rust").path == pathlib.Path(s["path"]).resolve(); '
          'assert ir.backend() is not None and ir.backend().path == pathlib.Path(s["path"]).resolve(); '
          's["ir_abi_version"] = ir.ABI_VERSION; '
@@ -320,6 +321,7 @@ def main():
             executable_sha256=digest(dist / 'BJT_명령줄.exe'))
         summary['checks']['native_rust_provenance'] = {'passed': True, 'chain': chain,
             'native_calls': probe['native_calls'], 'fixture_count': probe['fixture_count'],
+            'edge_rows_parity': probe['edge_rows_parity'], 'overlay': probe['overlay'],
             'ir_parser': probe['ir_parser']}
         parity = []
         for path in sorted((build / 'app-source').rglob('*')):

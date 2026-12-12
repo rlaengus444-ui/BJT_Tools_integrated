@@ -47,6 +47,7 @@ import threading
 import traceback
 from pathlib import Path
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import List, Tuple, Dict, Optional
 
 import numpy as np
@@ -141,6 +142,40 @@ def align_arrays(arrays: List[np.ndarray], mode: str, bg_value: int) -> List[np.
     raise ValueError(f"알 수 없는 크기 처리 옵션: {mode}")
 
 
+@lru_cache(maxsize=1)
+def _overlay_wrapper():
+    """Load only the sibling BJT wrapper, using the same alias as the mesh tool."""
+    import hashlib
+    import importlib.util
+    import sys
+    folder = Path(__file__).resolve().parent
+    root = folder.parent if folder.name == "sources" else folder
+    path = root / "bjt_mesh_native.py"
+    if not path.is_file():
+        return None
+    alias = "_bjt_mesh_native_" + hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:16]
+    if alias in sys.modules:
+        return sys.modules[alias]
+    spec = importlib.util.spec_from_file_location(alias, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return sys.modules.setdefault(alias, module)
+
+
+def _overlay_backend():
+    try:
+        wrapper = _overlay_wrapper()
+        if wrapper is not None:
+            backend = wrapper.get_backend()
+            if backend is not None and backend.can_overlay:
+                return backend
+    except (ImportError, AttributeError, OSError, ValueError, RuntimeError):
+        pass
+    return None
+
+
 def overlay_arrays(
     arrays: List[np.ndarray],
     overlay_mode: str,
@@ -164,9 +199,23 @@ def overlay_arrays(
     bg = clamp_uint8(background_value)
     mat = clamp_uint8(material_value)
 
-    stack = np.stack(arrays, axis=0)
-
     if "binary" in mode or "union" in mode or mode == "or":
+        operation = "white" if material_is_white else "black"
+    elif "add" in mode or "더하기" in mode:
+        operation = "add"
+    elif "min" in mode or "어두" in mode:
+        operation = "min"
+    else:
+        operation = "max"
+
+    backend = _overlay_backend()
+    if backend is not None:
+        result = backend.overlay_u8(arrays, operation, t, bg, mat)
+        if result is not None:
+            return result
+
+    stack = np.stack(arrays, axis=0)
+    if operation in ("white", "black"):
         if material_is_white:
             mask = np.any(stack >= t, axis=0)
         else:
@@ -175,10 +224,10 @@ def overlay_arrays(
         out[mask] = mat
         return out
 
-    if "add" in mode or "더하기" in mode:
+    if operation == "add":
         return np.clip(stack.astype(np.uint16).sum(axis=0), 0, 255).astype(np.uint8)
 
-    if "min" in mode or "어두" in mode:
+    if operation == "min":
         return np.min(stack, axis=0).astype(np.uint8)
 
     return np.max(stack, axis=0).astype(np.uint8)
@@ -279,6 +328,8 @@ def build_jobs(folder_files: List[List[Path]], match_mode: str, output_name_mode
 
 
 def run_overlay(params: Params, log: Logger, cancel_event: threading.Event):
+    from slice_file_safety import OutputPlan
+
     if len(params.folders) < 2:
         raise ValueError("입력 폴더는 최소 2개 이상 필요합니다.")
 
@@ -289,7 +340,14 @@ def run_overlay(params: Params, log: Logger, cancel_event: threading.Event):
             raise FileNotFoundError(f"이미지가 없는 폴더입니다: {folder}")
 
     jobs = build_jobs(folder_files, params.match_mode, params.output_name_mode)
+    if cancel_event.is_set():
+        raise CancelledError("작업이 사용자에 의해 중단되었습니다.")
     ensure_dir(params.output_dir)
+    plan = OutputPlan(
+        (path for files in folder_files for path in files),
+        (params.output_dir / name for _, name in jobs),
+        overwrite=params.overwrite,
+    )
 
     log.write("========== Slice Folder N-Way Overlay Tool ==========")
     log.write(f"입력 폴더 수: {len(params.folders):,}")
@@ -330,10 +388,7 @@ def run_overlay(params: Params, log: Logger, cancel_event: threading.Event):
         )
 
         dst = params.output_dir / out_name
-        if dst.exists() and not params.overwrite:
-            raise FileExistsError(f"출력 파일이 이미 존재합니다: {dst}")
-
-        Image.fromarray(out, mode="L").save(dst)
+        plan.write(dst, lambda temporary: Image.fromarray(out, mode="L").save(temporary))
 
         # 통계
         t = clamp_uint8(params.threshold)
@@ -628,9 +683,10 @@ class App(BaseTk):
         if len(self.folders) < 2:
             raise ValueError("입력 폴더를 최소 2개 이상 추가하세요.")
 
-        output_dir = Path(self.output_dir_var.get().strip())
-        if not str(output_dir):
+        output_text = self.output_dir_var.get().strip()
+        if not output_text:
             raise ValueError("출력 폴더를 지정하세요.")
+        output_dir = Path(output_text)
 
         return Params(
             folders=list(self.folders),
@@ -690,5 +746,7 @@ class App(BaseTk):
 
 
 if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     app = App()
     app.mainloop()

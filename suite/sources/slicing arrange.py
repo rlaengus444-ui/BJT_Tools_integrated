@@ -2387,8 +2387,21 @@ class SliceLayoutApp:
             if total <= 0:
                 raise ValueError("출력할 이미지가 없습니다.")
 
+            if self.export_cancel.is_set():
+                self.export_queue.put(("cancelled", 0))
+                return
+            from slice_file_safety import OutputPlan
+
             output_folder.mkdir(parents=True, exist_ok=True)
             output_names = output_names_from_sources(sources, active, total)
+            used = {p.source_id for p in active}
+            # Hidden or unplaced originals also need protection, but their
+            # removal must not prevent export of unrelated visible layers.
+            plan = OutputPlan(
+                (path for sid, source in sources.items() for path in source.images
+                 if sid in used or path.is_file()),
+                (output_folder / name for name in output_names),
+            )
             worker_count = recommended_export_workers(canvas_size)
             self.export_queue.put(("workers", worker_count))
 
@@ -2397,7 +2410,7 @@ class SliceLayoutApp:
                     raise concurrent.futures.CancelledError()
                 merged = compose_layer(canvas_size, sources, active, layer_index, merge_mode)
                 output_path = output_folder / output_names[layer_index]
-                save_merged_image(merged, output_path, dpi)
+                plan.write(output_path, lambda temporary: save_merged_image(merged, temporary, dpi))
                 return layer_index, output_path.name
 
             completed_count = 0
@@ -2518,4 +2531,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     raise SystemExit(main())

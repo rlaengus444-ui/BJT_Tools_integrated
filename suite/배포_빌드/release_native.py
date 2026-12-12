@@ -10,10 +10,14 @@ TOOLCHAIN = '1.99.1'
 BINARY = 'bjt_mesh_native.dll'
 IR_ROWS = 256
 IR_REPETITIONS = 3
+OVERLAY_SHAPE = (257, 259)
+OVERLAY_OPS = ('max', 'min', 'add', 'white', 'black')
 EXPORTS = frozenset((
     'bjt_mesh_abi_version', 'bjt_mesh_edge_row_size', 'bjt_mesh_edge_row_align',
     'bjt_mesh_counts_size', 'bjt_mesh_platform_supported', 'bjt_mesh_sort_count_edges',
     'bjt_mesh_triangle_pack_abi_version', 'bjt_mesh_pack_grid_triangles',
+    'bjt_mesh_edge_rows_abi_version', 'bjt_mesh_build_edge_rows',
+    'bjt_overlay_abi_version', 'bjt_overlay_reduce_u8',
     'bjt_ir_abi_version', 'bjt_ir_record_time', 'bjt_ir_log_spans', 'bjt_ir_csv_ends',
 ))
 
@@ -63,7 +67,7 @@ def verify_native(directory, *, expected_source=None):
                    getattr(getattr(pe, 'DIRECTORY_ENTRY_EXPORT', None), 'symbols', [])
                    if symbol.name is not None}
         if pe.FILE_HEADER.Machine != 0x8664 or not EXPORTS.issubset(exports):
-            raise RuntimeError('Native DLL requires AMD64 PE and all mesh and IR ABI exports')
+            raise RuntimeError('Native DLL requires AMD64 PE and all mesh, overlay and IR ABI exports')
         if any(symbol.forwarder for symbol in pe.DIRECTORY_ENTRY_EXPORT.symbols
                if symbol.name and symbol.name.decode('ascii') in EXPORTS):
             raise RuntimeError('Native ABI exports must execute in the bundled DLL')
@@ -94,10 +98,17 @@ def require_probe(report, proof, *, commit, manifest_sha256, executable_sha256):
             or report.get('can_pack_grid') is not True
             or report.get('fixture_count') != 6 or report.get('parity') is not True):
         raise RuntimeError('Current frozen Rust execution and parity proof is required')
-    for name in ('sort_count', 'pack_grid_triangles'):
+    for name in ('sort_count', 'pack_grid_triangles', 'build_edge_rows'):
         usage = report.get('native_calls', {}).get(name, {})
         if usage.get('success_calls', 0) <= 0 or usage.get('rows', 0) <= 0:
             raise RuntimeError('Frozen probe did not execute nonempty native ' + name)
+    if report.get('edge_rows_parity') is not True:
+        raise RuntimeError('Frozen edge rows and bucket IDs must match the reference')
+    overlay = report.get('overlay', {})
+    if (overlay.get('abi_version') != 1 or overlay.get('parity') is not True
+            or overlay.get('pixels') != OVERLAY_SHAPE[0] * OVERLAY_SHAPE[1] * len(OVERLAY_OPS)
+            or overlay.get('calls') != dict.fromkeys(OVERLAY_OPS, 1)):
+        raise RuntimeError('Frozen overlay calls and exact pixel parity are required')
     ir = report.get('ir_parser', {})
     if (ir.get('abi_version') != 1 or ir.get('parity') is not True
             or ir.get('rows') != IR_ROWS or ir.get('repetitions') != IR_REPETITIONS

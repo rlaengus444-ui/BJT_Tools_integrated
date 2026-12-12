@@ -73,16 +73,12 @@ class ToolLoader:
             if key in self.modules:
                 return self.modules[key]
             tool = self.specs[key]
-            if key in ('bjt', 'compare', 'exchanger', 'm2_converter', 'chitu_checker', 'nesting', 'ir_feedback', 'recoater', 'vld4'):
+            if key in ('bjt', 'arrange', 'overlay', 'compare', 'exchanger', 'm2_converter', 'chitu_checker', 'nesting', 'ir_feedback', 'recoater', 'vld4'):
                 for dependency in read_manifest().get('dependencies', []):
                     owners = dependency.get('tools')
                     if owners is not None and key not in owners:
                         continue
-                    if key in ('nesting', 'ir_feedback', 'recoater', 'vld4') and owners is None:
-                        continue
-                    # The optional BJT wrapper belongs only to the BJT tool;
-                    # preserve the existing checks for the other engines.
-                    if (key == 'bjt') != (dependency['path'] == 'bjt_mesh_native.py'):
+                    if owners is None and key in ('bjt', 'arrange', 'overlay', 'nesting', 'ir_feedback', 'recoater', 'vld4'):
                         continue
                     path = BASE_DIR / dependency['path']
                     if hashlib.sha256(path.read_bytes()).hexdigest() != dependency['sha256']:
