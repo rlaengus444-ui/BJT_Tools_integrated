@@ -27,6 +27,9 @@ from .layer_algorithm import LayerRecommendation, number
 from .slice_data import FEATURE_NAMES
 from .output_limit import validate_maximum_ir
 
+BUILTIN_SHA256 = 'eb34cd39d364011015bee1a03cc1c024a1bb41911df35ed5aeac41b299941c20'
+BUILTIN_MAPPING = ('수동 테스트', 'B13', 'C13', 'D13', 'B5', 'A13', 'BL13')
+
 _CELL = re.compile(r"^\$?([A-Za-z]{1,3})\$?([1-9][0-9]{0,6})$")
 _SAFE_FUNCTIONS = frozenset("IF IFERROR IFNA AND OR NOT TRUE FALSE ABS MIN MAX SUM AVERAGE COUNT COUNTA COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS INT ROUND ROUNDUP ROUNDDOWN SIGN MOD POWER SQRT ISNUMBER ISBLANK ISTEXT ISERROR ISNA CHOOSE MATCH INDEX LOOKUP VLOOKUP HLOOKUP XLOOKUP SUMPRODUCT MEDIAN LARGE SMALL FLOOR CEILING TRUNC EXACT LEN LEFT RIGHT MID CONCAT CONCATENATE TEXT VALUE N NA".split())
 _PROHIBITED_PARTS = ("xl/externallinks/", "xl/querytables/", "xl/embeddings/", "xl/activex/", "xl/macrosheets/", "xl/dialogsheets/", "xl/vbaproject", "xl/connections.xml")
@@ -270,7 +273,7 @@ def inspect_workbook(spec: WorkbookSpec, data: bytes, stop_event=None):
             for info in infos:
                 check_cancelled()
                 if info.filename.lower().startswith("xl/worksheets/") and info.filename.lower().endswith(".xml"):
-                    root = ET.fromstring(z.read(info))
+                    root = sheet if info.filename == sheet_path else ET.fromstring(z.read(info))
                     sheet_id = paths.get(info.filename.lower())
                     formulas = []
                     for position, formula in enumerate(root.findall(".//m:f", _NS)):
@@ -366,6 +369,12 @@ class WorkbookController:
                 raise ValueError('Excel 파일과 검사 정보가 일치하지 않습니다.')
             data = prepared.data
             self.metadata = dict(prepared.metadata)
+            # Only the verified integration workbook has a repeatable final row.
+            self._extend_builtin = (
+                self.metadata['sha256'] == BUILTIN_SHA256 and
+                spec == WorkbookSpec(spec.path, *BUILTIN_MAPPING, expected_sha256=BUILTIN_SHA256) and
+                (self.metadata['sheet'], self.metadata['first_row'], self.metadata['last_row'],
+                 self.metadata['max_column']) == (spec.sheet, 13, 3012, 123))
             if self.stop_event is not None and self.stop_event.is_set():
                 raise InterruptedError("연결이 취소되어 Excel 계산을 시작하지 않았습니다.")
             temp = tempfile.TemporaryDirectory(prefix="IR-feedback-excel-")
@@ -392,6 +401,8 @@ class WorkbookController:
                            recommendation=spec.recommendation_cell, target=spec.target_cell,
                            layer=spec.layer_cell, first=self.metadata["first_row"], last=self.metadata["last_row"],
                            max_column=self.metadata["max_column"], slice_inputs=dict(spec.slice_cells()))
+            if self._extend_builtin:
+                request['extend_builtin'] = True
             init_timeout = None if self.timeout is None else max(30.0, self.timeout)
             self._call(request, init_timeout)
         except Exception:
@@ -535,7 +546,8 @@ class WorkbookController:
             raise ValueError("온도 또는 현재 IR 출력이 올바르지 않습니다.")
         if restart or (self._last_layer is not None and layer != self._last_layer + 1):
             self.reset()
-        if self.metadata["first_row"] + self._count > self.metadata["last_row"]:
+        last_row = 1048576 if getattr(self, '_extend_builtin', False) else self.metadata["last_row"]
+        if self.metadata["first_row"] + self._count > last_row:
             raise ValueError("Excel 수식이 준비된 층 수를 초과했습니다.")
         request = dict(op="step", index=self._count, layer=layer,
                        temperature=temperature_c, actual=previous_actual_power, target=self.target)

@@ -1,10 +1,9 @@
-# GPT-6.1 Terra Extra High is the default coding/orchestrator model.
-model = "gpt-6.1-terra"
-model_reasoning_effort = "xhigh"
+# Use GPT-6.3 Astra Max for coding, design and review.
+model = "gpt-6.3-astra"
+model_reasoning_effort = "max"
 
 [agents]
 enabled = true
 max_concurrent_threads_per_session = 2
-# Ordinary helpers use Terra; Sol handles design, important changes and review.
-default_subagent_model = "gpt-6.1-terra"
-default_subagent_reasoning_effort = "xhigh"
+default_subagent_model = "gpt-6.3-astra"
+default_subagent_reasoning_effort = "max"

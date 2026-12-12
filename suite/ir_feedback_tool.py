@@ -7,13 +7,12 @@ from suite_theme import COLORS, FONTS, ThemeManager
 from ir_feedback.adapter_contracts import SUPPORTED_MACHINES
 from ir_feedback.standalone_ir import ThermalFeedbackWindow, write_error_log
 from ir_feedback.session import SessionController
-from ir_feedback.excel_workbook import WorkbookSpec
+from ir_feedback.excel_workbook import BUILTIN_MAPPING, BUILTIN_SHA256, WorkbookSpec
 from ir_feedback.excel_async import _EXCEL_FENCE
 from ir_feedback.plot_archive import PlotArchive
 from ir_feedback.single_instance import SingleInstance
 
 BUILTIN_LABEL = '이미지 회복제어 (내장 Excel)'
-BUILTIN_SHA256 = 'eb34cd39d364011015bee1a03cc1c024a1bb41911df35ed5aeac41b299941c20'
 BUILTIN_WORKBOOK = Path(__file__).resolve().parent / 'ir_feedback/workbooks/01_IR_이미지기반_회복제어_2026.10.28.xlsx'
 ALGORITHMS = {'image_recovery': BUILTIN_LABEL, 'basic': '기본 알고리즘', 'custom_excel': 'Excel 수식 파일'}
 CELL_DEFAULTS = {'workbook_sheet': '수동 테스트', 'workbook_temperature_cell': 'B13',
@@ -23,8 +22,7 @@ SLICE_INPUTS = ('radius', 'dpi_x', 'dpi_y', 'threshold', 'first_layer', 'polarit
 
 
 def builtin_workbook_spec():
-    return WorkbookSpec(str(BUILTIN_WORKBOOK), '수동 테스트', 'B13', 'C13', 'D13', 'B5',
-                        'A13', 'BL13', expected_sha256=BUILTIN_SHA256)
+    return WorkbookSpec(str(BUILTIN_WORKBOOK), *BUILTIN_MAPPING, expected_sha256=BUILTIN_SHA256)
 
 
 class _MemoryPreference:

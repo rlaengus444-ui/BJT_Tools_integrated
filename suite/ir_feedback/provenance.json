@@ -51,7 +51,7 @@
       "upstream_sha256": "29d5605cce7d75e81fbba304794f0a313bb96772caba82bd636fb5205a2df2fe",
       "namespace_sha256": "29d5605cce7d75e81fbba304794f0a313bb96772caba82bd636fb5205a2df2fe",
       "bytes": 3945,
-      "integrated_sha256": "39b421e407fb7bb7fd775480cfba0bc6d25c1fca9ac9dffcc2e7ef99441ccc01"
+      "integrated_sha256": "09ead8f12d652a5a4a19f5e9fce2628e52434c56ef563ec0ed65627a4f5d0c6c"
     },
     {
       "path": "build_uia_bridge.ps1",
@@ -65,7 +65,7 @@
       "upstream_sha256": "2059aec43e6045434361b816f644781e64a6f032083c96708e08bd022707b2af",
       "namespace_sha256": "477ee425a4d219820bd351c7f6cdada7d5c013621f795de65b784f53bfc4c289",
       "bytes": 31857,
-      "integrated_sha256": "ac9f5ce511bf4c2772e4312fd086d77f87fabdc77c50fff76eb46caa8f005b43"
+      "integrated_sha256": "a3a7da19febe19019a430c2c01b9cb657afe7e06884bf412359bf7dbe0dd136c"
     },
     {
       "path": "excel_async.py",
@@ -79,7 +79,7 @@
       "upstream_sha256": "e21b11319c1961f51a6d0d79405ad8545bfe1818a19ee0fa3538a16f064a0109",
       "namespace_sha256": "b2edac4f820cb09e162e90ab9959e9d3c10b69cd3e29c82a4b5aba561ad9af0e",
       "bytes": 18096,
-      "integrated_sha256": "b2edac4f820cb09e162e90ab9959e9d3c10b69cd3e29c82a4b5aba561ad9af0e"
+      "integrated_sha256": "915cf3ff3b0e5d1ea6311c0b51c5be8a688878f4951c3e6e34c74eb861851e8f"
     },
     {
       "path": "excel_test_helpers.py",
@@ -93,14 +93,14 @@
       "upstream_sha256": "05a8f20f2b57a47fb1f3a7a7dce6ef77696284b6cd6a30b26c3a0aad57c89830",
       "namespace_sha256": "19040c1bd3e943fdfbe8a312df2a3851dd150574630289750f1866f68d8955f0",
       "bytes": 36752,
-      "integrated_sha256": "ec31d3863849888638518e1be96ea8f4178e99a117dc8eeb1f8468c1229f922f"
+      "integrated_sha256": "79de866fb0c1fe9265a5045642994dec70b6cc96c1a6f94132e4d7949838af89"
     },
     {
       "path": "excel_worker.ps1",
       "upstream_sha256": "0723acfefd61f979503096f703c5405fb11a1fb1bf318742ec00061b9c4e0279",
       "namespace_sha256": "0723acfefd61f979503096f703c5405fb11a1fb1bf318742ec00061b9c4e0279",
       "bytes": 8409,
-      "integrated_sha256": "0723acfefd61f979503096f703c5405fb11a1fb1bf318742ec00061b9c4e0279"
+      "integrated_sha256": "75bc05f1882fa8cbfbdb4cce451c2baf4cd458ac451c4f04568e030232af2849"
     },
     {
       "path": "input_example_validation.json",
@@ -128,7 +128,7 @@
       "upstream_sha256": "ba8d45748872182b61627285338efb44fc2400557ead387ad668ad864cd0c0c4",
       "namespace_sha256": "ba8d45748872182b61627285338efb44fc2400557ead387ad668ad864cd0c0c4",
       "bytes": 48826,
-      "integrated_sha256": "3151fefa38cdbd78637b803a6e4fde19ae3257d1f5f8979ab7506312ad4dcf35"
+      "integrated_sha256": "7a3b20c6a060f166c0917671aaec951fd7f708a69d7ed5492eb56193879abb53"
     },
     {
       "path": "observed_session.py",
@@ -233,7 +233,7 @@
       "upstream_sha256": "cc6abfd6bd26858e2d21713689b1972219f1c224ac8b0df9569bfa7674b58bd3",
       "namespace_sha256": "aec926cf0f2a98742a0c2a8b256747de5b7a4887ba78ed789fecac6dfc5a8967",
       "bytes": 38074,
-      "integrated_sha256": "54b31d629d1a5decb80194f132c4c708955b212bb2184d0920398d9e80a2cba0"
+      "integrated_sha256": "abb94ae4f141d9fc24c282c41772362f03390319b0e6842f394b66ae8b9dff91"
     },
     {
       "path": "target_temperature.py",
@@ -247,7 +247,7 @@
       "upstream_sha256": "5bc8fbf6a88d7f03701c487b93986dbb2e5a73022b388bb405dd43247392db1f",
       "namespace_sha256": "f88af55db9c74948e7c5e6f8541ca312cd720af1777240402f725ab77cbe9b3d",
       "bytes": 53798,
-      "integrated_sha256": "893b940c20294c92208b3a0b72382759c5c06d66be133d5551d52154f014f7c2"
+      "integrated_sha256": "c472fc195f366af76d41f09b405b5ac36abf22d91f9b38de295357601454dd01"
     },
     {
       "path": "workbook-replay.settings.json",

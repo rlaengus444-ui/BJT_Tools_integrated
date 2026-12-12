@@ -13,10 +13,12 @@ REPOSITORY = 'rlaengus444-ui/BJT_Tools_integrated'
 M2_RELEASE_REF = 'refs/heads/deliver/ir-m2-1.12.1'
 M2_PATCH_REF = 'refs/heads/deliver/ir-m2-1.12.2'
 IR_LOG_SAVE_REF = 'refs/heads/deliver/ir-log-save-1.13.2'
+IR_CONTINUITY_REF = 'refs/heads/deliver/ir-continuity-1.13.3'
 M2_RELEASE_REFS = {
     M2_RELEASE_REF: '1.12.1',
     M2_PATCH_REF: '1.12.2',
     IR_LOG_SAVE_REF: '1.13.2',
+    IR_CONTINUITY_REF: '1.13.3',
 }
 RELEASE_REFS = {
     'refs/heads/feature/recoater-simulator-1.11.0': '1.11.0',
@@ -51,7 +53,7 @@ def m2_release_id(tag_name, commit, run_id):
         return candidates[0]['id']
 
     version = tag_name.removeprefix('v')
-    evaluation = 'IR 피드백 평가판' if version in ('1.12.2', '1.13.2') else 'M2 IR 피드백 평가판'
+    evaluation = 'IR 피드백 평가판' if version in ('1.12.2', '1.13.2', '1.13.3') else 'M2 IR 피드백 평가판'
     title = f'BJT 통합프로그램 {version} · {evaluation}'
     update = (
         'M1·M2·S3 입력란에 포커스가 있어도 Sequences 화면으로 전환하고 IR 설정을 저장합니다. '
@@ -65,17 +67,39 @@ def m2_release_id(tag_name, commit, run_id):
             'M1·M2·S3의 작업 로그를 IR 값 입력 전에 확인합니다. 입력이 끝난 뒤 로그가 추가되거나 '
             '층 기록이 갱신돼도 Save를 진행합니다. 1.13.1에 포함된 시편 측정기를 사용할 수 있습니다.\n\n'
         )
-    notes = (
+    intro = (
         'IR 피드백 제어에서 M2를 선택하면 바탕화면 `Monitoring`의 현재 런 CSV에서 '
         '새 완료 층의 `T_recoating`을 읽어 `Sequences → Heating output`에 다음 층 출력을 저장합니다. '
         'M2에서 계산값이 0.3% 미만이면 기존 출력 설정을 유지합니다.\n\n'
-        f'{update}'
-        f'Windows 10·11 64비트에서는 `BJT_{version}_Windows_x64.zip`을 새 폴더에 모두 풀고 '
-        '`BJT_통합프로그램.exe`를 실행하세요. `_internal` 폴더를 함께 유지합니다. '
-        '내장 이미지 회복제어 모드에는 Microsoft Excel 데스크톱이 필요합니다.\n\n'
+    )
+    verification = (
         '기존 평가판의 실제 M2에서는 창 식별과 설정 조회까지 확인했습니다. '
         '이번 버전의 출력 저장은 모의 Windows 컨트롤러로 검증했습니다. '
         'IR의 실제 장비 적용과 최종 제어 승인은 보류 상태입니다.\n\n'
+    )
+    if version == '1.13.3':
+        intro = 'M1·M2·S3의 IR 피드백 제어에서 장시간 출력 중 재연결과 자동 저장을 개선했습니다.\n\n'
+        update = (
+            '- IR 입력 후 Save 직전에 `Monitoring` CSV에 다음 행이 추가되거나 수정 시각만 바뀌어도 '
+            '같은 파일과 작업이 확인되고 계산에 사용한 내용이 그대로면 저장을 한 번 진행합니다. '
+            '저장 결과가 불확실한 요청은 반복하지 않습니다.\n'
+            '- 장시간 출력 도중 다시 연결할 때 최근 로그에 없는 작업 시작 기록을 앞쪽에서 찾습니다.\n'
+            '- 내장 이미지 회복제어 Excel은 기존 계산 이력을 유지하며 3,001번째 계산부터 작업용 사본에 '
+            '수식 행을 추가합니다. 사용자 지정 시트의 수식 범위는 유지됩니다.\n'
+            '- M2에서 계산값이 0.3% 미만이면 기존 출력 설정을 유지합니다.\n\n'
+        )
+        verification = (
+            '모의 Windows 컨트롤러에서 세 장비의 CSV 추가 시 저장과 완료 기록을 확인했습니다. '
+            'Microsoft Excel에서 계산 횟수를 경계 직전으로 설정해 2,997~3,002회 결과와 초기화 후 결과를 비교했습니다. '
+            'M2 PC에 프로그램을 설치하는 것과 실제 운전 중 IR 제어를 검증하는 것은 별개입니다. '
+            '실제 장비의 출력 저장과 히터 동작은 검증하지 않았으며 최종 제어 승인은 보류 상태입니다.\n\n'
+        )
+    notes = (
+        f'{intro}{update}'
+        f'Windows 10·11 64비트에서는 `BJT_{version}_Windows_x64.zip`을 새 폴더에 모두 풀고 '
+        '`BJT_통합프로그램.exe`를 실행하세요. `_internal` 폴더를 함께 유지합니다. '
+        '내장 이미지 회복제어 모드에는 Microsoft Excel 데스크톱이 필요합니다.\n\n'
+        f'{verification}'
         f'[Windows 빌드·검증](https://github.com/{REPOSITORY}/actions/runs/{run_id}) · '
         f'빌드 커밋 `{commit}`. `SHA256SUMS.txt`에서 다운로드 파일을 확인할 수 있습니다.'
     )

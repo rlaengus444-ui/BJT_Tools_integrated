@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.13.2",
+  "suite_version": "1.13.3",
   "tools": [
     {
       "id": "bjt",
@@ -158,8 +158,8 @@
       "description": "이미지 회복제어 Excel 내장 · 층별 IR 제어·그래프·기록 저장",
       "source": "ir_feedback_tool.py",
       "original_path": "IR_feedback@2372c296 + integrated adapter",
-      "sha256": "3eacbf1b87d701e4379dc989367a3ff0b5592a9bc58d6c15663be63e1d339d46",
-      "bytes": 11363,
+      "sha256": "5baf7334a5992949ba0c1577d019fdfd683142409facc47f05f3a611acf61644",
+      "bytes": 11244,
       "controller": "App",
       "embedded_base": false
     },
@@ -502,7 +502,7 @@
     {
       "path": "ir_feedback/adapter_contracts.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "39b421e407fb7bb7fd775480cfba0bc6d25c1fca9ac9dffcc2e7ef99441ccc01",
+      "sha256": "09ead8f12d652a5a4a19f5e9fce2628e52434c56ef563ec0ed65627a4f5d0c6c",
       "tools": [
         "ir_feedback"
       ]
@@ -518,7 +518,7 @@
     {
       "path": "ir_feedback/csv_source.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "ac9f5ce511bf4c2772e4312fd086d77f87fabdc77c50fff76eb46caa8f005b43",
+      "sha256": "a3a7da19febe19019a430c2c01b9cb657afe7e06884bf412359bf7dbe0dd136c",
       "tools": [
         "ir_feedback"
       ]
@@ -534,7 +534,7 @@
     {
       "path": "ir_feedback/excel_calculation.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "b2edac4f820cb09e162e90ab9959e9d3c10b69cd3e29c82a4b5aba561ad9af0e",
+      "sha256": "915cf3ff3b0e5d1ea6311c0b51c5be8a688878f4951c3e6e34c74eb861851e8f",
       "tools": [
         "ir_feedback"
       ]
@@ -550,7 +550,7 @@
     {
       "path": "ir_feedback/excel_workbook.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "ec31d3863849888638518e1be96ea8f4178e99a117dc8eeb1f8468c1229f922f",
+      "sha256": "79de866fb0c1fe9265a5045642994dec70b6cc96c1a6f94132e4d7949838af89",
       "tools": [
         "ir_feedback"
       ]
@@ -558,7 +558,7 @@
     {
       "path": "ir_feedback/excel_worker.ps1",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "0723acfefd61f979503096f703c5405fb11a1fb1bf318742ec00061b9c4e0279",
+      "sha256": "75bc05f1882fa8cbfbdb4cce451c2baf4cd458ac451c4f04568e030232af2849",
       "tools": [
         "ir_feedback"
       ]
@@ -590,7 +590,7 @@
     {
       "path": "ir_feedback/native_helper.ps1",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "3151fefa38cdbd78637b803a6e4fde19ae3257d1f5f8979ab7506312ad4dcf35",
+      "sha256": "7a3b20c6a060f166c0917671aaec951fd7f708a69d7ed5492eb56193879abb53",
       "tools": [
         "ir_feedback"
       ]
@@ -630,7 +630,7 @@
     {
       "path": "ir_feedback/provenance.json",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "c62d861e8bd27d032ea59b839f2c13f9200933bf9a26d59e477f04d001ceb10a",
+      "sha256": "697ed45cce45f1ccc05e1fca44a2ac883b85be281dd860e3b0a85a6303397b49",
       "tools": [
         "ir_feedback"
       ]
@@ -718,7 +718,7 @@
     {
       "path": "ir_feedback/standalone_ir.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "54b31d629d1a5decb80194f132c4c708955b212bb2184d0920398d9e80a2cba0",
+      "sha256": "abb94ae4f141d9fc24c282c41772362f03390319b0e6842f394b66ae8b9dff91",
       "tools": [
         "ir_feedback"
       ]
@@ -742,7 +742,7 @@
     {
       "path": "ir_feedback/windows_ui_adapter.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "893b940c20294c92208b3a0b72382759c5c06d66be133d5551d52154f014f7c2",
+      "sha256": "c472fc195f366af76d41f09b405b5ac36abf22d91f9b38de295357601454dd01",
       "tools": [
         "ir_feedback"
       ]

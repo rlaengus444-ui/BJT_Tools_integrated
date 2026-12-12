@@ -109,6 +109,9 @@ class UiSnapshot:
     job_start_offset: int | None = None
     job_log_identity: str = ""
     save_reconciliation: tuple | None = None
+    # An unchanged, previously consumed row before a partial CSV append.
+    # This is never a calculation or Save credential.
+    pending_history_key: str | None = None
 
 
 class UiAdapter(Protocol):

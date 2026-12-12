@@ -131,6 +131,7 @@ class JobContext:
 class JobLog:
     MAX_INITIAL_BYTES = 8 * 1024 * 1024
     MAX_APPEND_BYTES = 1024 * 1024
+    RECOVERY_CHUNK_BYTES = 1024 * 1024
 
     def __init__(self, target: MachineWindow):
         self.target = target
@@ -152,6 +153,103 @@ class JobLog:
         if not candidates:
             return None
         return max(candidates, key=lambda item: (item.stat().st_mtime_ns, str(item)))
+
+    @staticmethod
+    def _parse(path, identity, incarnation, context, pending, offset, raw):
+        lines = (pending + raw).split(b"\n")
+        line_position = offset - len(pending)
+        pending = lines.pop()
+        if len(pending) > 65536 or any(len(line) > 65536 for line in lines):
+            raise CsvSourceError("원본 로그의 한 줄이 허용 크기를 초과했습니다.")
+        for raw_line in lines:
+            start_position = line_position
+            line_position += len(raw_line) + 1
+            if b"AUTO" not in raw_line:
+                continue
+            line = raw_line.decode("utf-8-sig", errors="replace").strip()
+            if "AutoPrint started!" in line:
+                stamp = log_timestamp(line)
+                log_identity = hashlib.sha256(repr((str(path), identity, incarnation)).encode()).hexdigest()
+                key = hashlib.sha256(repr((log_identity, start_position, line)).encode()).hexdigest() if stamp else None
+                context = JobContext(run_key=key, state="AUTO", auto_started=stamp,
+                                     auto_position=start_position, log_identity=log_identity)
+            match = re.search(r"\bLayer:\s*(\d+)\s*->\s*Current Z\s*=", line)
+            if match and context.run_key:
+                layer = int(match.group(1))
+                if not 0 <= layer <= 1000000:
+                    raise CsvSourceError("원본 로그의 층 번호가 허용 범위를 벗어났습니다.")
+                first_layer = context.first_layer
+                context = replace(context, current_layer=layer,
+                    first_layer=layer if first_layer is None else first_layer,
+                    first_started=log_timestamp(line) if first_layer is None else context.first_started)
+            if any(text in line for text in ("AutoPrint finished!", "AutoPrint cancelled.", "Stopping printing as requested.")):
+                context = replace(context, state="IDLE")
+        return context, pending
+
+    def _previous_start(self, stream, end, tail):
+        """Search backwards, joining the one line cut by each block boundary."""
+        newline = tail.find(b"\n")
+        carry = tail[:newline + 1] if newline >= 0 else tail
+        while end:
+            start = max(0, end - self.RECOVERY_CHUNK_BYTES)
+            stream.seek(start)
+            block = stream.read(end - start)
+            if len(block) != end - start:
+                raise JobLogReadUnavailable("unstable log")
+            block += carry
+            # Only match complete lines. Stop at the latest start even when
+            # its timestamp is invalid: an older job cannot take its place.
+            cut = (block.find(b"\n") + 1 or len(block)) if start else 0
+            limit = block.rfind(b"\n")
+            while limit > cut:
+                marker = block.rfind(b"AutoPrint started!", cut, limit)
+                if marker < 0:
+                    break
+                limit = block.rfind(b"\n", 0, marker) + 1
+                if b"AUTO" in block[limit:block.find(b"\n", marker)]:
+                    return start + limit
+            if cut > 65537:
+                raise JobLogReadUnavailable("missing job anchor")
+            end, carry = start, block[:cut]
+        return None
+
+    def _prefix_blocks(self, stream, start, end):
+        stream.seek(start)
+        while start < end:
+            size = min(self.RECOVERY_CHUNK_BYTES, end - start)
+            block = stream.read(size)
+            if len(block) != size:
+                raise JobLogReadUnavailable("unstable log")
+            yield start, block
+            start += size
+
+    def _recover(self, path, identity, incarnation, start, tail):
+        """Replay a finite prefix only when the normal tail lacks a start."""
+        with shared_binary(path) as stream:
+            stat = os.fstat(stream.fileno())
+            if (stat.st_dev, stat.st_ino) != identity:
+                raise JobLogReadUnavailable("unstable log")
+            anchor = self._previous_start(stream, start, tail)
+            if anchor is None:
+                return None
+            # Include the preceding newline in the evidence for the exact
+            # occurrence offset. Never treat the cut edge as a line start.
+            proof_start = max(0, anchor - 1)
+            digest = hashlib.sha256()
+            context, pending = JobContext(), b""
+            if anchor:
+                stream.seek(proof_start)
+                if stream.read(1) != b"\n":
+                    raise JobLogReadUnavailable("unstable log")
+                digest.update(b"\n")
+            for position, block in self._prefix_blocks(stream, anchor, start):
+                digest.update(block)
+                context, pending = self._parse(path, identity, incarnation, context, pending, position, block)
+            context, pending = self._parse(path, identity, incarnation, context, pending, start, tail)
+            if context.auto_position != anchor:
+                raise JobLogReadUnavailable("unstable log")
+            digest.update(tail)
+            return context, pending, (proof_start, digest)
 
     def read(self) -> JobContext:
         if self.target.machine not in SUPPORTED_MACHINES or not self.target.image_path:
@@ -185,7 +283,8 @@ class JobLog:
                                     last_stat=None, window_start=max(0, stat.st_size - self.MAX_INITIAL_BYTES), window_hash=None,
                                     incarnation=incarnation)
                     offset = base["offset"]
-                    end = min(stat.st_size, offset + (self.MAX_INITIAL_BYTES if reset else self.MAX_APPEND_BYTES))
+                    step = self.MAX_INITIAL_BYTES if reset else min(self.MAX_INITIAL_BYTES, self.MAX_APPEND_BYTES)
+                    end = min(stat.st_size, offset + step)
                     start = max(base["window_start"], end - self.MAX_INITIAL_BYTES)
                     stream.seek(start)
                     first = stream.read(end - start)
@@ -203,39 +302,36 @@ class JobLog:
                         selected != path):
                         continue
                 raw = first[offset-start:]
-                lines = (base["pending"] + raw).split(b"\n")
-                pending = lines.pop()
-                if len(pending) > 65536 or any(len(line) > 65536 for line in lines):
-                    raise CsvSourceError("원본 로그의 한 줄이 허용 크기를 초과했습니다.")
-                context = base["context"]
-                line_position = offset - len(base['pending'])
-                for raw_line in lines:
-                    start_position = line_position
-                    line_position += len(raw_line) + 1
-                    line = raw_line.decode("utf-8-sig", errors="replace").strip()
-                    if "AUTO" not in line:
+                context, pending = self._parse(path, identity, base["incarnation"], base["context"],
+                                               base["pending"], offset, raw)
+                recovery = base.get("recovery")
+                if reset and start and (context.auto_position is None or
+                                        (context.auto_position == start and not context.run_key)):
+                    try:
+                        restored = self._recover(path, identity, base["incarnation"], start, first)
+                    except JobLogReadUnavailable as error:
+                        if error.reason != "unstable log":
+                            raise
                         continue
-                    if "AutoPrint started!" in line:
-                        stamp = log_timestamp(line)
-                        incarnation = hashlib.sha256(repr((str(path), identity, base['incarnation'])).encode()).hexdigest()
-                        key = hashlib.sha256(repr((incarnation, start_position, line)).encode()).hexdigest() if stamp else None
-                        context = JobContext(run_key=key, state="AUTO", auto_started=stamp,
-                                             auto_position=start_position, log_identity=incarnation)
-                    match = re.search(r"\bLayer:\s*(\d+)\s*->\s*Current Z\s*=", line)
-                    if match and context.run_key:
-                        layer = int(match.group(1))
-                        if not 0 <= layer <= 1000000:
-                            raise CsvSourceError("원본 로그의 층 번호가 허용 범위를 벗어났습니다.")
-                        first_layer = context.first_layer
-                        context = replace(context, current_layer=layer,
-                            first_layer=layer if first_layer is None else first_layer,
-                            first_started=log_timestamp(line) if first_layer is None else context.first_started)
-                    if any(text in line for text in ("AutoPrint finished!", "AutoPrint cancelled.", "Stopping printing as requested.")):
-                        context = replace(context, state="IDLE")
+                    except (CsvSourceError, ValueError) as error:
+                        # Previously unseen historical damage must not turn
+                        # a missing anchor into a permanent control fault.
+                        raise JobLogReadUnavailable("missing job anchor") from error
+                    if restored is not None:
+                        context, pending, recovery = restored
+                elif recovery is not None:
+                    proof_start, digest = recovery
+                    digest = digest.copy()
+                    digest.update(raw)
+                    recovery = proof_start, digest
                 # Parsing can take time. Revalidate the selected file and every
                 # consumed byte before publishing either trusted or staged state.
                 with shared_binary(path) as verify:
                     verify_before = os.fstat(verify.fileno())
+                    if recovery is not None:
+                        checked_digest = hashlib.sha256()
+                        for _, block in self._prefix_blocks(verify, recovery[0], start):
+                            checked_digest.update(block)
                     verify.seek(start)
                     checked = verify.read(end - start)
                     verify_after = os.fstat(verify.fileno())
@@ -244,14 +340,27 @@ class JobLog:
                     return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns)
                 expected = metadata(stat)
                 selected = self._select_log(folder)
+                if recovery is not None:
+                    checked_digest.update(checked)
+                    if checked_digest.digest() != recovery[1].digest():
+                        self._provisional = None
+                        continue
                 if selected != path or checked != first or (current.st_dev, current.st_ino) != identity or current.st_size < end:
                     self._provisional = None
-                if (metadata(verify_before) != expected or metadata(verify_after) != expected or
-                        metadata(current) != expected or checked != first or selected != path):
                     continue
                 staged = dict(context=context, path=path, identity=identity, offset=end, pending=pending,
                               last_stat=signature, window_start=start, window_hash=hashlib.sha256(first).digest(),
                               incarnation=base['incarnation'])
+                if recovery is not None:
+                    staged["recovery"] = recovery
+                if metadata(verify_before) != expected or metadata(verify_after) != expected or metadata(current) != expected:
+                    # A long replay can overlap a normal append. Catch up from
+                    # the verified prefix, rechecking all of it until published.
+                    if (recovery is not None and current.st_size > stat.st_size and
+                            metadata(verify_before)[:2] == metadata(verify_after)[:2] == identity and
+                            stat.st_size <= verify_before.st_size <= verify_after.st_size <= current.st_size):
+                        self._provisional = staged
+                    continue
                 if end != stat.st_size or pending or not (context.run_key and context.first_layer is not None and context.first_started):
                     self._provisional = staged
                     reason = "backlog" if end != stat.st_size else "incomplete tail" if pending else "missing job anchor"
@@ -274,6 +383,7 @@ class JobLog:
                 or self.path is None or self.window_hash is None):
             return None
         return dict(path=str(self.path), offset=self.offset, start=self.window_start,
+                    st_dev=str(self.identity[0]), st_ino=str(self.identity[1]),
                     sha256=self.window_hash.hex(), run_key=context.run_key,
                     layer=context.current_layer)
 
@@ -325,6 +435,7 @@ class CsvSnapshot:
     token: dict | None
     is_new: bool
     details: str
+    pending_history_key: str | None = None
 
 
 class MonitoringCsvReader:
@@ -354,6 +465,7 @@ class MonitoringCsvReader:
         self._skipped_history_rows = 0
         self._resume_anchor_start = self._resume_anchor_finish = None
         self._resume_baseline_pending = False
+        self._published = self._unpublished = None
 
     def _select(self, context: JobContext):
         if context.first_started is None or context.first_layer is None:
@@ -382,6 +494,7 @@ class MonitoringCsvReader:
         self._skipped_history_rows = 0
         self._resume_anchor_start = self._resume_anchor_finish = None
         self._resume_baseline_pending = False
+        self._published = self._unpublished = None
 
     def _context_error(self, context, index, start, finish, reason):
         return CsvSourceError(
@@ -471,6 +584,9 @@ class MonitoringCsvReader:
                          hashlib.sha256(repr(identity[:4]).encode()).hexdigest(), valid, reason)
 
     def read(self) -> CsvSnapshot:
+        # Pending evidence is carried forward only by another verified read.
+        published, unpublished = self._published, self._unpublished
+        self._published = self._unpublished = None
         context = self.log.read()
         if context.run_key != self.run_key:
             self.run_key = context.run_key
@@ -488,22 +604,30 @@ class MonitoringCsvReader:
             return CsvSnapshot(None, context, None, False, "작업 시작 로그와 일치하는 Monitoring CSV 생성 대기")
         try:
             with shared_binary(self.path) as stream:
-                before = os.fstat(stream.fileno())
-                if before.st_size > self.MAX_FILE_BYTES:
-                    raise CsvSourceError("Monitoring CSV가 32 MiB 읽기 상한을 초과했습니다.")
-                identity = (before.st_dev, before.st_ino)
-                signature = (identity, before.st_size, before.st_mtime_ns)
-                # Two complete reads on the same shared handle detect in-place writes
-                # even when size and timestamps are restored by the writer.
-                stream.seek(0)
-                first = stream.read(self.MAX_FILE_BYTES + 1)
-                stream.seek(0)
-                second = stream.read(self.MAX_FILE_BYTES + 1)
-                after = os.fstat(stream.fileno())
-                current = self.path.stat()
-                if (len(first) != before.st_size or first != second or
-                    ((after.st_dev, after.st_ino), after.st_size, after.st_mtime_ns) != signature or
-                    ((current.st_dev, current.st_ino), current.st_size, current.st_mtime_ns) != signature):
+                for attempt in range(2):
+                    before = os.fstat(stream.fileno())
+                    if before.st_size > self.MAX_FILE_BYTES:
+                        raise CsvSourceError("Monitoring CSV가 32 MiB 읽기 상한을 초과했습니다.")
+                    identity = (before.st_dev, before.st_ino)
+                    signature = (identity, before.st_size, before.st_mtime_ns)
+                    # Two complete reads on the same shared handle detect in-place writes
+                    # even when size and timestamps are restored by the writer.
+                    stream.seek(0)
+                    first = stream.read(self.MAX_FILE_BYTES + 1)
+                    stream.seek(0)
+                    second = stream.read(self.MAX_FILE_BYTES + 1)
+                    after = os.fstat(stream.fileno())
+                    current = self.path.stat()
+                    if (len(first) == before.st_size and first == second and
+                        ((after.st_dev, after.st_ino), after.st_size, after.st_mtime_ns) == signature and
+                        ((current.st_dev, current.st_ino), current.st_size, current.st_mtime_ns) == signature):
+                        break
+                    # One immediate retry for observed append-only growth. Do
+                    # not publish the shorter prefix or retry a replacement.
+                    if (not attempt and (after.st_dev, after.st_ino) == (current.st_dev, current.st_ino) == identity
+                            and before.st_size <= len(first) <= len(second) <= after.st_size <= current.st_size <= self.MAX_FILE_BYTES
+                            and current.st_size > before.st_size and second.startswith(first)):
+                        continue
                     return CsvSnapshot(self.latest, context, None, False, "CSV 기록 중 · 완전한 행을 기다립니다.")
                 reset = self.identity is not None and (self.identity != identity or before.st_size < self.offset or
                     self.prefix_hash != hashlib.sha256(first[:self.offset]).digest())
@@ -517,6 +641,7 @@ class MonitoringCsvReader:
             quoted = False
             start = 0
             latest = self.latest
+            sample = None
             for end, byte in enumerate(combined):
                 if byte == 34: quoted = not quoted
                 if end - start > self.MAX_ROW_BYTES: raise CsvSourceError("Monitoring CSV 한 행이 64 KiB 상한을 초과했습니다.")
@@ -533,6 +658,11 @@ class MonitoringCsvReader:
                     self.header = row
                 else:
                     sample = self._sample(row, context)
+                    if unpublished is not None and (sample != unpublished[0] if sample else
+                            not unset_record_time(row[self.header.index("TimePrintingFinished")])):
+                        # A different measurement or later finished row without
+                        # a temperature cannot release a withheld measurement.
+                        unpublished = None
                     if sample:
                         if latest and sample.layer_index < latest.layer_index:
                             raise CsvSourceError("Monitoring CSV 층 순서가 역행했습니다.")
@@ -552,6 +682,7 @@ class MonitoringCsvReader:
             waiting_for_anchor = self._history_prefix_open and self._skipped_history_rows > 0
             if not self.pending and self.offset == before.st_size and not waiting_for_anchor:
                 token = {"path":str(self.path), "size":before.st_size,
+                         "st_dev":str(identity[0]), "st_ino":str(identity[1]),
                          "mtime_ticks":before.st_mtime_ns // 100 + 621355968000000000,
                          "sha256":hashlib.sha256(first).hexdigest()}
                 proof = getattr(self.log, 'proof', None)
@@ -562,9 +693,32 @@ class MonitoringCsvReader:
                 token = None
             not_future = latest is not None and latest.finished is not None and self.clock() - latest.finished.timestamp() >= -2
             after_connection = latest is not None and latest.finished is not None and latest.finished.timestamp() >= self.connected_at
-            is_new = bool(latest is not None and latest.measurement_valid and not reset and not self._resume_baseline_pending and changed and (not initial or after_connection)
-                          and token is not None and not_future)
+            eligible = bool(latest is not None and latest.measurement_valid and not reset
+                            and not self._resume_baseline_pending and not waiting_for_anchor and not_future)
+            new_measurement = eligible and changed and (not initial or after_connection)
+            aligned = (eligible and context.state == "AUTO" and context.run_key and context.current_layer is not None
+                       and latest.layer_index <= context.current_layer <= latest.layer_index + 1)
+            # The full consumed prefix (including the partial suffix) was
+            # hash-checked above. Never replay a token, a baseline or a row
+            # from a different run, layer, file generation or sensor state.
+            withheld = aligned and unpublished == (latest, context)
+            is_new = bool(token is not None and (new_measurement or withheld))
+            pending_history_key = None
+            if aligned and self.pending and self.offset == before.st_size:
+                if (new_measurement and sample is latest) or withheld:
+                    self._unpublished = latest, context
+                if published is not None:
+                    previous, size, digest = published
+                    if (latest == previous and self.offset - len(self.pending) == size
+                            and hashlib.sha256(memoryview(first)[:size]).digest() == digest):
+                        self._published = published
+                        pending_history_key = latest.key
             if latest is not None and latest.measurement_valid and token is not None:
+                # The key alone omits finish time and optional image lineage.
+                # Do not silently rebind an old key to a duplicate row.
+                evidence = latest, self.offset, self.prefix_hash
+                if is_new or evidence == published:
+                    self._published = evidence
                 self._resume_baseline_pending = False
             details = "CSV 저장된 완료 층을 읽습니다. 측정부터 층 인쇄 완료까지의 지연이 있습니다."
             if waiting_for_anchor:
@@ -575,7 +729,7 @@ class MonitoringCsvReader:
                 details += f" 이전 실행 완료 기록 {self._skipped_history_rows}개 제외 · 재시작 기준 행 확인."
             if latest is not None and not latest.measurement_valid:
                 details += " " + latest.invalid_reason
-            return CsvSnapshot(latest, context, token, is_new, details)
+            return CsvSnapshot(latest, context, token, is_new, details, pending_history_key)
         except OSError as exc:
             raise CsvReadUnavailable("Monitoring CSV를 읽을 수 없습니다.") from exc
         except (UnicodeError, csv.Error) as exc:

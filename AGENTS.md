@@ -1,13 +1,13 @@
 # Repository instructions — BJT_Tools_integrated
 
 ## Model routing
-- Default work is done by GPT-6.1 Terra Extra High. Handle routine GUI adjustments,
-  isolated functions, documentation, packaging and unit tests in the parent agent.
-- Route design work and implementation of important changes to GPT-6.2 Sol Max
-  (`gpt-6.2-sol`, `max`) when the host supports it. Request independent
-  review from `sol_reviewer` at the same model and effort. The reviewer
-  is read-only; use a separate Sol-capable agent for implementation.
-- **Escalate to the custom `sol_reviewer` subagent (GPT-6.2 Sol Max)** when:
+- Use GPT-6.3 Astra Max (`gpt-6.3-astra`, `max`) for all coding, design, testing,
+  helper tasks and review. Report any unavailable model or effort explicitly.
+  Never silently substitute a different model or effort.
+- Handle routine GUI adjustments, isolated functions, documentation, packaging
+  and unit tests in the parent agent. Keep implementation separate from the
+  read-only independent reviewer.
+- **Escalate to the custom `astra_reviewer` subagent (GPT-6.3 Astra Max)** when:
   1. numerical methods, 3D heat/oxygen diffusion, material properties, unit
      conversions, physical boundary/initial conditions or discretization change;
   2. a change alters interfaces or shared state across multiple tools/modules,
@@ -16,13 +16,13 @@
      focused debugging attempts;
   4. release-critical changes or broad refactors require independent review.
 - Before implementing a **new physics algorithm or cross-module architecture**,
-  ask `sol_reviewer` for a design critique. For any escalated code change,
-  invoke `sol_reviewer` again **after implementation** to review the diff,
+  ask `astra_reviewer` for a design critique. For any escalated code change,
+  invoke `astra_reviewer` again **after implementation** to review the diff,
   test coverage and regression risks. Wait for its answer, then resolve findings.
-- For routine work, do not spawn Sol; ordinary helpers inherit Terra Extra High.
-- Record in the final response whether Sol was actually spawned. If subagents
-  are unavailable or the model is inaccessible, say so and do not imply review
-  happened. The instructions request routing; they are not a hard automatic gate.
+- Routine work does not require an independent reviewer.
+- Record in the final response whether `astra_reviewer` was actually spawned. If subagents
+  are unavailable or the model is inaccessible, report the incomplete review and
+  follow the failure handling rules below.
 
 ## Repository rules
 - Current integrated app source is in `suite/`; entry point is
@@ -42,9 +42,9 @@
 ## Required review evidence and failure handling
 
 - Follow [CODEX_REVIEW_PROTOCOL.md](CODEX_REVIEW_PROTOCOL.md) for actual invocation, evidence and authentication failures.
-- For escalated changes, invoke sol_reviewer with requested model gpt-6.2-sol and reasoning effort max, inspect the real diff/tests, wait for the final review response, resolve findings and re-review material fixes.
+- For escalated changes, invoke astra_reviewer with requested model gpt-6.3-astra and reasoning effort max, inspect the real diff/tests, wait for the final review response, resolve findings and re-review material fixes.
 - A model configuration, queued/running invocation, parent self-review or failed CLI request is not a completed independent review. Record the actual tool route, requested configuration, target revision/diff, findings, executed tests and untested limits.
-- Treat 401/451, token refresh failure, inaccessible model/effort, timeout or missing final response as review incomplete. Do not silently lower the model/effort or label another reviewer as Sol Max.
-- Preserve code and test evidence before authentication diagnosis. An authorized native collaboration route may supply a real Sol Max review while CLI authentication remains broken; report these states separately.
+- Treat 401/451, token refresh failure, inaccessible model/effort, timeout or missing final response as review incomplete. Do not silently lower the model/effort or label another reviewer as Astra Max.
+- Preserve code and test evidence before authentication diagnosis. An authorized native collaboration route may supply a real Astra Max review while CLI authentication remains broken. Report these states separately.
 - Ordinary coding and offline/mock checks may continue when review is unavailable. Keep final approval, deployment/distribution of mandatory-review changes and equipment application on hold until the required review is complete and any explicit user hold is lifted.
-- Release-critical and security-sensitive changes also require independent Sol review. A code review never establishes real equipment or experimental validation.
+- Release-critical and security-sensitive changes also require independent Astra Max review. A code review never establishes real equipment or experimental validation.

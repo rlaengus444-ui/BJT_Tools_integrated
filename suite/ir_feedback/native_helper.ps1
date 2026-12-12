@@ -241,7 +241,7 @@ function ReadJobProofRange([IO.FileStream]$stream, [long]$start, [int]$count) {
     return ,$bytes
 }
 
-function AssertJobProof($proof, [int]$index) {
+function AssertJobProof($proof, [int]$index, [switch]$AfterIrEdit) {
     # The Python reader binds its parsed job context to this exact consumed
     # window. Verify it and the captured tail before changing the IR input.
     # No wall-clock or same-layer guess can authorize a different run.
@@ -275,6 +275,7 @@ function AssertJobProof($proof, [int]$index) {
             }
             $selectedLength = $current.Length
             $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $sharing)
+            if ($AfterIrEdit) { AssertSourceIdentity $stream $proof 'controller job log' }
             $length = $stream.Length
             if ($length -lt $selectedLength -or $length -lt $offset -or ($length - $offset) -gt 1048576) { StopObservation 'Controller job log was replaced or advanced beyond the verification bound.' }
             $buffer = ReadJobProofRange $stream $start ([int]($length - $start))
@@ -295,7 +296,9 @@ function AssertJobProof($proof, [int]$index) {
                 $line.Contains('AutoPrint cancelled.') -or $line.Contains('Stopping printing as requested.')) { StopObservation 'Printing job changed after calculation; old decision discarded.' }
             if ($line -match '\bLayer:\s*(\d+)\s*->\s*Current Z\s*=') { $layer = [long]$matches[1] }
         }
-        if ($layer -lt $index -or $layer -gt ($index+1)) { StopObservation 'The production layer advanced beyond the completed CSV decision.' }
+        # A later layer in this same run cannot invalidate an already admitted edit.
+        $upper = if ($AfterIrEdit) { 1000000 } else { $index+1 }
+        if ($layer -lt $index -or $layer -gt $upper) { StopObservation 'The production layer advanced beyond the completed CSV decision.' }
     } catch {
         if ($script:observationWait) { throw }
         StopObservation ('Current controller job could not be verified: ' + $_.Exception.Message)
@@ -326,23 +329,61 @@ function StopDeadline([string]$message) {
     throw $message
 }
 
-function CsvContentHash([string]$path, [long]$expectedSize) {
+function AssertSourceIdentity([IO.FileStream]$stream, $token, [string]$source) {
+    # Windows PowerShell 5.1 already wraps this API for hard-link inspection.
+    # Query the open handle itself, without a compiler or a separate path lookup.
+    $getInfo = [Microsoft.PowerShell.Commands.InternalSymbolicLinkLinkCodeMethods].GetMethod(
+        'GetFileInformationByHandle', [Reflection.BindingFlags]'Static,NonPublic')
+    $arguments = [object[]]@($stream.SafeFileHandle.DangerousGetHandle(), $null)
+    $device = [string](ValueOf $token 'st_dev')
+    $inode = [string](ValueOf $token 'st_ino')
+    if ($device -cnotmatch '^[0-9]{1,20}$' -or $inode -cnotmatch '^[1-9][0-9]{0,19}$' -or
+        $null -eq $getInfo -or -not $getInfo.Invoke($null, $arguments)) {
+        StopObservation "$source file identity is unavailable."
+    }
+    # Python can return a 64-bit volume serial. This API reports its low 32 bits.
+    $info = $arguments[1]
+    $index = ([uint64]$info.FileIndexHigh -shl 32) -bor [uint64]$info.FileIndexLow
+    if ($info.VolumeSerialNumber -ne ([uint64]::Parse($device) -band [uint32]::MaxValue) -or
+        $index.ToString() -cne $inode) { StopObservation "The selected $source was replaced." }
+}
+
+function CsvContentHash([string]$path, [long]$expectedSize, [switch]$AfterIrEdit, $prefix = $null) {
     if ($expectedSize -le 0 -or $expectedSize -gt 33554432) { throw 'Monitoring CSV content verification exceeds its bounded size.' }
     $stream = $null; $sha = $null
     try {
         $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-        if ($stream.Length -ne $expectedSize) { StopObservation 'Monitoring CSV size changed before content verification.' }
+        $length = $stream.Length
+        $limit = $expectedSize + 1
+        if ($null -ne $prefix) {
+            AssertSourceIdentity $stream $prefix.token 'Monitoring CSV'
+            if ($length -lt $prefix.length -or $length -gt 33554432) { StopObservation 'Monitoring CSV size changed outside the verification bounds.' }
+            $limit = $expectedSize
+        } elseif ($length -ne $expectedSize) {
+            if ($AfterIrEdit -and $length -gt $expectedSize) { return $null }
+            StopObservation 'Monitoring CSV size changed before content verification.'
+        }
         $sha = [Security.Cryptography.SHA256]::Create()
         $buffer = New-Object byte[] 65536
         [long]$count = 0
-        while ($count -le $expectedSize) {
-            $part = $stream.Read($buffer, 0, [int][Math]::Min($buffer.Length, $expectedSize + 1 - $count))
+        while ($count -lt $limit) {
+            $part = $stream.Read($buffer, 0, [int][Math]::Min($buffer.Length, $limit - $count))
             if ($part -eq 0) { break }
             $count += $part
-            if ($count -gt $expectedSize) { StopObservation 'Monitoring CSV grew during content verification.' }
+            if ($count -gt $expectedSize) {
+                if ($AfterIrEdit) { return $null }
+                StopObservation 'Monitoring CSV grew during content verification.'
+            }
             [void]$sha.TransformBlock($buffer, 0, $part, $buffer, 0)
         }
-        if ($count -ne $expectedSize -or $stream.Length -ne $expectedSize) { StopObservation 'Monitoring CSV changed during content verification.' }
+        $end = $stream.Length
+        if ($count -ne $expectedSize -or $end -lt $length -or $end -gt 33554432) { StopObservation 'Monitoring CSV changed during content verification.' }
+        if ($null -ne $prefix) {
+            $prefix.length = $end
+        } elseif ($end -ne $expectedSize) {
+            if ($AfterIrEdit) { return $null }
+            StopObservation 'Monitoring CSV changed during content verification.'
+        }
         [void]$sha.TransformFinalBlock([byte[]]@(), 0, 0)
         return ([BitConverter]::ToString($sha.Hash)).Replace('-', '').ToLowerInvariant()
     } finally {
@@ -368,23 +409,40 @@ function AssertCsvFile($token, $observation, [switch]$AfterIrEdit) {
     if ($expectedMtime -le 0 -or $expectedMtime -gt [DateTime]::MaxValue.Ticks) { throw 'Monitoring CSV UTC ticks are outside the supported range.' }
     $file = New-Object IO.FileInfo($path)
     $file.Refresh()
-    if (-not $file.Exists -or $file.Length -ne $expectedSize -or
-        $file.LastWriteTimeUtc.Ticks -ne $expectedMtime) {
+    $changed = -not $file.Exists -or $file.Length -ne $expectedSize -or $file.LastWriteTimeUtc.Ticks -ne $expectedMtime
+    if ($changed -and -not $AfterIrEdit) {
         StopObservation 'The Monitoring CSV changed after the decision; no settings were saved.'
     }
     # Reopen for the second pass so an atomic replacement cannot leave both
     # checks reading an old, still-open handle. This is bounded evidence,
     # not an atomic lock with the later device operation.
-    for ($pass = 0; $pass -lt 2; $pass++) {
-        if ((CsvContentHash $path $expectedSize) -cne $expectedHash) { StopObservation 'The Monitoring CSV content changed after the decision.' }
+    for ($pass = 0; -not $changed -and $pass -lt 2; $pass++) {
+        # A null digest signals growth during a strict post-edit read.
+        $hash = CsvContentHash $path $expectedSize -AfterIrEdit:$AfterIrEdit
+        if ($null -ne $hash -and $hash -cne $expectedHash) { StopObservation 'The Monitoring CSV content changed after the decision.' }
         $file.Refresh()
-        if (-not $file.Exists -or $file.Length -ne $expectedSize -or
-            $file.LastWriteTimeUtc.Ticks -ne $expectedMtime) { StopObservation 'The Monitoring CSV changed during verification.' }
+        $changed = $null -eq $hash -or -not $file.Exists -or $file.Length -ne $expectedSize -or $file.LastWriteTimeUtc.Ticks -ne $expectedMtime
+        if ($changed -and -not $AfterIrEdit) { StopObservation 'The Monitoring CSV changed during verification.' }
     }
     $finished = ValueOf $token 'finished_ticks'
     if (($finished -isnot [int] -and $finished -isnot [long]) -or $finished -le 0 -or $finished -gt [DateTime]::MaxValue.Ticks) { throw 'A valid integer completed-row UTC timestamp is required.' }
     if (-not $AfterIrEdit) {
         AssertJobProof (ValueOf $token 'job') ([int]$observation.row_index)
+    } elseif ($changed) {
+        # Only a changed post-edit snapshot needs this proof. Reopen twice and
+        # hash exactly the bytes used for the decision. Newly appended bytes
+        # belong to the next observation, including an unfinished next row.
+        if (-not $file.Exists -or $file.Length -lt $expectedSize -or $file.Length -gt 33554432) {
+            StopObservation 'The Monitoring CSV disappeared, shrank or exceeded its size bound.'
+        }
+        $prefix = @{token=$token;length=$file.Length}
+        for ($pass = 0; $pass -lt 2; $pass++) {
+            if ((CsvContentHash $path $expectedSize -prefix $prefix) -cne $expectedHash) { StopObservation 'The admitted Monitoring CSV content changed.' }
+            $file.Refresh()
+            if (-not $file.Exists -or $file.Length -lt $prefix.length -or $file.Length -gt 33554432) { StopObservation 'The Monitoring CSV changed during prefix verification.' }
+            $prefix.length = $file.Length
+        }
+        AssertJobProof (ValueOf $token 'job') ([int]$observation.row_index) -AfterIrEdit
     }
     # Last check after the bounded reads. A future clock is a
     # different observation fault and does not grant history retention.
