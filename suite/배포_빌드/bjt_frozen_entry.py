@@ -48,7 +48,8 @@ REQUIRED = ('numpy', 'scipy', 'scipy.optimize', 'scipy.ndimage', 'PIL.ImageTk',
             'skimage.measure', 'trimesh', 'shapely', 'numba', 'numba.typed',
             'llvmlite.binding', 'rtree', 'cv2', 'tkinterdnd2', 'vtk',
             'matplotlib.backends.backend_tkagg', 'tifffile', 'png', 'imagecodecs',
-            'manifold3d', 'fcl', 'plotly.offline', 'zstandard', 'defusedxml.ElementTree')
+            'manifold3d', 'fcl', 'plotly.offline', 'zstandard', 'defusedxml.ElementTree',
+            'et_xmlfile', 'openpyxl', 'openpyxl.drawing.image')
 _validated = False
 
 def embedded_runtime_check():
@@ -130,7 +131,7 @@ def diagnose():
         name: importlib.metadata.version(name) for name in
         ('numpy', 'Pillow', 'scipy', 'scikit-image', 'trimesh', 'shapely', 'numba',
          'llvmlite', 'rtree', 'opencv-python', 'tkinterdnd2', 'vtk', 'matplotlib',
-         'tifffile', 'pypng', 'imagecodecs', 'manifold3d', 'python-fcl', 'plotly', 'zstandard', 'defusedxml')}
+         'tifffile', 'pypng', 'imagecodecs', 'manifold3d', 'python-fcl', 'plotly', 'zstandard', 'defusedxml', 'et_xmlfile', 'openpyxl')}
     checks['native_module_paths'] = {name: str(getattr(importlib.import_module(name), '__file__', ''))
                                     for name in ('numpy', 'scipy', 'PIL', 'numba', 'llvmlite', 'vtk', 'cv2', 'imagecodecs')}
     if os.name == 'nt':

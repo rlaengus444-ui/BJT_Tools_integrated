@@ -132,6 +132,17 @@ def require_vld4_check(report):
         raise RuntimeError('Frozen VLD4 scan, measurements, exports and input restoration evidence is required')
 
 
+def require_sem_check(report):
+    phases = {phase.get('phase'): phase.get('report', {}).get('checks', {})
+              for phase in report.get('checks', [])}
+    sem = phases.get('save', {}).get('sem_analysis', {})
+    restored = phases.get('restore', {}).get('fresh_process_inputs_restored', {})
+    if (not all(sem.get(key) is True for key in
+                ('passed', 'native_drop', 'roi_16bit', 'xlsx_images', 'batch_statistics'))
+            or restored.get('passed') is not True or 'sem' not in restored.get('tools', [])):
+        raise RuntimeError('Frozen SEM analysis, Excel export and preference restoration are required')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path,
@@ -156,10 +167,11 @@ def main():
             raise RuntimeError('Frozen verification did not pass: ' + name)
         reports[name] = report
     expected_tools = len(json.loads((source / 'source_manifest.json').read_text(encoding='utf-8'))['tools'])
-    if expected_tools != 15 or reports['smoke-exe'].get('tool_count') != expected_tools:
-        raise RuntimeError('Expected all 15 registered tools, including VLD4 specimen inspection')
+    if expected_tools != 16 or reports['smoke-exe'].get('tool_count') != expected_tools:
+        raise RuntimeError('Expected all 16 registered tools, including SEM analysis')
     require_recoater_check(reports['features-exe'])
     require_vld4_check(reports['features-exe'])
+    require_sem_check(reports['features-exe'])
     require_packing_check(reports['features-exe'])
     for name in ('ir-feedback-exe', 'ir-feedback-cli-exe'):
         require_ir_check(reports[name])
@@ -228,6 +240,8 @@ ZIP을 모두 풀고 BJT_통합프로그램.exe를 실행하세요.
 Python과 .NET 설치가 필요하지 않습니다. _internal 폴더를 함께 보관하세요.
 {expected_tools}개 도구 중 치투 배치 검사에서 겹침·표면 접촉·최소 간격을 검사합니다.
 리코터 시뮬레이터에서 두 롤러 앞 파우더의 단면과 높이 그래프를 확인할 수 있습니다.
+SEM 이미지 분석에서 이미지를 열고 경계와 분석 영역을 지정해 면적비를 확인하세요. 현재 결과와 누적 결과는 XLSX로 저장합니다.
+모델·격자·STL은 모서리와 단차에서 복셀 경계 간 최단거리를 기준으로 쉘 두께를 계산합니다.
 시편 측정기에서 VLD4·STEP·STL을 열고 +X·+Z 방향을 지정하세요. 측정값은 CSV로, VLD4 원본 스캔은 STL로 저장할 수 있습니다.
 IR 피드백 제어에는 이미지 회복제어 Excel 계산시트가 포함됩니다.
 이미지 회복제어와 사용자 Excel 수식에는 설치된 Microsoft Excel 데스크톱이 필요합니다.

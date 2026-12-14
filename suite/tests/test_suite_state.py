@@ -248,7 +248,7 @@ class AllToolCloseReopenTests(unittest.TestCase):
                     self.fail('Suite did not finish asynchronous IR archive/worker shutdown')
 
                 root, first = open_suite()
-                self.assertEqual(len(first.controllers), 15)
+                self.assertEqual(len(first.controllers), 16)
                 c = first.controllers
                 c['bjt'].input_var.set(str(base / '새 모델.stl'))
                 c['bjt'].output_var.set(str(base / '별도 출력.stl'))

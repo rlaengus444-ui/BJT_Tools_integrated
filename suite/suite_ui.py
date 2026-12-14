@@ -515,7 +515,7 @@ class SuiteApp:
 
     @staticmethod
     def busy(key, controller):
-        if key in ('nesting', 'ir_feedback'):
+        if key in ('nesting', 'ir_feedback', 'sem'):
             return controller.is_busy
         for name in ('worker', 'worker_thread', '_suite_export_worker'):
             worker = getattr(controller, name, None)
@@ -553,6 +553,9 @@ class SuiteApp:
             controller.disconnect()
             self.status.set('IR 피드백 연결 해제 요청 · CSV·플롯을 저장합니다.')
             return
+        if key == 'sem' and controller is not None:
+            controller.stop_analysis()
+            return
         if key == 'recoater' and controller is not None:
             controller.pause()
             return
@@ -575,6 +578,8 @@ class SuiteApp:
         self._pending_tool_closes = set()
         if not self._start_ir_close():
             return
+        if 'sem' in self.controllers:
+            self.controllers['sem'].stop_analysis()
         for controller in self.controllers.values():
             self.signal_stop(controller)
         self._finish_close()

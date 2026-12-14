@@ -8577,8 +8577,81 @@ def _aio_v41_file_identity(path):
     return (int(st.st_dev),int(st.st_ino),int(st.st_size),int(st.st_mtime_ns))
 
 
+# The shell is measured between whole voxel cells, not their centres.
+# Along one axis the empty gap between cells i and j is
+# max(abs(i-j)-1, 0) * pitch. A one-cell expansion before the Euclidean
+# distance transform implements this independently for both in-plane axes.
+def _bjt_cell_distance(seeds, dpi_x, dpi_y):
+    dx, dy = lattice_core.pixel_pitch_xy(dpi_x, dpi_y)
+    if dx != dy:
+        return lattice_core.ndimage.distance_transform_edt(~seeds, sampling=(dy, dx))
+    h, w = seeds.shape
+    tmp, squared, _, f, d, v, z = lattice_core._get_thread_edt_workspace(h, w)
+    lattice_core._edt_2d_squared_isotropic_into(seeds, tmp, squared, f, d, v, z)
+    # Use float64 through the final comparison so a whole-pitch wall
+    # does not acquire another layer through float32 rounding.
+    distance = np.sqrt(squared[:h, :w])
+    distance *= dx
+    return distance
+
+
+def _bjt_shell_interior(mask, shell_mm, dpi_x, dpi_y, shell_method="고속 정밀 EDT (정밀도 고정)"):
+    if shell_mm <= 0:
+        return np.zeros_like(mask, dtype=bool), mask.copy()
+    # Empty space includes the area beyond a tightly cropped image.
+    seeds = lattice_core.ndimage.maximum_filter(~mask, size=3, mode="constant", cval=1)
+    gap = _bjt_cell_distance(seeds, dpi_x, dpi_y)
+    wall = float(shell_mm)
+    shell = mask & (gap < wall - 8 * math.ulp(wall))
+    return shell, mask & ~shell
+
+
+def _bjt_cap_contributions(surface, start_layer_zero_based, direction, params,
+                           width, n_layers, cancel_event=None):
+    wall = float(params.shell_mm)
+    dz = float(params.layer_thickness_mm)
+    if wall <= 0 or dz <= 0 or not surface.any():
+        return []
+    lattice_core.check_cancel(cancel_event)
+    # Across a step the surface lies on the layer face. The first cell
+    # touches it, so its Z gap is zero. Retain a spherical offset at notches.
+    seeds = lattice_core.ndimage.maximum_filter(surface, size=3, mode="constant", cval=0)
+    gap, (y0, y1, x0, _) = lattice_core._surface_distance_crop(
+        seeds, wall, params.dpi_x, params.dpi_y)
+    limit = wall - 8 * math.ulp(wall)
+    contributions = []
+    for step in range(min(n_layers, math.ceil(wall / dz))):
+        lattice_core.check_cancel(cancel_event)
+        target = start_layer_zero_based + direction * step
+        height = step * dz
+        if not 0 <= target < n_layers or height >= limit:
+            break
+        radius = math.sqrt((limit - height) * (limit + height))
+        packed = np.packbits(gap < radius, axis=1)
+        contributions.append((target, y0, y1, x0 // 8, packed))
+    return contributions
+
+
+def _bjt_propagate_cap(z_shells_packed, surface, start_layer_zero_based, direction,
+                       params, width, cancel_event=None):
+    contributions = _bjt_cap_contributions(
+        surface, start_layer_zero_based, direction, params, width, len(z_shells_packed), cancel_event)
+    lattice_core._apply_surface_contributions(z_shells_packed, contributions)
+
+
+def _bjt_shell_backend(dpi_x, dpi_y):
+    return "Numba cell EDT" if dpi_x == dpi_y else "SciPy anisotropic cell EDT"
+
+
+lattice_core.make_shell_and_interior = _bjt_shell_interior
+lattice_core.precise_edt_backend_name = _bjt_shell_backend
+lattice_core._distance_to_surface_mm_stable = _bjt_cell_distance
+lattice_core._surface_shell_contributions_packed = _bjt_cap_contributions
+lattice_core._propagate_horizontal_surface_shell = _bjt_propagate_cap
+
+
 def _bjt_compute_z_cached(images,params,log=None,cancel_event=None,cache_dir=None):
-    """Bound unique-mask jobs; preserve original EDT and horizontal-shell equations."""
+    """Bound unique-mask jobs for the cell-distance shell and horizontal caps."""
     if not images:return [],[],[],(0,0)
     with Image.open(images[0]) as im:w,h=im.size
     workers=_bjt_workers(min(4,params.workers),w*h,64)
@@ -8587,6 +8660,8 @@ def _bjt_compute_z_cached(images,params,log=None,cancel_event=None,cache_dir=Non
         return _AIO_V41_ORIG_COMPUTE_Z_CACHED(images,params,log,cancel_event,cache_dir)
     if cache_dir is None:
         return _AIO_V41_ORIG_COMPUTE_Z_CACHED(images,params,log,cancel_event,cache_dir)
+    if log is not None:
+        log.write(f"쉘 {params.shell_mm:g} mm · 복셀 경계 간 최단거리 기준, 모서리와 단차 포함")
     ids=[_aio_v41_file_identity(p) for p in images]
     lookup={};representatives=[];mapping=[]
     for i,key in enumerate(ids):

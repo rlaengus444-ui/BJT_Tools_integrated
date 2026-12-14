@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.13.5",
+  "suite_version": "1.14.0",
   "tools": [
     {
       "id": "bjt",
@@ -7,8 +7,8 @@
       "description": "3D 모델·슬라이싱 이미지에서 쉘·격자 STL 생성",
       "source": "sources/260914_BJT_model_to_lattice_STL_all_in_one.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\260914_BJT_model_to_lattice_STL_all_in_one.py",
-      "sha256": "a955a80b66bfedc8af2e362e9c7d53c08c704a62104f24058179f0ad75252141",
-      "bytes": 538589,
+      "sha256": "74ed01a10b1085ad95a53cd7e6611be759782d481d88bbf3513d104fcc892551",
+      "bytes": 542220,
       "controller": "App",
       "embedded_base": true
     },
@@ -183,6 +183,16 @@
       "embedded_base": false,
       "sha256": "866bc4236351be9999b9b9b4a65ae8366cea5e0a8f6fba2fdc5ef8ae0826543f",
       "bytes": 29101
+    },
+    {
+      "id": "sem",
+      "label": "SEM 이미지 분석",
+      "description": "명암 경계·분석 영역 설정, 3상 면적비 측정과 누적 Excel 저장",
+      "source": "sources/sem_analysis.py",
+      "controller": "ColorAreaAnalyzerApp",
+      "embedded_base": false,
+      "sha256": "0a02b663ef5eb6d16f044374f6139b31fb34ad97eab70c28104b44ab9aa7186c",
+      "bytes": 192670
     }
   ],
   "dependencies": [
@@ -266,7 +276,7 @@
     {
       "path": "suite_state.py",
       "purpose": "사용자별 전체 도구 입력값 저장 및 복원",
-      "sha256": "6d298766b533d9e111c542265dd1a3f25f5b41122ca289bf2d2478dfff0a271a"
+      "sha256": "d26c38c05b071d57e9fcf8c7e2e966e74919d4c1eae0fdcd9d5cdbc8171098bb"
     },
     {
       "path": "oven_i18n.py",

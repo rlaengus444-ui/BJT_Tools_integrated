@@ -296,7 +296,7 @@ def run(mode, directory):
         for key in app.specs:
             app.mount_tool(key, app.loader.load(key))
         root.update_idletasks()
-        assert len(app.controllers) == len(app.specs) == 15
+        assert len(app.controllers) == len(app.specs) == 16
         assert app.specs['m2_converter']['label'] == '이미지 변환'
         assert app.specs['thermal']['label'] == '오븐 열확산 시뮬레이터'
         assert not any('하나의 공간' in text or '11가지 작업 도구' in text
@@ -305,11 +305,13 @@ def run(mode, directory):
         if mode == 'save':
             from frozen_packing_gui import verify as verify_packing
             from frozen_vld4 import verify as verify_vld4
+            from frozen_sem import verify as verify_sem
             app.select_tool('nesting')
             root.geometry('1400x950+0+0');root.deiconify();root.update()
             checks['packing_inference_and_exports'] = verify_packing(root, app.controllers['nesting'], work / 'packing')
             checks['recoater_simulation'] = _recoater_check(root, app)
             checks['vld4_scan_and_exports'] = verify_vld4(root, app, work / 'vld4')
+            checks['sem_analysis'] = verify_sem(root, app, work / 'sem')
             assert not settings.exists(), 'A fresh verification profile is required'
             checks['native_image_custom_settings'] = _native_image_check(work)
             checks['native_drop_callback'] = _drop_check(root, app.controllers['chitu_checker'], work)
@@ -333,6 +335,9 @@ def run(mode, directory):
             assert recoater.aor_panel.fields['run_speed'].get() == '205.5'
             assert recoater.direction.get() == 'front_to_rear' and recoater.compare_view.get() == 'overlay'
             assert recoater.aor_panel.calibration_open.get()
+            sem = app.controllers['sem']
+            assert sem.image_data is None and not sem.results and not sem.batch_results
+            assert sem.attach_analysis_images_var.get() and sem.class_name_vars[0].get() == '탄소'
             vld4 = app.controllers['vld4']
             assert vld4.scan is None and vld4.enabled_axes() == ('X', 'Z')
             assert vld4.reference.tolist() == [[0, -1, 0], [1, 0, 0], [0, 0, 1]]

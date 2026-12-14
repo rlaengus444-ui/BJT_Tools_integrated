@@ -16,6 +16,7 @@ IR_LOG_SAVE_REF = 'refs/heads/deliver/ir-log-save-1.13.2'
 IR_CONTINUITY_REF = 'refs/heads/deliver/ir-continuity-1.13.3'
 IR_RUST_REF = 'refs/heads/deliver/ir-rust-1.13.4'
 SHELL_PRINTING_REF = 'refs/heads/deliver/shell-printing-1.13.5'
+SEM_REF = 'refs/heads/deliver/sem-1.14.0'
 M2_RELEASE_REFS = {
     M2_RELEASE_REF: '1.12.1',
     M2_PATCH_REF: '1.12.2',
@@ -23,6 +24,7 @@ M2_RELEASE_REFS = {
     IR_CONTINUITY_REF: '1.13.3',
     IR_RUST_REF: '1.13.4',
     SHELL_PRINTING_REF: '1.13.5',
+    SEM_REF: '1.14.0',
 }
 RELEASE_REFS = {
     'refs/heads/feature/recoater-simulator-1.11.0': '1.11.0',
@@ -60,6 +62,8 @@ def m2_release_id(tag_name, commit, run_id):
     evaluation = 'IR 피드백 평가판' if version in ('1.12.2', '1.13.2', '1.13.3', '1.13.4') else 'M2 IR 피드백 평가판'
     if version == '1.13.5':
         evaluation = 'Shell Printing 평가판'
+    if version == '1.14.0':
+        evaluation = 'SEM 이미지 분석과 쉘 두께 개선 평가판'
     title = f'BJT 통합프로그램 {version} · {evaluation}'
     update = (
         'M1·M2·S3 입력란에 포커스가 있어도 Sequences 화면으로 전환하고 IR 설정을 저장합니다. '
@@ -130,6 +134,16 @@ def m2_release_id(tag_name, commit, run_id):
             '원본은 별도로 보관하세요. 교체는 작업용 복사본에서 진행하고, '
             '배치와 겹치기 결과는 입력과 다른 폴더에 저장하세요. 실제 장비 출력은 시험하지 않았습니다.\n\n'
         )
+    if version == '1.14.0':
+        intro = 'SEM 이미지 분석을 추가하고 모서리와 단차의 쉘 두께 계산을 개선했습니다.\n\n'
+        update = (
+            '- **SEM 이미지 분석**에서 8·16비트 이미지를 열고 명암 경계와 분석 영역을 지정합니다. '
+            '세 구간의 면적비를 계산하고 현재·누적 결과와 분석 이미지를 XLSX로 저장합니다.\n'
+            '- **모델·격자·STL**은 복셀 경계 간 최단거리로 쉘을 계산합니다. '
+            '오목한 모서리와 층간 단차에 필요한 복셀을 통째로 남겨 벽 두께를 확보합니다. '
+            '해상도에 따라 벽이 조금 두꺼워지거나 좁은 내부 공간이 채워질 수 있습니다.\n\n'
+        )
+        verification = '합성 이미지와 모델로 검증했습니다. 출력물의 실제 벽 두께는 별도 측정이 필요합니다.\n\n'
     notes = (
         f'{intro}{update}'
         f'Windows 10·11 64비트에서는 `BJT_{version}_Windows_x64.zip`을 새 폴더에 모두 풀고 '

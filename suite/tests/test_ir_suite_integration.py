@@ -29,7 +29,7 @@ from suite_loader import read_manifest, verify_sources
 
 
 NON_IR_SOURCE_HASHES = {
-    'bjt': 'a955a80b66bfedc8af2e362e9c7d53c08c704a62104f24058179f0ad75252141',
+    'bjt': '74ed01a10b1085ad95a53cd7e6611be759782d481d88bbf3513d104fcc892551',
     'arrange': '3ecc01d9da1cf34572205b0ca4e3f38eeef1660d5c68da0a8c13292044b56d6d',
     'overlay': 'fbb487cd477b06122dfaf954ea80f41117f4a14d03e1da31bd35588ccbe58c88',
     'exchanger': 'ec899a70fd327452f95dc3931fe49e438e4d9b0ff13887c816428450b63c6ea7',
@@ -48,7 +48,7 @@ NON_IR_SOURCE_HASHES = {
 class ResourceAndNamespaceTests(unittest.TestCase):
     def test_non_ir_sources_match_reviewed_hashes(self):
         tools = {item['id']: item for item in read_manifest()['tools']}
-        self.assertEqual(set(tools), set(NON_IR_SOURCE_HASHES) | {'ir_feedback', 'recoater', 'vld4'})
+        self.assertEqual(set(tools), set(NON_IR_SOURCE_HASHES) | {'ir_feedback', 'recoater', 'vld4', 'sem'})
         for key, checksum in NON_IR_SOURCE_HASHES.items():
             with self.subTest(tool=key):
                 path = ROOT / tools[key]['source']

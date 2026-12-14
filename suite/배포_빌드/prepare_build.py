@@ -131,7 +131,7 @@ runtime_distributions = ('numpy', 'scipy', 'Pillow', 'scikit-image', 'trimesh', 
     'rtree', 'opencv-python', 'tkinterdnd2', 'vtk', 'matplotlib', 'tifffile', 'pypng', 'imagecodecs',
     'networkx', 'ImageIO', 'lazy-loader', 'packaging', 'contourpy', 'cycler', 'fonttools', 'kiwisolver',
     'pyparsing', 'python-dateutil', 'six', 'PyInstaller', 'manifold3d', 'python-fcl', 'plotly', 'narwhals',
-    'cadquery-ocp', 'zstandard', 'defusedxml')
+    'cadquery-ocp', 'zstandard', 'defusedxml', 'et_xmlfile', 'openpyxl')
 for name in runtime_distributions:
     distribution = importlib.metadata.distribution(name)
     entries = []
