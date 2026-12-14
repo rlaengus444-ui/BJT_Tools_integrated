@@ -118,6 +118,32 @@ def exercise_edge_rows(module, backend):
     return True
 
 
+def exercise_slices():
+    from io import BytesIO
+    from PIL import Image
+    from ir_feedback import slice_data as sd
+    result = {}
+    config = sd.SliceConfig(1.75, 100, 120, False, 73)
+    for fmt in ('PNG', 'BMP'):
+        img = Image.frombytes('RGB', (37, 23), bytes(i * 71 % 256 for i in range(37 * 23 * 3)))
+        stream = BytesIO()
+        img.save(stream, fmt)
+        raw = stream.getvalue()
+        geometry = (img.size, *sd._circle(*img.size, config))
+        with Image.open(BytesIO(raw)) as check:
+            native = sd.slice_native.measure(raw, check, config, geometry)
+        fn = sd.slice_native.backend
+        try:
+            sd.slice_native.backend = lambda: None
+            reference, _ = sd._measure(raw, config, geometry)
+        finally:
+            sd.slice_native.backend = fn
+        if native != reference or sd._measure(raw, config, geometry)[0] != reference:
+            raise RuntimeError('IR native decode or coverage mismatch ' + fmt)
+        result[fmt.lower()] = True
+    return dict(result, parity=True)
+
+
 def exercise_ir(expected_path, root):
     """Read an owned synthetic job through the production reader, without a UI."""
     from ir_feedback import csv_source as source
@@ -241,6 +267,7 @@ def run(base):
             if usage != rust_usage:
                 raise RuntimeError('Forced Python fixtures unexpectedly called Rust')
             cases = compare_fixtures(rust, python)
+            slices = exercise_slices()
             ir_parser = exercise_ir(expected_path, Path(directory) / 'ir')
     finally:
         for name, original in originals.items():
@@ -252,7 +279,7 @@ def run(base):
     return {'passed': True, 'frozen': True, 'commit': os.environ.get('BJT_RELEASE_COMMIT'),
             'native': native, 'backend_path': str(backend.path), 'can_pack_grid': True,
             'missing_dll_rejected': rejected, 'native_calls': rust_usage,
-            'ir_parser': ir_parser, 'overlay': overlay, 'edge_rows_parity': edge_rows_parity,
+            'slices': slices, 'ir_parser': ir_parser, 'overlay': overlay, 'edge_rows_parity': edge_rows_parity,
             'parity': True, 'fixture_count': len(cases), 'cases': cases,
             'rust_fixtures': rust, 'python_fixtures': python,
             'source_manifest_sha256': digest(base / 'source_manifest.json'),

@@ -1,0 +1,42 @@
+name: IR slice native parity and timing
+'on':
+  push:
+    branches: [verify/ir-slices-perf-1.14.1]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      RUSTUP_TOOLCHAIN: '1.99.1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 6dacb29e8d62b1dc25c6a846b16e4f59dc0072de
+          path: reference114
+          sparse-checkout: |
+            suite/ir_feedback
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Check native decode, single-pass metrics and production layer ordering
+        shell: pwsh
+        run: |
+          python -m pip install --only-binary=:all: Pillow==12.3.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup toolchain install 1.99.1 --profile minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --offline --locked --manifest-path suite/native/bjt_mesh_native/Cargo.toml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python suite/native/build_bjt_mesh_native.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:BJT_RELEASE_COMMIT = $env:GITHUB_SHA
+          python -m unittest discover -s suite/tests -p 'test_ir_slice_native.py' -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python verification/ir-integration/slice_benchmark.py reference114/suite/ir_feedback/slice_data.py
