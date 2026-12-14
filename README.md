@@ -1,24 +1,26 @@
 # BJT 통합도구
 
-Windows 10·11 64비트에서 16개 도구를 한 창으로 실행합니다. 1.14.0에는 SEM 이미지 분석을 추가하고 모델·격자·STL의 모서리와 단차에서 쉘이 얇아지는 문제를 수정했습니다. [1.14.0 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.14.0) · [1.9.2 안정판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)
+Windows 10·11 64비트에서 16개 도구를 한 창으로 실행합니다. 1.14.1은 IR 피드백제어의 슬라이싱 분석 속도를 개선합니다. 일반 PNG·비압축 BMP의 픽셀 복원과 도포율 집계에 Rust를 사용하고, CPU와 이미지 크기에 따라 최대 6개 층을 함께 처리합니다. 지원하지 않는 인코딩은 기존 Pillow 경로를 유지합니다. [1.14.1 평가판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.14.1) · [1.9.2 안정판](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.9.2)
+
+[Windows에서 합성 슬라이싱 ZIP으로 비교한 결과](https://github.com/rlaengus444-ui/BJT_Tools_integrated/actions/runs/49252912974)에서 PNG 120층과 BMP 64층의 계산값과 CSV가 1.14.0과 일치했습니다. 처리 시간은 PC 사양과 이미지 형식에 따라 달라집니다.
 
 ## 실행
 
-[Windows EXE ZIP · 1.14.0 평가판 다운로드](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.14.0/BJT_1.14.0_Windows_x64.zip)를 새 폴더에 모두 압축 해제한 뒤 `BJT_통합프로그램.exe`를 실행하세요. Python은 따로 설치하지 않아도 됩니다. 같은 위치의 파일과 `_internal` 폴더를 모두 유지합니다. 이미지 회복제어 내장 Excel 모드에는 **Microsoft Excel 데스크톱**이 필요합니다.
+[Windows EXE ZIP · 1.14.1 평가판 다운로드](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.14.1/BJT_1.14.1_Windows_x64.zip)를 새 폴더에 모두 압축 해제한 뒤 `BJT_통합프로그램.exe`를 실행하세요. Python은 따로 설치하지 않아도 됩니다. 같은 위치의 파일과 `_internal` 폴더를 모두 유지합니다. 이미지 회복제어 내장 Excel 모드에는 **Microsoft Excel 데스크톱**이 필요합니다.
 
-[SHA256SUMS.txt](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.14.0/SHA256SUMS.txt)로 다운로드 파일을 확인할 수 있습니다.
+[SHA256SUMS.txt](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.14.1/SHA256SUMS.txt)로 다운로드 파일을 확인할 수 있습니다.
 
 **쉘 두께 설정**  내부에 비울 공간을 정할 때 복셀 경계 사이의 최단거리를 사용합니다. 설정값을 확보하려고 복셀을 통째로 남기므로 해상도에 따라 벽이 조금 두꺼워지거나 좁은 공간이 채워질 수 있습니다.
 
 **Shell Printing 파일 보호**  원본을 별도로 보관하고 작업용 복사본을 사용하세요. 슬라이스 교체 시 두 입력 폴더를 분리하고, STL 변환·배치·합성 결과는 새 빈 폴더에 저장하세요.
 
-1.14.0 통합 소스판은 [단일 소스 실행기](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.14.0/BJT_1.14.0_standalone.pyw)에서 실행할 수 있습니다. Python 3.12 x64를 선택하며 첫 실행에 고정 패키지를 설치합니다. [전체 소스 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.14.0/BJT_1.14.0_source.zip)과 [설명서 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.14.0/BJT_1.14.0_manual.zip)도 제공합니다. 단독 배치 참고본은 [standalone](standalone/)에 별도로 보관합니다.
+1.14.1 통합 소스판은 [단일 소스 실행기](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.14.1/BJT_1.14.1_standalone.pyw)에서 실행할 수 있습니다. Python 3.12 x64를 선택하며 첫 실행에 고정 패키지를 설치합니다. [전체 소스 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.14.1/BJT_1.14.1_source.zip)과 [설명서 ZIP](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.14.1/BJT_1.14.1_manual.zip)도 제공합니다. 단독 배치 참고본은 [standalone](standalone/)에 별도로 보관합니다.
 
-평가판의 통합 소스는 1.14.0 태그에서 확인할 수 있습니다. [1.14.0 통합 소스](https://github.com/rlaengus444-ui/BJT_Tools_integrated/tree/v1.14.0/suite)
+평가판의 통합 소스는 1.14.1 태그에서 확인할 수 있습니다. [1.14.1 통합 소스](https://github.com/rlaengus444-ui/BJT_Tools_integrated/tree/v1.14.1/suite)
 
 리코터 시뮬레이터에서 피딩 방향을 고릅니다. 뒤 → 앞 피딩을 마치면 앞 → 뒤 복귀 중에 스프래딩롤러가 먼저 분말을 펴고 컴팩팅롤러가 뒤따라 누릅니다. 앞 → 뒤 피딩은 한 번의 주행에서 토출·스프래딩·컴팩팅을 순서대로 진행합니다. AOR 시험·운전 속도 220 mm/s, 토출 두께 2 mm, 분말 안식각 45°, 두 롤러 지름 20 mm, 축 간격 46 mm가 기본값입니다. 세 그래프에서 커서 좌표와 곡선값을 확인할 수 있습니다. 프로그램을 다시 열면 마지막 입력과 그래프 설정이 복원됩니다. 화면 예시는 파형을 보기 쉽게 피딩롤러를 2 RPM으로 설정했습니다. [화면 예시](verification/recoater-1.12.0/recoater-preview.png) · [Windows 검증 기록](https://github.com/rlaengus444-ui/BJT_Tools_integrated/actions/runs/45609232396)
 
-IR 피드백 제어에서 M2를 선택하면 바탕화면 `Monitoring`의 현재 런 CSV에서 새 완료 층의 `T_recoating`을 읽고 다음 층의 `Heating output`을 계산합니다. M2에서 계산값이 0.3% 미만이면 기존 출력 설정을 유지합니다. 실제 M2에서는 창 식별과 설정 조회를 확인했고, 출력 저장은 모의 Windows 컨트롤러로 검증했습니다. IR의 실제 장비 적용과 최종 제어 알고리즘 승인은 보류 상태입니다.
+IR 피드백 제어에서 M2를 선택하면 바탕화면 `Monitoring`의 현재 런 CSV에서 새 완료 층의 `T_recoating`을 읽고 다음 층의 `Heating output`을 계산합니다. M2에서 계산값이 0.3% 미만이면 기존 출력 설정을 유지합니다. 이전 버전의 실제 M2에서는 창 식별과 설정 조회를 확인했고, 출력 저장은 모의 Windows 컨트롤러로 검증했습니다. IR의 실제 장비 적용과 최종 제어 알고리즘 승인은 보류 상태입니다.
 
 팀드라이브에는 단일 Python 실행 소스를 보관합니다. [팀드라이브 코드 폴더](https://drive.google.com/drive/folders/1ffXj9JWRcAyPcOwZdqnlgoKYIwc7ZDvp)
 
