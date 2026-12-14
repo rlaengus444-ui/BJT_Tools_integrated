@@ -88,7 +88,7 @@ def build_native(output, reports, environment):
     run(['cargo', 'test', '--offline', '--locked', '--manifest-path',
          SOURCE / 'native/bjt_mesh_native/Cargo.toml', '--target', TARGET],
         SOURCE, environment, reports / 'rust-cargo-test.log')
-    rust_tests = 14
+    rust_tests = 17
     if f'test result: ok. {rust_tests} passed; 0 failed; 0 ignored;' not in (reports / 'rust-cargo-test.log').read_text(encoding='utf-8'):
         raise RuntimeError(f'Expected all {rust_tests} native Rust unit tests without skips')
     run([sys.executable, SOURCE / 'native/build_bjt_mesh_native.py', '--target', TARGET],

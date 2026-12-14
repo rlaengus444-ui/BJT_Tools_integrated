@@ -25,6 +25,7 @@ M2_RELEASE_REFS = {
     IR_RUST_REF: '1.13.4',
     SHELL_PRINTING_REF: '1.13.5',
     SEM_REF: '1.14.0',
+    'refs/heads/deliver/ir-slices-1.14.1': '1.14.1',
 }
 RELEASE_REFS = {
     'refs/heads/feature/recoater-simulator-1.11.0': '1.11.0',
@@ -64,6 +65,8 @@ def m2_release_id(tag_name, commit, run_id):
         evaluation = 'Shell Printing 평가판'
     if version == '1.14.0':
         evaluation = 'SEM 이미지 분석과 쉘 두께 개선 평가판'
+    if version == "1.14.1":
+        evaluation = "IR 슬라이싱 이미지 분석 개선 평가판"
     title = f'BJT 통합프로그램 {version} · {evaluation}'
     update = (
         'M1·M2·S3 입력란에 포커스가 있어도 Sequences 화면으로 전환하고 IR 설정을 저장합니다. '
@@ -144,6 +147,12 @@ def m2_release_id(tag_name, commit, run_id):
             '해상도에 따라 벽이 조금 두꺼워지거나 좁은 내부 공간이 채워질 수 있습니다.\n\n'
         )
         verification = '합성 이미지와 모델로 검증했습니다. 출력물의 실제 벽 두께는 별도 측정이 필요합니다.\n\n'
+    if version == '1.14.1':
+        intro = 'IR 피드백제어에서 슬라이싱 이미지 분석 속도를 개선했습니다.\n\n'
+        update = ('- 일반 PNG와 비압축 BMP의 픽셀 복원과 중앙·전체 도포율 집계에 Rust를 사용합니다.\n'
+                  '- 이미지 크기와 CPU에 따라 최대 6개 층을 동시에 분석합니다. 결과 순서와 Excel 계산은 유지합니다.\n'
+                  '- 지원 범위 밖의 이미지는 기존 Pillow 경로로 처리합니다. ZIP 압축 해제는 기존 방식을 유지합니다.\n\n')
+        verification = '합성 이미지로 기존 계산과 대조했습니다. 실제 장비 제어는 변경하거나 시험하지 않았습니다.\n\n'
     notes = (
         f'{intro}{update}'
         f'Windows 10·11 64비트에서는 `BJT_{version}_Windows_x64.zip`을 새 폴더에 모두 풀고 '

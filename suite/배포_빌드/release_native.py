@@ -18,6 +18,7 @@ EXPORTS = frozenset((
     'bjt_mesh_triangle_pack_abi_version', 'bjt_mesh_pack_grid_triangles',
     'bjt_mesh_edge_rows_abi_version', 'bjt_mesh_build_edge_rows',
     'bjt_overlay_abi_version', 'bjt_overlay_reduce_u8',
+    'bjt_slice_abi_version', 'bjt_slice_measure',
     'bjt_ir_abi_version', 'bjt_ir_record_time', 'bjt_ir_log_spans', 'bjt_ir_csv_ends',
 ))
 
@@ -109,6 +110,8 @@ def require_probe(report, proof, *, commit, manifest_sha256, executable_sha256):
             or overlay.get('pixels') != OVERLAY_SHAPE[0] * OVERLAY_SHAPE[1] * len(OVERLAY_OPS)
             or overlay.get('calls') != dict.fromkeys(OVERLAY_OPS, 1)):
         raise RuntimeError('Frozen overlay calls and exact pixel parity are required')
+    if report.get('slices') != {'png': True, 'bmp': True, 'parity': True}:
+        raise RuntimeError('Frozen IR slice decoder and parity proof required')
     ir = report.get('ir_parser', {})
     if (ir.get('abi_version') != 1 or ir.get('parity') is not True
             or ir.get('rows') != IR_ROWS or ir.get('repetitions') != IR_REPETITIONS

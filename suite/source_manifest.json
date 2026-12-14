@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.14.0",
+  "suite_version": "1.14.1",
   "tools": [
     {
       "id": "bjt",
@@ -736,10 +736,20 @@
     {
       "path": "ir_feedback/slice_data.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "9d40401385303da4b56208caf4ed16baf6a2980e2d56e5bc10204ee8765007c3",
+      "sha256": "b8fffeff547f8efb0cfeb1057cb6ac6bb29f9c44a0be22a3a0bbf94224dba031",
       "tools": [
         "ir_feedback"
-      ]
+      ],
+      "bytes": 15627
+    },
+    {
+      "path": "ir_feedback/slice_native.py",
+      "purpose": "IR 피드백 · 슬라이싱 이미지 처리",
+      "sha256": "8a1013b6619c7421cecfc4861c5a38206b166fe3fe209703ed2ac37ef63bec69",
+      "tools": [
+        "ir_feedback"
+      ],
+      "bytes": 4642
     },
     {
       "path": "ir_feedback/slice_panel.py",
