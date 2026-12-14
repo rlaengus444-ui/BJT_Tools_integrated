@@ -268,7 +268,7 @@ def main():
         skips = [{'test': item.get('name'), 'reason': item.find('skipped').get('message', '')}
                  for item in xml.iter('testcase') if item.find('skipped') is not None]
         if any(not allowed_source_skip(item) for item in xml.iter('testcase') if item.find('skipped') is not None):
-            raise RuntimeError('Unexpected native Windows test skip; see source-tests.xml')
+            raise RuntimeError('Unexpected native Windows test skip; see source-tests.xml: ' + repr(skips))
         summary['checks']['full_source_suite'] = {'passed': True, 'skips': skips}
         upstream_report = reports / 'ir-upstream-tests.json'
         run([sys.executable, REPOSITORY / 'verification/ir-integration/run_upstream_tests.py',
