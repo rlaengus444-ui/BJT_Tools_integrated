@@ -2,7 +2,12 @@
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor, Future
+import ctypes
+import os
 import csv
+from . import slice_native
 import hashlib
 import io
 import json
@@ -140,12 +145,16 @@ def _circle(width, height, config):
     y0, y1 = max(0, math.ceil(height / 2 - ry - .5)), min(height - 1, math.floor(height / 2 + ry - .5))
     mask = Image.new('L', (x1 - x0 + 1, y1 - y0 + 1), 0)
     draw = ImageDraw.Draw(mask)
+    spans = (ctypes.c_uint32 * (height * 2))() if height <= 1_000_000 else None
+    mask._ir_spans = spans
     for y in range(y0, y1 + 1):
         dy = (y + .5 - height / 2) * 25.4 / config.dpi_y
         half = math.sqrt(max(0., config.radius_mm**2 - dy**2)) * config.dpi_x / 25.4
         left, right = math.ceil(width / 2 - half - .5 - 1e-10), math.floor(width / 2 + half - .5 + 1e-10)
         left, right = max(x0, left), min(x1, right)
         if left <= right:
+            if spans is not None:
+                spans[y*2], spans[y*2+1] = left, right + 1
             draw.line((left - x0, y - y0, right - x0, y - y0), fill=255)
     pixels = sum(mask.histogram()[1:])
     if not pixels:
@@ -169,6 +178,9 @@ def _measure(data, config, geometry=None):
             geometry = ((width, height), *_circle(width, height, config))
         elif geometry[0] != (width, height):
             raise ValueError('슬라이싱 이미지의 픽셀 크기가 서로 다릅니다.')
+        native = slice_native.measure(data, image, config, geometry)
+        if native is not None:
+            return native, geometry
         alpha = None
         if 'A' in image.getbands() or 'transparency' in image.info:
             rgba = image.convert('RGBA')
@@ -188,11 +200,76 @@ def _measure(data, config, geometry=None):
         return (center, mean, total, pixels, width, height), geometry
 
 
+def _workers(width, height):
+    # Allow for decoder scratch, Pillow fallback, source bytes and temporary copies.
+    # A single very large frame always runs alone.
+    cost = 24 * width * height + 8 * 1024**2
+    return max(1, min(6, os.cpu_count() or 1, (512 * 1024**2) // cost))
+
+
+def _frames(mapped, read, config, cancel):
+    """One ordered reader owns ZIP/CRC and FIFO. Only bounded measurements overlap."""
+    geometry = None
+    workers = 1
+    pending = deque()
+    cache = {}
+    pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix='IR-slice')
+
+    def take():
+        _cancel(cancel)
+        layer, name, key, job = pending.popleft()
+        values, _ = job.result()
+        _cancel(cancel)
+        return layer, name, key, values
+
+    try:
+        for layer, name in mapped:
+            _cancel(cancel)
+            try:
+                data = read(name)
+                if len(data) > MAX_IMAGE_BYTES:
+                    raise ValueError('개별 이미지가 256 MiB를 초과했습니다.')
+                key = hashlib.sha256(data).hexdigest()
+            except Exception:
+                # An earlier bad layer or progress cancellation takes precedence.
+                while pending:
+                    yield take()
+                _cancel(cancel)
+                raise
+            job = cache.get(key)
+            if job is None:
+                threaded = (geometry is not None and workers > 1
+                            and len(data) <= 4 * geometry[0][0] * geometry[0][1] + 1024**2
+                            and data.startswith((b'BM', b'\x89PNG\r\n\x1a\n')))
+                if threaded:
+                    job = pool.submit(_measure, data, config, geometry)
+                else:
+                    while pending:
+                        yield take()
+                    _cancel(cancel)
+                    values, geometry = _measure(data, config, geometry)
+                    workers = _workers(*geometry[0])
+                    job = Future()
+                    job.set_result((values, geometry))
+                if len(cache) >= MAX_MEASUREMENT_CACHE_ENTRIES:
+                    del cache[next(iter(cache))]
+                cache[key] = job
+            del data
+            pending.append((layer, name, key, job))
+            if len(pending) >= workers:
+                yield take()
+        while pending:
+            yield take()
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
 def analyze(paths, config, *, cancel=None, progress=None):
-    """ZIP or explicit file list. One image in memory; publish only a full dataset."""
+    """ZIP or explicit file list. Bounded ordered queue; publish only a full dataset."""
     paths = tuple(map(str, paths))
     if not paths:
         raise ValueError('ZIP 또는 이미지 파일을 선택하세요.')
+    frames = None
     archive = None
     try:
         if len(paths) == 1 and Path(paths[0]).suffix.lower() == '.zip':
@@ -228,22 +305,11 @@ def analyze(paths, config, *, cancel=None, progress=None):
                 with open(name, 'rb') as stream:
                     return read_bounded(stream, MAX_IMAGE_BYTES)
         mapped = _mapping(names, config)
-        records = []; geometry = None; previous_layer = None; powder_run = 0
-        measurements = {}
+        records = []; previous_layer = None; powder_run = 0
         metadata = dict(vars(config))
         digest = hashlib.sha256(json.dumps(metadata, sort_keys=True).encode())
-        for index, (layer, name) in enumerate(mapped):
-            _cancel(cancel)
-            data = read(name)
-            if len(data) > MAX_IMAGE_BYTES:
-                raise ValueError('개별 이미지가 256 MiB를 초과했습니다.')
-            file_hash = hashlib.sha256(data).hexdigest()
-            values = measurements.get(file_hash)
-            if values is None:
-                values, geometry = _measure(data, config, geometry)
-                if len(measurements) >= MAX_MEASUREMENT_CACHE_ENTRIES:
-                    del measurements[next(iter(measurements))]
-                measurements[file_hash] = values
+        frames = _frames(mapped, read, config, cancel)
+        for index, (layer, name, file_hash, values) in enumerate(frames):
             _cancel(cancel)
             if layer != (previous_layer or 0) + 1:
                 powder_run = 0
@@ -258,5 +324,7 @@ def analyze(paths, config, *, cancel=None, progress=None):
     except zipfile.BadZipFile as exc:
         raise ValueError('손상된 ZIP 파일입니다.') from exc
     finally:
+        if frames is not None:
+            frames.close()
         if archive is not None:
             archive.close()

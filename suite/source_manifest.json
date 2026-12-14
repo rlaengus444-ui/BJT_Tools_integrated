@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.14.0",
+  "suite_version": "1.14.1",
   "tools": [
     {
       "id": "bjt",
@@ -664,10 +664,11 @@
     {
       "path": "ir_feedback/provenance.json",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "989acef2241f2ab8aea6cd8ce5318627b08adc9324330bf5646975da813e372b",
+      "sha256": "3760a8ad2fde1a1ead82e5323bd11acc344c3787dace435b1ccc063cdcf771d4",
       "tools": [
         "ir_feedback"
-      ]
+      ],
+      "bytes": 15535
     },
     {
       "path": "ir_feedback/random80_validation.json",
@@ -736,10 +737,20 @@
     {
       "path": "ir_feedback/slice_data.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "9d40401385303da4b56208caf4ed16baf6a2980e2d56e5bc10204ee8765007c3",
+      "sha256": "180e4e279b52a205299a6b315a6455d85a93060d34bde91cf57caa40fc91c29c",
       "tools": [
         "ir_feedback"
-      ]
+      ],
+      "bytes": 15661
+    },
+    {
+      "path": "ir_feedback/slice_native.py",
+      "purpose": "IR 피드백 · 슬라이싱 이미지 처리",
+      "sha256": "8a1013b6619c7421cecfc4861c5a38206b166fe3fe209703ed2ac37ef63bec69",
+      "tools": [
+        "ir_feedback"
+      ],
+      "bytes": 4642
     },
     {
       "path": "ir_feedback/slice_panel.py",

@@ -168,12 +168,15 @@ class ReleaseGateTests(unittest.TestCase):
         report = {'passed': True, 'frozen': True, 'commit': 'head', 'native': proof,
             'source_manifest_sha256': 'manifest', 'executable_sha256': 'exe',
             'missing_dll_rejected': True, 'can_pack_grid': True, 'fixture_count': 6, 'parity': True,
+            'slices': dict(png=True, bmp=True, parity=True),
             'ir_parser': ir_result(), 'overlay': overlay_result(), 'edge_rows_parity': True,
             'native_calls': {name: {'success_calls': 2, 'rows': 18}
                              for name in ('sort_count', 'pack_grid_triangles', 'build_edge_rows')}}
         def check(value):
             native.require_probe(value, proof, commit='head', manifest_sha256='manifest', executable_sha256='exe')
         check(report)
+        with self.assertRaisesRegex(RuntimeError, 'slice decoder'):
+            check(dict(report, slices=dict(png=True, bmp=False, parity=True)))
         for key, value in (('commit', 'old'), ('native', {'sha256': 'stale'}),
                            ('executable_sha256', 'old'), ('missing_dll_rejected', False), ('parity', False)):
             with self.subTest(key=key), self.assertRaises(RuntimeError):
@@ -261,6 +264,7 @@ class ProductionInstanceTests(unittest.TestCase):
                     mock.patch.object(probe, 'verify_native', return_value={'sha256': 'dll'}), \
                     mock.patch.object(probe, 'exercise_edge_rows', return_value=True) as execute_rows, \
                     mock.patch.object(probe, 'exercise_overlay', return_value=overlay_result()) as execute_overlay, \
+                    mock.patch.object(probe, 'exercise_slices', return_value=dict(png=True, bmp=True, parity=True)), \
                     mock.patch.object(probe, 'exercise_ir', return_value=ir_result()) as execute_ir, \
                     mock.patch.object(probe.importlib.util, 'spec_from_file_location', return_value=spec), \
                     mock.patch.object(probe.importlib.util, 'module_from_spec', return_value=helper):

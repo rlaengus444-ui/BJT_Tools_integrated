@@ -223,8 +223,14 @@
       "path": "slice_data.py",
       "upstream_sha256": "c9e16e8f95be8bdee1742910bf2d9fd3dd4f90d9460e3a4765714d60cff8f652",
       "namespace_sha256": "c9e16e8f95be8bdee1742910bf2d9fd3dd4f90d9460e3a4765714d60cff8f652",
-      "bytes": 13207,
-      "integrated_sha256": "9d40401385303da4b56208caf4ed16baf6a2980e2d56e5bc10204ee8765007c3"
+      "bytes": 15661,
+      "integrated_sha256": "180e4e279b52a205299a6b315a6455d85a93060d34bde91cf57caa40fc91c29c"
+    },
+    {
+      "path": "slice_native.py",
+      "origin": "local",
+      "bytes": 4642,
+      "integrated_sha256": "8a1013b6619c7421cecfc4861c5a38206b166fe3fe209703ed2ac37ef63bec69"
     },
     {
       "path": "slice_panel.py",
@@ -288,6 +294,8 @@
     "standalone_ir.py": "Workbook/settings selection and close-worker readiness hooks; original defaults preserved.",
     "m2": "M2 uses exact controller identity, its existing production CSV and job log, the M2 Sequence field audit, and the same bounded IR Save transaction. Dispatch rejects M2 settings below the heater-confirmation minimum of 0.3%.",
     "bounded_io.py": "Local bounded file reader for ordinary slicing images and Monitoring CSV.",
-    "rust_parser.py": "Local ctypes binding for the optional Rust IR parser."
+    "rust_parser.py": "Local ctypes binding for the optional Rust IR parser.",
+    "slice_data.py": "Ordered bounded parallel measurements, original per-layer inputs, thresholds, masks, and outputs.",
+    "slice_native.py": "Optional Rust scanline reconstruction and coverage via the bundled DLL; unsupported input uses Pillow."
   }
 }

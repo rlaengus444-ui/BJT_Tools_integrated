@@ -8,6 +8,7 @@ use std::mem::{align_of, size_of};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 mod ir;
+mod slices;
 mod mesh_rows;
 mod overlay;
 
