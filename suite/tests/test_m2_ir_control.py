@@ -28,7 +28,7 @@ from ir_feedback.resilient_adapter import ResilientUiAdapter
 from ir_feedback.sequence_field_audit import (
     SequenceFieldAuditError, _m2_owner_schema, assert_fields_match_persisted, field_bindings,
 )
-from ir_feedback.sequence_persistence import PersistenceUnavailable, capture
+from ir_feedback.sequence_persistence import PersistenceMismatch, PersistenceUnavailable, capture, verify_after
 from ir_feedback.session import SessionOptions, run_ui_session
 from ir_feedback.windows_ui_adapter import WindowsUiAdapter
 
@@ -80,6 +80,118 @@ class FakeNativeProcess:
             self.drain_polls -= 1
             raise subprocess.TimeoutExpired('owned fixture response', timeout)
         return self.stdout, ''
+
+
+class M2OwnerSchemaTests(unittest.TestCase):
+    """Use the production digests with controller key names and synthetic values."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name).resolve()
+        self.target = MachineWindow('M2', 101, 202, 'fixture', str(root / 'Operator.exe'))
+        folder = root / 'Machines' / 'M2' / 'Configs'
+        folder.mkdir(parents=True)
+        owners = {}
+
+        def add(owner, scope, kind, names):
+            for name in names.split():
+                value = 'True' if kind == 'BoolParameter' else '1'
+                owners.setdefault(owner, []).append(dict(Scope=scope, Name=name, Type=kind, Value=value))
+
+        # aa50e5bb, before the optional pre-feed parameter was introduced.
+        add('BJT', 'Printing', 'IntParameter',
+            'AutoCleaningIntervalMins AutoSpittingDrops CarrierGateOpenDurationMs CarrierScrewDurationMs '
+            'CarrierSettlingDurationMs CarrierToHopperDuration CarrierToHopperTrigger CarrierVibratorDurationMs '
+            'CleaningIntervalLayers FoundationHeatingCount FoundationRecoatingCount HopperOpenDuration '
+            'HopperVibratorDuration ImageDetectionHeight ImageDetectionWidth ImageMergeHorizontalOffset '
+            'ImageMergeVerticalOverlap MinRandomizationPx MultiPassCount')
+        add('BJT', 'Printing', 'DoubleParameter',
+            'BiDirCompensationMm DelayAfterPrintingSeconds DelayAfterRecoatingSeconds ExpectedSliceHeight '
+            'ExpectedSliceWidth F_CompactingSpeed F_FeedingSpeed F_PreheatingSpeed FoundationHeatingSpeed '
+            'FoundationTemperature IRHeatingOutputPct IRPreheatDuration ImageDetectionMinimumDifference '
+            'ImageDetectionRoiHeightMax ImageDetectionRoiHeightMin ImageDetectionRoiWidthMax '
+            'ImageDetectionRoiWidthMin LayerThickness MaxRandomizationMm MinimumBinderWeightGrams '
+            'PowderFeederRpm ProductDetectOffset RollerRpm SpreadingRollerRpm X_PrintingSpeed')
+        add('BJT', 'Printing', 'BoolParameter',
+            'CarrierToHopperAuto FoundationHeatingUseHeater1 FoundationHeatingUseHeater2 InvertImage '
+            'PrintOneWayOperation PrintRandomizePixelShift RecoatPass1CompactAndSpread RecoatPass1FeedPowder '
+            'RecoatPass1UseHeater1 RecoatPass1UseHeater2 RecoatPass2CompactAndSpread RecoatPass2FeedPowder '
+            'RecoatPass2UseHeater1 RecoatPass2UseHeater2 UseAutoSpitting UseHopper')
+        add('BJT', 'Printing', 'StringParameter', 'DefaultSliceDirectory')
+        add('BJT', 'GeneralMotion', 'DoubleParameter',
+            'BuildBoxSealAgingAcceleration BuildBoxSealAgingDeceleration BuildBoxSealAgingDownStroke '
+            'BuildBoxSealAgingLayerThickness BuildBoxSealAgingVelocity Z_BuildBoxSealAgingEndPosition '
+            'Z_BuildBoxSealAgingStartPosition')
+        add('BJT', 'GeneralMotion', 'IntParameter',
+            'BuildBoxSealAgingDownPositionDwellMs BuildBoxSealAgingLayerPositionDwellMs '
+            'BuildBoxSealAgingMaximumCycles BuildBoxSealAgingMaximumDurationMinutes')
+        add('BJT', 'GeneralMotion', 'StringParameter', 'ErrorDisplayLanguage')
+        add('GainMPC', 'Connection', 'StringParameter', 'MPCConfigFile PortMPC')
+        add('MachineProfile', 'PrintingMotion', 'DoubleParameter',
+            'F_FeederPass1EndPosition F_FeederPass1StartPosition F_FeederPass2EndPosition '
+            'F_FeederPass2StartPosition F_Heater1Pass1EndPosition F_Heater1Pass1StartPosition '
+            'F_Heater1Pass2EndPosition F_Heater1Pass2StartPosition F_Heater2Pass1EndPosition '
+            'F_Heater2Pass1StartPosition F_Heater2Pass2EndPosition F_Heater2Pass2StartPosition '
+            'F_HopperPosition F_PowderCheckingPosition F_RecoatingPass1EndPosition '
+            'F_RecoatingPass1StartPosition F_RecoatingPass2EndPosition F_RecoatingPass2StartPosition '
+            'F_RollerPass1EndPosition F_RollerPass1StartPosition F_RollerPass2EndPosition '
+            'F_RollerPass2StartPosition X_CleaningPosition X_PrintEffectiveMaxPosition '
+            'X_PrintEffectiveMinPosition X_PrintWindowMaxPosition X_PrintWindowMinPosition '
+            'Y_CleaningEndPosition Y_CleaningStartPosition Y_CleaningVelocity Y_PrintEndPosition '
+            'Y_PrintPass1Position Y_PrintPass2Position')
+        add('MachineProfile', 'GeneralMotion', 'DoubleParameter',
+            'F_FastSpeed F_ReadyPosition F_SoftLimitMax F_SoftLimitMin XYF_JogSpeed X_FastSpeed '
+            'X_IdlePosition X_ReadyPosition X_SoftLimitMax X_SoftLimitMin Y_FastSpeed Y_IdlePosition '
+            'Y_ReadyPosition Y_SoftLimitMax Y_SoftLimitMin Z_BuildBoxDownReleasePosition Z_FastSpeed '
+            'Z_JogSpeed Z_LowermostPosition Z_MinClampPosition Z_SlowSpeed Z_SoftLimitMax '
+            'Z_SoftLimitMin Z_UpClampPosition Z_UppermostPosition')
+        add('MachineProfile', 'GeneralMotion', 'IntParameter', 'Z_ClampActionDelayMs')
+        add('Meteor', 'Printing', 'IntParameter', 'Printhead1Port Printhead2Port Printhead3Port')
+        add('Meteor', 'Connection', 'StringParameter', 'MeteorConfigFile')
+        add('Meteor', 'Connection', 'IntParameter', 'MeteorConnectTimeoutSeconds')
+        add('Scale', 'Connection', 'StringParameter', 'PortCasScale')
+        add('SPR1', 'Connection', 'StringParameter', 'PortHeater1 PortHeater2')
+        add('Thermometer', 'Connection', 'StringParameter', 'PortThermometer')
+        add('TK4S', 'Connection', 'IntParameter', 'Tk4sAddress1 Tk4sAddress2 Tk4sAddress3 Tk4sAddress4')
+        add('WebCamera', 'Connection', 'StringParameter', 'WebCameraName WebCameraResolutionIndex WebCameraUseMaximumResolution')
+        for owner, entries in owners.items():
+            (folder / f'{owner}.parameters.json').write_text(json.dumps(entries), encoding='utf-8')
+        self.bjt = owners['BJT']
+        self.config = folder / 'BJT.parameters.json'
+        self.prefeed = dict(Scope='Printing', Name='PreFeedDurationMs', Type='IntParameter', Value='250')
+        self.fields = {control: 'toggle:1' if kind == 'toggle' else '1'
+                       for control, (_, _, kind) in field_bindings('M2').items()}
+
+    def test_both_layouts_check_every_bound_field_and_preserve_prefeed_across_save(self):
+        self.assertEqual(77, len(self.fields))
+        for duration in (None, '0', '250'):
+            entries = self.bjt if duration is None else self.bjt + [dict(self.prefeed, Value=duration)]
+            self.config.write_text(json.dumps(entries), encoding='utf-8')
+            saved = capture(self.target)
+            assert_fields_match_persisted(self.fields, saved, 'M2')
+            for control, value in self.fields.items():
+                changed = 'toggle:0' if value == 'toggle:1' else '2'
+                with self.subTest(duration=duration, control=control), self.assertRaisesRegex(SequenceFieldAuditError, control):
+                    assert_fields_match_persisted(dict(self.fields, **{control: changed}), saved, 'M2')
+        next(entry for entry in entries if entry['Name'] == 'IRHeatingOutputPct')['Value'] = '2'
+        self.config.write_text(json.dumps(entries), encoding='utf-8')
+        self.assertEqual(saved.non_ir, verify_after(saved, 2, timeout=0).non_ir)
+        entries[-1]['Value'] = '251'
+        self.config.write_text(json.dumps(entries), encoding='utf-8')
+        with self.assertRaises(PersistenceMismatch):
+            verify_after(saved, 2, timeout=0)
+
+    def test_prefeed_does_not_admit_unknown_keys_types_or_invalid_durations(self):
+        for extra in ([dict(self.prefeed, Type='DoubleParameter')], [dict(self.prefeed, Scope='GeneralMotion')],
+                      [self.prefeed, dict(self.prefeed, Name='Unknown')]):
+            self.config.write_text(json.dumps(self.bjt + extra), encoding='utf-8')
+            with self.subTest(extra=extra), self.assertRaisesRegex(SequenceFieldAuditError, r'bjt\.parameters\.json'):
+                assert_fields_match_persisted(self.fields, capture(self.target), 'M2')
+        for value in (None, True, 1, '-1', '1.5', '2147483648'):
+            self.config.write_text(json.dumps(self.bjt + [dict(self.prefeed, Value=value)]), encoding='utf-8')
+            with self.subTest(value=value), self.assertRaisesRegex(SequenceFieldAuditError, 'PreFeedDurationMs'):
+                assert_fields_match_persisted(self.fields, capture(self.target), 'M2')
 
 
 class M2ControlTests(unittest.TestCase):

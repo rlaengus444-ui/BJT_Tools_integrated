@@ -121,6 +121,10 @@ M2_OWNER_SCHEMA = {
     'webcamera.parameters.json': '1ec023b301daafc97b358044e6993b3101bc4bcef42eb5f0784a17d23b67039f',
 }
 
+# BinderJet.Unified cb100b86 adds only Printing/PreFeedDurationMs (IntParameter).
+# It has no Sequences control. Keep it in the full before/after Save comparison.
+M2_PREFEED_BJT_SHA256 = '188efa01547487de1d4a37e1827723d281135dfc161163c98b643f651c308eb1'
+
 # These controls appear in the original SequenceView but are not included in
 # CreateTextBindings/CreateToggleBindings, so Save does not commit their values.
 UNBOUND_FIELDS = frozenset({
@@ -224,10 +228,20 @@ def assert_fields_match_persisted(fields, persisted, machine):
     parameters = _parameter_index(persisted)
     if machine == "M2":
         owners = _m2_owner_schema(persisted.non_ir)
-        if owners != M2_OWNER_SCHEMA:
-            detail = ", ".join(sorted(owner for owner in owners.keys() | M2_OWNER_SCHEMA.keys()
-                                      if owners.get(owner) != M2_OWNER_SCHEMA.get(owner)))
+        expected = M2_OWNER_SCHEMA
+        prefeed = parameters.get(("Printing", "PreFeedDurationMs"))
+        if prefeed is not None:
+            expected = {**expected, "bjt.parameters.json": M2_PREFEED_BJT_SHA256}
+        if owners != expected:
+            detail = ", ".join(sorted(owner for owner in owners.keys() | expected.keys()
+                                      if owners.get(owner) != expected.get(owner)))
             raise SequenceFieldAuditError("M2 저장 설정 파일 구성을 확인해야 합니다. " + detail)
+        if prefeed is not None:
+            # IntParameter.Save writes a canonical invariant Int32 string.
+            value = prefeed[1]
+            if (not isinstance(value, str) or not re.fullmatch(r"0|[1-9][0-9]{0,9}", value)
+                    or int(value) > 2147483647):
+                raise SequenceFieldAuditError("M2 PreFeedDurationMs 저장값을 확인해야 합니다.")
     for field, (scope, name, kind) in bindings.items():
         if field == "textBoxHeatingOutput":
             expected_type, saved = "DoubleParameter", persisted.power

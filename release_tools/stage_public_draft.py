@@ -26,6 +26,7 @@ M2_RELEASE_REFS = {
     SHELL_PRINTING_REF: '1.13.5',
     SEM_REF: '1.14.0',
     'refs/heads/deliver/ir-slices-1.14.1': '1.14.1',
+    'refs/heads/deliver/ir-schema-1.14.2': '1.14.2',
 }
 RELEASE_REFS = {
     'refs/heads/feature/recoater-simulator-1.11.0': '1.11.0',
@@ -153,6 +154,11 @@ def m2_release_id(tag_name, commit, run_id):
                   '- 이미지 크기와 CPU에 따라 최대 6개 층을 동시에 분석합니다. 결과 순서와 Excel 계산은 유지합니다.\n'
                   '- 지원 범위 밖의 이미지는 기존 Pillow 경로로 처리합니다. ZIP 압축 해제는 기존 방식을 유지합니다.\n\n')
         verification = '합성 이미지로 기존 계산과 대조했습니다. 실제 장비 제어는 변경하거나 시험하지 않았습니다.\n\n'
+    if version == '1.14.2':
+        intro = 'M2에서 사전 공급 시간 항목이 추가된 설정을 읽을 때 IR 피드백이 설정 확인 단계에서 대기하던 문제를 수정했습니다.\n\n'
+        update = ('기존 설정 구성과 Printing/PreFeedDurationMs 정수 항목이 추가된 구성을 지원합니다. '
+                  '다른 미확인 구성과 저장되지 않은 화면 편집값은 계속 검사합니다.\n\n')
+        verification = '설정 호환성과 오류 차단을 오프라인으로 검증했습니다. 실제 장비의 가열 출력 적용은 별도 확인이 필요합니다.\n\n'
     notes = (
         f'{intro}{update}'
         f'Windows 10·11 64비트에서는 `BJT_{version}_Windows_x64.zip`을 새 폴더에 모두 풀고 '

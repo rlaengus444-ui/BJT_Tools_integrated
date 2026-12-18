@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.14.1",
+  "suite_version": "1.14.2",
   "tools": [
     {
       "id": "bjt",
@@ -705,7 +705,7 @@
     {
       "path": "ir_feedback/sequence_field_audit.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "0655e4e0579f92849d22caf9b32eecd952f8239e80827220eb58f3527d1804d6",
+      "sha256": "45059fabac9eefb5d131e365ac5f866d9f1a40f87c04daf68b7c25ed4be9eb69",
       "tools": [
         "ir_feedback"
       ]
