@@ -664,7 +664,7 @@
     {
       "path": "ir_feedback/provenance.json",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "3760a8ad2fde1a1ead82e5323bd11acc344c3787dace435b1ccc063cdcf771d4",
+      "sha256": "e10c444151f69a8343b0d38b651c59a74f879142ef905a7cd1f10eb99744661d",
       "tools": [
         "ir_feedback"
       ],
