@@ -69,18 +69,19 @@ def stage_optional_native(source, stage, platform):
 
 stage_optional_native(SOURCE, STAGE, sys.platform)
 # Only product documents join the embedded runtime; QA reports stay with the build.
-PRODUCT_DOCUMENTS = {'사용_안내.txt', 'CHITU_THIRD_PARTY_NOTICES.md'}
+PRODUCT_DOCUMENTS = {'사용_안내.txt', 'CHITU_THIRD_PARTY_NOTICES.md', 'sem-requirements.txt'}
 for path in SOURCE.iterdir():
     if path.is_file() and (path.suffix.lower() in ('.py', '.pyw', '.json') or
                            path.name in PRODUCT_DOCUMENTS):
         shutil.copy2(path, STAGE / path.name)
-for name in ('sources', 'manuals', 'chitu_overlap', 'powdernest', 'powdernest_native', 'ir_feedback'):
+for name in ('sources', 'manuals', 'chitu_overlap', 'powdernest', 'powdernest_native', 'ir_feedback', 'bjt_vld4'):
     shutil.copytree(SOURCE / name, STAGE / name, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.nbi', '*.nbc'))
 # Development-only, opt-in frozen verification. These fixtures create files in
 # a fresh temporary folder; they never load the original desktop applications.
 validation = STAGE / 'frozen_validation'
 validation.mkdir(exist_ok=True)
+shutil.copy2(SOURCE / 'tests' / 'studio_sem_verify.py', validation)
 helpers = {'slice_fixtures.py': HERE.parent / 'integration/slices/regression_suite.py',
            'bjt_fixtures.py': HERE.parent / 'integration/bjt/pipeline_fixtures.py',
            'thermal_fixtures.py': HERE.parent / 'integration/thermal/thermal_parity.py'}
@@ -130,7 +131,8 @@ inventory.append({'distribution': 'CPython', 'version': sys.version.split()[0],
 runtime_distributions = ('numpy', 'scipy', 'Pillow', 'scikit-image', 'trimesh', 'shapely', 'numba', 'llvmlite',
     'rtree', 'opencv-python', 'tkinterdnd2', 'vtk', 'matplotlib', 'tifffile', 'pypng', 'imagecodecs',
     'networkx', 'ImageIO', 'lazy-loader', 'packaging', 'contourpy', 'cycler', 'fonttools', 'kiwisolver',
-    'pyparsing', 'python-dateutil', 'six', 'PyInstaller', 'manifold3d', 'python-fcl', 'plotly', 'narwhals', 'cadquery-ocp')
+    'pyparsing', 'python-dateutil', 'six', 'PyInstaller', 'manifold3d', 'python-fcl', 'plotly', 'narwhals',
+    'cadquery-ocp', 'zstandard', 'defusedxml', 'et_xmlfile', 'openpyxl')
 for name in runtime_distributions:
     distribution = importlib.metadata.distribution(name)
     entries = []
@@ -212,7 +214,9 @@ def inspect(tree):
             if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                 imports.add(node.args[0].value)
 
-for path in list(STAGE.glob('*.py')) + list((STAGE / 'sources').glob('*.py')) + list((STAGE / 'chitu_overlap').rglob('*.py')) + list((STAGE / 'powdernest').rglob('*.py')) + list((STAGE / 'ir_feedback').rglob('*.py')):
+package_paths = (path for name in ('chitu_overlap', 'powdernest', 'ir_feedback', 'bjt_vld4')
+                 for path in (STAGE / name).rglob('*.py'))
+for path in (*STAGE.glob('*.py'), *(STAGE / 'sources').glob('*.py'), *package_paths):
     tree = ast.parse(path.read_text(encoding='utf-8-sig'))
     inspect(tree)
     for node in tree.body:

@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.12.1",
+  "suite_version": "1.15.0",
   "tools": [
     {
       "id": "bjt",
@@ -7,8 +7,8 @@
       "description": "3D 모델·슬라이싱 이미지에서 쉘·격자 STL 생성",
       "source": "sources/260914_BJT_model_to_lattice_STL_all_in_one.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\260914_BJT_model_to_lattice_STL_all_in_one.py",
-      "sha256": "ab9bdb6771c8c42752e38280df87b97edc76884e53644ab212467247b8099372",
-      "bytes": 538331,
+      "sha256": "3c7bdfe680b93b3d90032438242d43c51cafc06a8050ea88a35bcdd76ca92fc1",
+      "bytes": 543146,
       "controller": "App",
       "embedded_base": true
     },
@@ -18,8 +18,8 @@
       "description": "이미지·STL 배치, 이동·회전·복제 및 레이어 합성",
       "source": "sources/slicing arrange.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\slicing arrange.py",
-      "sha256": "e642a123eeba3a8664d79a1167883f4561f181496e2f1767fccdf3274c69ea8d",
-      "bytes": 111281,
+      "sha256": "c54db31c568de7b5c0ccbb77c407fb44dec9ca272c0338edaf4796a8fd15d414",
+      "bytes": 117945,
       "controller": "SliceLayoutApp",
       "embedded_base": false
     },
@@ -29,8 +29,8 @@
       "description": "여러 슬라이싱 폴더의 레이어별 합성",
       "source": "sources/slice_folder_overlay.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\slice_folder_overlay.py",
-      "sha256": "5455ce414fdfe390c8244a61de6c2cbbf65117567e9fcbb14cef5de3b0dd8264",
-      "bytes": 25838,
+      "sha256": "f6b821f471d2a8372c558025e3293331917766571a3eb2ddc595f0651e9bdd86",
+      "bytes": 31149,
       "controller": "App",
       "embedded_base": true
     },
@@ -40,12 +40,12 @@
       "description": "번호 범위 검사, 백업 및 안전한 이미지 교체",
       "source": "sources/slice exchanger.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\slice exchanger.py",
-      "sha256": "71c8ae1e272cdbfb0f21acae101628073c5c04bc50ac73f5e57240cb33856a5b",
-      "bytes": 18784,
+      "sha256": "88542f8f0b86fcd088b4b74d0e7caa128abe0d8fc40a86f74de9588d861de6a7",
+      "bytes": 21707,
       "controller": "ImageReplaceApp",
       "embedded_base": false,
       "integration_adapter": "slice_replace_validation.py",
-      "adaptation": "원본 교체/백업/롤백 코드를 보존하고 실제 비트수·TIFF 전체 프레임 형식 검사와 최종검사 진행 로그를 연결."
+      "adaptation": "검증된 전체 백업 후 교체, 변경 파일 복구 대조 및 전체 프레임 형식 검사."
     },
     {
       "id": "alignment",
@@ -53,8 +53,8 @@
       "description": "치환 경계·전체 인접층의 위치 이동 신호 검사",
       "source": "sources/slice_alignment_checker.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\slicing checker\\slice_alignment_checker.py",
-      "sha256": "aa54ddb053b84e062b2152bdccb2ef374651925622a726dba246e9d54069c648",
-      "bytes": 137262,
+      "sha256": "7a6815494f1b4a4dc86084a0753674e44acdd01e611abda23594c3a5cb69e0fd",
+      "bytes": 138703,
       "controller": "SimpleAlignmentApp",
       "embedded_base": false
     },
@@ -64,8 +64,8 @@
       "description": "오븐 온도 이력에 따른 3D 열전달·산소 확산과 실측 보정",
       "source": "sources/sic_buildbox_thermal_gui_v5.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\build oven profile\\sic_buildbox_thermal_gui_v5.py",
-      "sha256": "2a2d75f97786ac0fc1738cee66afc64be7cdfae0fd624ff3ef329609c52faece",
-      "bytes": 173719,
+      "sha256": "f0417aa7d0f0a0856e8ba7aab44f95a494510a864a03e057c304ca46f883bedf",
+      "bytes": 174722,
       "controller": "ThermalGUI",
       "embedded_base": true
     },
@@ -75,8 +75,8 @@
       "description": "두 폴더·ZIP의 픽셀·위치·해상도·비트 수·파일 형식 비교",
       "source": "sources/slice_compare_app.py",
       "original_path": "C:\\Users\\Kain\\Documents\\Codex\\2026-10-23\\new-chat\\outputs\\slice-compare\\app.py",
-      "sha256": "08d9217ac71333052cbd9d906c4f61020f6901f34f0caab809a98b8354ea80c7",
-      "bytes": 37944,
+      "sha256": "74be8f94a9df6e9b5ca675fe56ca164c72f62dd946616ccfe9db2802da78e929",
+      "bytes": 39534,
       "controller": "Application",
       "embedded_base": false,
       "adaptation": "통합 탭의 스타일 분리, 모듈 이름 및 작업 수명 추적. 비교 엔진은 원본과 바이트 일치."
@@ -88,8 +88,8 @@
       "source": "sources/number_tools.py",
       "original_path": "C:/Users/Kain/Downloads/BJ Tools.zip!FileNumberDuplicatorPlus.py",
       "original_archive_sha256": "1b1d3bd3528b1df7385b99f29b87d50c2bd5e3f2b491373899418eb50665fea6",
-      "sha256": "280cacc658aeb03b01de9d326f01cb0d4b5450102d9383f684cc8d1addb56dc5",
-      "bytes": 35171,
+      "sha256": "8ee6ea3af416fb4b01d64894eed59148ea9ba3d5bb58fc5d6c19d050b9a5a798",
+      "bytes": 37104,
       "controller": "NumberToolsApp",
       "embedded_base": false,
       "adaptation": "번호 복제와 누락 검사 핵심 기능 통합. 중복 속성 일치 검사 제외, 파일 단위 안전 저장·중단 처리 추가."
@@ -104,31 +104,8 @@
       "original_path": "C:/Users/Kain/Desktop/work/Tools/M1 Tools.xlsm!M1 Z축",
       "original_sha256": "2865e4965090b129739478120f8d5737c927eb24c34d0409ea7d9c60cc20a61d",
       "adaptation": "원본 수식의 고정 0.1 간격과 이동 +0.1 보정 보존. Decimal 계산, 단일 조회·표·CSV 제공. Excel/VBA 실행 불필요.",
-      "sha256": "3ad9c345ba2a5758107c29dd3aad125fad91b26d96ba6fe3eeda9aa9dd5c4bd8",
-      "bytes": 28062
-    },
-    {
-      "id": "m2_converter",
-      "label": "이미지 변환",
-      "description": "출력 픽셀·DPI 설정, 4비트 반전 TIFF 변환 및 결과 검사",
-      "source": "sources/m2_converter.py",
-      "controller": "M2ConverterApp",
-      "embedded_base": false,
-      "original_path": "C:/Users/Kain/Downloads/M2_싱글 ImageConverter.zip; C:/Users/Kain/Downloads/M2_멀티 ImageConverter.zip",
-      "original_archives": [
-        {
-          "name": "M2_싱글 ImageConverter.zip",
-          "sha256": "71295c1b958ae3410e63e68738808d11ca34d90d7c34fe0c503c07deed1f54b7"
-        },
-        {
-          "name": "M2_멀티 ImageConverter.zip",
-          "sha256": "1073d46066aee6c31af8e014c1ce75dde81daf2570fb4cc11ab3b8887e834274"
-        }
-      ],
-      "integration_adapter": "m2_image_engine.py",
-      "adaptation": "정적 분석한 원본 GDI+ 호출(리사이즈·4비트 VGA 팔레트·RGB 반전·LZW) 보존. 순서 관리, 안전 저장, 건너뛰기/덮어쓰기, 중단, 출력 태그 검사 추가. 출력 가로·세로 픽셀과 X/Y DPI 사용자 지정 및 기존 싱글·멀티 기본값 유지.",
-      "sha256": "856efcb9b94846719c7261991c3964c45418463c122999ed8398c13b41faf7da",
-      "bytes": 31617
+      "sha256": "a543e1bbf3aed9489daea48640351facd32f027f7cac7ac662c13be6aa294eb3",
+      "bytes": 28563
     },
     {
       "id": "chitu_checker",
@@ -137,8 +114,8 @@
       "source": "sources/chitu_checker.py",
       "controller": "ChituCheckerApp",
       "embedded_base": false,
-      "sha256": "bb5c6845a4727ab49fc4dc8fc9c913bb0e16248aba896e849d0c76cc82088fe0",
-      "bytes": 31244,
+      "sha256": "deee1128c194da95a9e20102f7a7d4a315b1d5a0281918523f4bbc9692848a02",
+      "bytes": 32268,
       "adaptation": "CHITUBOX Basic 배치 유지, 표면 접촉 금지, 최소 간격 mm, 비동기 검사·중단, JSON 및 오프라인 3D HTML. 지원 파일 드래그앤드롭 입력."
     },
     {
@@ -147,8 +124,8 @@
       "description": "STEP/STL 수량·24개 직교 자세·내장 정책으로 분말 베드 3D 자동 배치",
       "source": "sources/powdernest_tool.py",
       "original_path": "BJT integrated native Tk adapter for PowderNest",
-      "sha256": "d8c89fc11b746428f3031f1a42024597c40b32421d06b5e40c36b3c27fa770f0",
-      "bytes": 33694,
+      "sha256": "4d76975f1e5bb9c17ea9471dee25b5a7980143cc0a8ed2ed9208e3e1a6ced8d4",
+      "bytes": 35123,
       "controller": "PackingApp",
       "embedded_base": false
     },
@@ -158,8 +135,8 @@
       "description": "이미지 회복제어 Excel 내장 · 층별 IR 제어·그래프·기록 저장",
       "source": "ir_feedback_tool.py",
       "original_path": "IR_feedback@2372c296 + integrated adapter",
-      "sha256": "3eacbf1b87d701e4379dc989367a3ff0b5592a9bc58d6c15663be63e1d339d46",
-      "bytes": 11363,
+      "sha256": "5baf7334a5992949ba0c1577d019fdfd683142409facc47f05f3a611acf61644",
+      "bytes": 11244,
       "controller": "App",
       "embedded_base": false
     },
@@ -173,89 +150,229 @@
       "embedded_base": false,
       "sha256": "0e2a25658b80d00c55de4f9f556e6cd5c2d97046fd88a629c753077995ee0ad0",
       "bytes": 42434
+    },
+    {
+      "id": "vld4",
+      "label": "시편 측정기",
+      "description": "VLD4·STEP·STL 뷰어 및 시편 치수 측정 · CSV 내보내기 · VLD4를 STL로 저장",
+      "source": "bjt_vld4/app.py",
+      "controller": "Inspector",
+      "embedded_base": false,
+      "sha256": "10e812d80956b21a05e3e6714df579d77c6c29da025ce815ea23ff3c7cfc35eb",
+      "bytes": 29513
+    },
+    {
+      "id": "sem",
+      "label": "SEM 이미지 분석",
+      "description": "수정 8 3차본 · 단일·일괄 분석, 사진별 검토와 Excel 내보내기",
+      "source": "studio_sem.py",
+      "controller": "SemControl",
+      "embedded_base": false,
+      "sha256": "a6f65b1e41e319958cb7b197b57e5a253a4a620f5f0305455887409651b4d3ff",
+      "bytes": 13381
+    },
+    {
+      "id": "inspection",
+      "label": "슬라이싱 통합검사",
+      "description": "번호 · 해상도 · 형식 · 위치 · 교체 경계 · A/B 비교",
+      "source": "suite_inspection.py",
+      "controller": "Inspection",
+      "embedded_base": false,
+      "sha256": "8b8e82a92699e1b38fc86a396afc690aa2aaed16b9b2ab2a1d227001bc36106c",
+      "bytes": 17599
     }
   ],
   "dependencies": [
     {
       "path": "slice_compare_engine.py",
-      "sha256": "74ba7ebbe1acd0e5f18fb23c9e8d9db7969209bc4d5ed6dbd64c030bf81c71ca",
-      "original_path": "C:\\Users\\Kain\\Documents\\Codex\\2026-10-23\\new-chat\\outputs\\slice-compare\\compare_engine.py"
+      "sha256": "e9b82c31cfb4d21f0ae996468474b557e84cf61ff8d0a5c8e0461b87634168d9",
+      "original_path": "C:\\Users\\Kain\\Documents\\Codex\\2026-10-23\\new-chat\\outputs\\slice-compare\\compare_engine.py",
+      "bytes": 47921,
+      "tools": [
+        "compare",
+        "inspection",
+        "exchanger"
+      ]
+    },
+    {
+      "path": "slice_file_safety.py",
+      "purpose": "Shell Printing 원본 파일 보호·출력 충돌 확인·임시 파일 게시",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "inspection",
+        "alignment",
+        "compare",
+        "number_tools"
+      ],
+      "sha256": "93ef4935fdfc0694063bf6e5df59786ebfcd9806073e61e433d84659514f8383",
+      "bytes": 9582
     },
     {
       "path": "slice_replace_validation.py",
-      "sha256": "70fac8ce7984f7eae0ff7ac4ec5d785ec956a1c2457a30eadb4f3794a345000c",
-      "purpose": "슬라이싱 교체 전후 실제 비트수·전체 프레임 형식 검증"
+      "sha256": "661403abc5268b5efe83659b57c17a8655ab1d7eb77abc71e600542c3f2eb2c6",
+      "purpose": "슬라이싱 교체 전후 실제 비트수·전체 프레임 형식 검증",
+      "bytes": 8467,
+      "tools": [
+        "inspection",
+        "exchanger"
+      ]
     },
     {
       "path": "suite_theme.py",
-      "sha256": "08ab5d6baad1436189d3b7b66eb5bd66e44ec2c6cb4168eb411a68dfdeddc389",
-      "purpose": "10개 탭 공통 디자인과 외관 전용 어댑터"
+      "sha256": "7ecb78fa3534634f4875c286f51332b256334ecf4c15487ab338a708526ea8d3",
+      "purpose": "10개 탭 공통 디자인과 외관 전용 어댑터",
+      "bytes": 17821,
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ]
     },
     {
       "path": "suite_layout.py",
       "sha256": "0b7a0026334c613069dceaceec67103d9cd6cd38e6db72c3e2b7cd7ada4344be",
-      "purpose": "배치 도구 반응형 설정줄·좌측 조작 탭·하단 출력 고정"
-    },
-    {
-      "path": "m2_image_engine.py",
-      "purpose": "M2 원본 GDI+ 변환과 TIFF 형식 검사·안전 저장",
-      "sha256": "8caeb3cece308d487f84f885e9bef4f7b211d3cacae5ab67b0e590b0a21044ab"
+      "purpose": "배치 도구 반응형 설정줄·좌측 조작 탭·하단 출력 고정",
+      "bytes": 3713,
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ]
     },
     {
       "path": "chitu_overlap/__init__.py",
       "sha256": "51b552f2fd61b2d2223717feb394f5183ea71b0967a4f79621f8449e7a7c584f",
-      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과"
+      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과",
+      "tools": [
+        "chitu_checker"
+      ]
     },
     {
       "path": "chitu_overlap/__main__.py",
       "sha256": "935a1c1166b0c1ea35a82256345000bf2c73ded718d77773bc27a71ecce28f7d",
-      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과"
+      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과",
+      "tools": [
+        "chitu_checker"
+      ]
     },
     {
       "path": "chitu_overlap/chitubox.py",
       "sha256": "4a0a4f13295c44a5e7cd6a5b10a7689d53d41338c914356d8049a5cf63eeb355",
-      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과"
+      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과",
+      "tools": [
+        "chitu_checker"
+      ]
     },
     {
       "path": "chitu_overlap/cli.py",
       "sha256": "8090bd4f56172c2865da0704285b955524dcdb33db424b7abd4376a3fc4edc7d",
-      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과"
+      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과",
+      "tools": [
+        "chitu_checker"
+      ]
     },
     {
       "path": "chitu_overlap/geometry.py",
       "sha256": "9ed0ee4801a0d1daebc970644a1775a62c993dfc533301b301b74def0646e7d3",
-      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과"
+      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과",
+      "tools": [
+        "chitu_checker"
+      ]
     },
     {
       "path": "chitu_overlap/inputs.py",
       "sha256": "32648d49ad2a3efe1955a769bc65a7df22911c93dd04e13c30d250396814ea6c",
-      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과"
+      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과",
+      "tools": [
+        "chitu_checker"
+      ]
     },
     {
       "path": "chitu_overlap/viewer.py",
       "sha256": "cc34ef52f347e78b95777c26b3c3af79d4a09aa446e8e8aa5d040fb0010204d8",
-      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과"
+      "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과",
+      "tools": [
+        "chitu_checker"
+      ]
     },
     {
       "path": "chitu_overlap/seams.py",
       "purpose": "원본 좌표·표면을 보존하는 공선 CAD 연결면의 정확한 재삼각화",
-      "sha256": "936a5cf1736310258b3c65950f0465a37848c2877ecacf142b48ad0408352418"
+      "sha256": "936a5cf1736310258b3c65950f0465a37848c2877ecacf142b48ad0408352418",
+      "tools": [
+        "chitu_checker"
+      ]
     },
     {
       "path": "suite_state.py",
       "purpose": "사용자별 전체 도구 입력값 저장 및 복원",
-      "sha256": "3abd5499786173ae5e8d340caf29a9d5b228caf67d15cd644f5206aa8086c37c"
+      "sha256": "00f8ad1b00fb1b46045347fce944b35f0ccdf912c3460437c1995d52118c1037",
+      "bytes": 18287,
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ]
     },
     {
       "path": "oven_i18n.py",
       "purpose": "오븐 시뮬레이터 한국어·영어 표시 전환",
-      "sha256": "6c8a09b8f52d6e186da7b011f9b55e28011aeb76eeb87507e50c88dd20626879"
+      "sha256": "6c8a09b8f52d6e186da7b011f9b55e28011aeb76eeb87507e50c88dd20626879",
+      "tools": [
+        "thermal"
+      ]
     },
     {
       "path": "bjt_mesh_native.py",
-      "purpose": "BJT 선택적 Rust 메시 검증·STL 기록 ABI 어댑터",
-      "sha256": "92a1bb775a771f5409a715d5b9059c2c0c9798cfe53bdbc8be19ccfb03bb9905",
-      "bytes": 8387
+      "purpose": "BJT 선택적 Rust 메시 검증·STL 기록 및 이미지 합성 ABI 어댑터",
+      "sha256": "feeb2c6c326312cceff35fb5c323cb7ea86ffd617621343592ad273a98b9fc90",
+      "bytes": 13289,
+      "tools": [
+        "bjt",
+        "overlay"
+      ]
     },
     {
       "path": "packing_service.py",
@@ -436,7 +553,7 @@
     {
       "path": "ir_feedback/UiaBridge.cs",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "314b4e646d81160eae9be839eda7201a76fb99d6ab939363589f940e796d5013",
+      "sha256": "ebc0995252776a04a1e2bafda30efc96d851efa222f04be75e3d2837e7b0306e",
       "tools": [
         "ir_feedback"
       ]
@@ -444,7 +561,7 @@
     {
       "path": "ir_feedback/UiaBridge.dll",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "939c65d211ff9d144e956eb7b2bae26c4cfab80437c2f0a6c60efa70f4c1b215",
+      "sha256": "bbf01aea6655a29f508a6060b094f403cf791c6ad7dd1a6df692522072b804ab",
       "tools": [
         "ir_feedback"
       ]
@@ -452,7 +569,7 @@
     {
       "path": "ir_feedback/UiaBridge.fields.part.cs",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "e595c2dc7528d0712eb57d912cb56bcffc5a6711eec267788bbc23c75f6e147f",
+      "sha256": "d458ac78502422aec590586d2d0c7a16abae77a806a8c9c7077757aa877c9e50",
       "tools": [
         "ir_feedback"
       ]
@@ -468,7 +585,7 @@
     {
       "path": "ir_feedback/UiaBridge.navigation.part.cs",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "8224937800f3aa7dd8a53fbeaa56e2afa1e3c41f8d4620d017ea36668cdf7a0b",
+      "sha256": "32b1aacaadfcf522892dac335a8e5a5b0001932ca9591182b99941e77d0e8c80",
       "tools": [
         "ir_feedback"
       ]
@@ -476,7 +593,7 @@
     {
       "path": "ir_feedback/UiaBridge.process.part.cs",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "d57ba84055445b3e02c9c3fd79f6a0aa54089284a0d071f952f6660e71ca080b",
+      "sha256": "7834c727af7bba7bebd038fd86bf2ed155bd553fb114233ccc0ef095f9acf039",
       "tools": [
         "ir_feedback"
       ]
@@ -492,7 +609,15 @@
     {
       "path": "ir_feedback/adapter_contracts.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "39b421e407fb7bb7fd775480cfba0bc6d25c1fca9ac9dffcc2e7ef99441ccc01",
+      "sha256": "09ead8f12d652a5a4a19f5e9fce2628e52434c56ef563ec0ed65627a4f5d0c6c",
+      "tools": [
+        "ir_feedback"
+      ]
+    },
+    {
+      "path": "ir_feedback/bounded_io.py",
+      "purpose": "IR 피드백 · 이미지 회복제어 통합 런타임",
+      "sha256": "c0a87b3ab836c08dc871172b0a00c1c016a5a27f6da80fb0a6a2bb4dc70ae69e",
       "tools": [
         "ir_feedback"
       ]
@@ -508,7 +633,7 @@
     {
       "path": "ir_feedback/csv_source.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "ac9f5ce511bf4c2772e4312fd086d77f87fabdc77c50fff76eb46caa8f005b43",
+      "sha256": "c7c9dd584d33538790a1d8b4876f766c453ef6348c95bc35936fd2642a16b9a4",
       "tools": [
         "ir_feedback"
       ]
@@ -516,7 +641,7 @@
     {
       "path": "ir_feedback/excel_async.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "e5adc668252bf477950e6230ecdf34eb4fab54d3b7b25a1cead91e839023a53e",
+      "sha256": "e0377ac8ed1a17fff0c9ea84aa0b12177a54831b0027838cd1212ddd1c3c2d30",
       "tools": [
         "ir_feedback"
       ]
@@ -524,7 +649,7 @@
     {
       "path": "ir_feedback/excel_calculation.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "b2edac4f820cb09e162e90ab9959e9d3c10b69cd3e29c82a4b5aba561ad9af0e",
+      "sha256": "915cf3ff3b0e5d1ea6311c0b51c5be8a688878f4951c3e6e34c74eb861851e8f",
       "tools": [
         "ir_feedback"
       ]
@@ -540,7 +665,7 @@
     {
       "path": "ir_feedback/excel_workbook.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "d1ca2f123b75cac8852f55a62897a063a3b5cedc1de04cf7b66dcd48806e20a1",
+      "sha256": "1a5d50d86e743887220e8e7f1c7027003e15e3eb9d81eeb39f0dc21345b33f0c",
       "tools": [
         "ir_feedback"
       ]
@@ -548,7 +673,7 @@
     {
       "path": "ir_feedback/excel_worker.ps1",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "0723acfefd61f979503096f703c5405fb11a1fb1bf318742ec00061b9c4e0279",
+      "sha256": "75bc05f1882fa8cbfbdb4cce451c2baf4cd458ac451c4f04568e030232af2849",
       "tools": [
         "ir_feedback"
       ]
@@ -580,7 +705,7 @@
     {
       "path": "ir_feedback/native_helper.ps1",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "a6f3b350871b030022f09f2bf9269f4f2a30283bfbe4090537d0b449b374dd61",
+      "sha256": "4cf103e8da7f86426779a019a3c95990c9a838f8b5fbae7a4784fea2cc341194",
       "tools": [
         "ir_feedback"
       ]
@@ -620,10 +745,11 @@
     {
       "path": "ir_feedback/provenance.json",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "c43962dfc0d82e5b9d1aea69279d57293c446ac0de2fcc97790f33e8077b560d",
+      "sha256": "3760a8ad2fde1a1ead82e5323bd11acc344c3787dace435b1ccc063cdcf771d4",
       "tools": [
         "ir_feedback"
-      ]
+      ],
+      "bytes": 15535
     },
     {
       "path": "ir_feedback/random80_validation.json",
@@ -644,7 +770,15 @@
     {
       "path": "ir_feedback/resilient_adapter.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "dd6bb14c3d2da06bf45e6f2ee07ebb938be579101e2f9948649a2f4e7f3661d7",
+      "sha256": "732dd9f2487f3c3ef6860efd86f30aa87e7cbcb4a093296ff27922355135a1c9",
+      "tools": [
+        "ir_feedback"
+      ]
+    },
+    {
+      "path": "ir_feedback/rust_parser.py",
+      "purpose": "IR 피드백 · 이미지 회복제어 통합 런타임",
+      "sha256": "b6f79307fdc5dd53fec0680c4f070adaa66a09a9da4c9ee979810d1fdc856cb7",
       "tools": [
         "ir_feedback"
       ]
@@ -668,7 +802,7 @@
     {
       "path": "ir_feedback/session.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "96fbf66f2d42364f5a90b0080c38c457f70816b946522fb284b8a6f5821fc0b6",
+      "sha256": "6210a8af082ae93cc182c3c0f50160b0c0cfdf4b2e3071a4ba79892b6f1e6d74",
       "tools": [
         "ir_feedback"
       ]
@@ -684,10 +818,20 @@
     {
       "path": "ir_feedback/slice_data.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "c9e16e8f95be8bdee1742910bf2d9fd3dd4f90d9460e3a4765714d60cff8f652",
+      "sha256": "180e4e279b52a205299a6b315a6455d85a93060d34bde91cf57caa40fc91c29c",
       "tools": [
         "ir_feedback"
-      ]
+      ],
+      "bytes": 15661
+    },
+    {
+      "path": "ir_feedback/slice_native.py",
+      "purpose": "IR 피드백 · 슬라이싱 이미지 처리",
+      "sha256": "8a1013b6619c7421cecfc4861c5a38206b166fe3fe209703ed2ac37ef63bec69",
+      "tools": [
+        "ir_feedback"
+      ],
+      "bytes": 4642
     },
     {
       "path": "ir_feedback/slice_panel.py",
@@ -708,7 +852,7 @@
     {
       "path": "ir_feedback/standalone_ir.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "54b31d629d1a5decb80194f132c4c708955b212bb2184d0920398d9e80a2cba0",
+      "sha256": "abb94ae4f141d9fc24c282c41772362f03390319b0e6842f394b66ae8b9dff91",
       "tools": [
         "ir_feedback"
       ]
@@ -732,7 +876,7 @@
     {
       "path": "ir_feedback/windows_ui_adapter.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "82366260c47106ddc0e57729fe3dc2d9d5acaccfc7440dbb148ddb84124ecf67",
+      "sha256": "c472fc195f366af76d41f09b405b5ac36abf22d91f9b38de295357601454dd01",
       "tools": [
         "ir_feedback"
       ]
@@ -787,6 +931,521 @@
         "recoater"
       ],
       "sha256": "4d547eb2348175f70115ba2bb7baa0f8bf0bc8c8e987ac973a52a5b335bffafe"
+    },
+    {
+      "path": "bjt_vld4/__init__.py",
+      "tools": [
+        "vld4"
+      ],
+      "sha256": "0f019f72bbf88488c4966f0f5844c7c86a9619c77af66efc54366bd075bfa013"
+    },
+    {
+      "path": "bjt_vld4/cylinder.py",
+      "tools": [
+        "vld4"
+      ],
+      "sha256": "01c9f938446edf6370191e8382cfec808bbdb57618d766251198178d2bece8b4"
+    },
+    {
+      "path": "bjt_vld4/inspection.py",
+      "tools": [
+        "vld4"
+      ],
+      "sha256": "69ee085be76887983089673afa6393fee8e55d3b963d059f64612f60e4c50bbc"
+    },
+    {
+      "path": "bjt_vld4/scan_io.py",
+      "tools": [
+        "vld4"
+      ],
+      "sha256": "e56852153f8b15251cee239307acf526dcc83f931eb20de0c779ba2cc39780f8"
+    },
+    {
+      "path": "bjt_vld4/viewer.py",
+      "tools": [
+        "vld4"
+      ],
+      "sha256": "9f059aafd21c3bf3089eb4eaf198ca551ff92a09cae41d6e2e84fff96844a4f9"
+    },
+    {
+      "path": "sources/sem_grid.dll",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "ae6907d55df2f4f321120539f0b75076e1c29bf12ebcc213edfe14c12899706b",
+      "bytes": 12800
+    },
+    {
+      "path": "sources/semkit/__init__.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "a70731c1a0ed821dea91af99ef3f61aee6685989f888dc6164152d6e5ef0a257",
+      "bytes": 32
+    },
+    {
+      "path": "sources/semkit/analysis_ui.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "29b723a22fdcbf363aa15dad63c6dd9cd97da800e13e8f0b9ebc898b7a9405c3",
+      "bytes": 25074
+    },
+    {
+      "path": "sources/semkit/app.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "e25ed8fbecd84c007ee699144eeee71a237553515db1c39f43540e4b6ab6cd01",
+      "bytes": 25334
+    },
+    {
+      "path": "sources/semkit/canvas.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "dc5d544474d999983fcb86fe34a71b818de0e6447c25ec95b454463f4fb58828",
+      "bytes": 31069
+    },
+    {
+      "path": "sources/semkit/config.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "0015a484acb56419bad69af24258493fe88101fc466a9c6862637b9e1b7b15a6",
+      "bytes": 1506
+    },
+    {
+      "path": "sources/semkit/design.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "01569ab27b956e1968f0f6c170ca906ffc226c9a0f5e972ff8c9480484e8dfb8",
+      "bytes": 11775
+    },
+    {
+      "path": "sources/semkit/diagnostics.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "2a82c491cfb82cd3d9e9f3a7de0147c4d43ef4e455d6a7b61e1425babdb6e07a",
+      "bytes": 6189
+    },
+    {
+      "path": "sources/semkit/evidence.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "20f4d1a0870a8a47bc82873e5149df006a00366e61b402eada3436daa31e30e8",
+      "bytes": 38457
+    },
+    {
+      "path": "sources/semkit/filters.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "e3db9815f402c483621c8122b1bb205258da058f96a495023c8ab2b9a9e9846f",
+      "bytes": 36424
+    },
+    {
+      "path": "sources/semkit/group.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "8fcd060de6ad4e3f7a733273c2568867a9f1dadc1295743be249d2b3d55cfb4a",
+      "bytes": 30728
+    },
+    {
+      "path": "sources/semkit/images.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "03fa2d15582deabc54560d6971097a353093ba4e5b4af6b7c15c2286886d5817",
+      "bytes": 20604
+    },
+    {
+      "path": "sources/semkit/kernel.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "42b5c67bd599e65de2c8309a2ec3d9635410f95704fe50349284282d5a7c1f08",
+      "bytes": 23343
+    },
+    {
+      "path": "sources/semkit/layout.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "521e63f5791d3e23336a2453a1bff09ef8241582fb7a2d18a4ac5fe1e070df64",
+      "bytes": 27912
+    },
+    {
+      "path": "sources/semkit/manual.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "fcbb4a9ba67b4b1b63780b71db8412f0f47ea4e6f12deaa950705b1879c8f48a",
+      "bytes": 41647
+    },
+    {
+      "path": "sources/semkit/measurement.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "a8864fbff710bb862bfe7af1ba979c2e24991b1c094921d08a8b01b96bae7fd1",
+      "bytes": 10129
+    },
+    {
+      "path": "sources/semkit/optimizer.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "74b30dc9785cd3d2656488005144e101fc865fb364923b2f6357b1d7a6176119",
+      "bytes": 41340
+    },
+    {
+      "path": "sources/semkit/preparation.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "9130875e22ace4eb49bab6c35f704a8b6c7b9a0e274a460e242b1e923d373025",
+      "bytes": 4292
+    },
+    {
+      "path": "sources/semkit/preview.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "540a836d0c349f56bf6b2a0ddede49631ac5e6f76722cf614eaf9914caf6467b",
+      "bytes": 37199
+    },
+    {
+      "path": "sources/semkit/recovery.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "bb256a7c1c0a7f4092b313436e3c6e4dcb5777cf4c8e102e5a659ca0f05382ff",
+      "bytes": 38140
+    },
+    {
+      "path": "sources/semkit/reports.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "4e123d917855f42fd6a9c816a647ae005c542e949567b7cff483f2529591a43f",
+      "bytes": 35058
+    },
+    {
+      "path": "sources/semkit/results.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "f6e634f989ef218fa424c1e55df513fb9106ede2998c6cf44f2574cb4fa1baa2",
+      "bytes": 19666
+    },
+    {
+      "path": "sources/semkit/shading.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "0f08d84c51b784511ed88611c46ffb19062cf11f6b98cd9145f39eeab32ce416",
+      "bytes": 9337
+    },
+    {
+      "path": "sources/semkit/storage.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "17a2e7cc5a041546d6a6be4fa64ba23a0c962d1cbad7a86b03d732d824199996",
+      "bytes": 6270
+    },
+    {
+      "path": "sources/semkit/thresholds.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "4cd90600cb7ca6c1b0da33982b5f2332d640a32d9451a71a15f4c044dc96071d",
+      "bytes": 47707
+    },
+    {
+      "path": "sources/semkit/window.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "124cb0ea038d1bc8f8de9fafc6bb10bc14805b0a529ef89fddac2ba500128aa2",
+      "bytes": 6174
+    },
+    {
+      "path": "sources/semkit/workers.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "dfcea33dbebd7fb3bbbe1e7e4125475cb9d1753cdeb77c95fbd9b22b39e30e2b",
+      "bytes": 14339
+    },
+    {
+      "path": "sources/SEM.ico",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "4ffa66bc1fcb8710cd45bb8b2e85db72538c4a2cd878b171ff40ea621c72aa59",
+      "bytes": 22995
+    },
+    {
+      "path": "sources/SEM_분석기_정밀최적_고속.pyw",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "08268bbb1b2b2222a1b9fd25f657d487a8748758d7cb67f0a8019b68098ebc49",
+      "bytes": 1840
+    },
+    {
+      "path": "sem_session.py",
+      "tools": [
+        "sem"
+      ],
+      "sha256": "48a09d56039771cb03311d9080ae5e22fb46e28f6ba6df5d84b97ced169d9799",
+      "bytes": 10632
+    },
+    {
+      "path": "studio_checks.py",
+      "tools": [
+        "inspection"
+      ],
+      "sha256": "9f8dd147565fa7629043e32e237f6d6e49f19b7ed5c02252622fe999d675f11f",
+      "bytes": 16018
+    },
+    {
+      "path": "layer_formats.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "sha256": "66fe40ded4cb8906bda555e065afe633c6d4377aa9551af539b000fdbe7ff365",
+      "bytes": 499
+    },
+    {
+      "path": "studio_profiles.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "sha256": "a038ab55b125343a26be8fd9de89e38536b0f9450e0936679fca65760991a605",
+      "bytes": 9682
+    },
+    {
+      "path": "studio_shell.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "sha256": "31deb512fa750414c874f5809abc6b96ce2b6839708c525f863ec2a6064f2b4e",
+      "bytes": 25455
+    },
+    {
+      "path": "studio_workflow.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "sha256": "00ba1ec5632519d7727690706c85759b98ed3c65d05d1d3327a2966c5d74ede8",
+      "bytes": 6704
+    },
+    {
+      "path": "studio_jobs.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "sha256": "dd55039ba0d930d8949dc1ee59985cd1e75bf384b22a7d455e52804fcef8969a",
+      "bytes": 10669
+    },
+    {
+      "path": "studio_recent.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "sha256": "e1c7da3b08926cad6bd5fe570ee5a048631d18ac8d7436050fbeba3e67539d06",
+      "bytes": 9933
+    },
+    {
+      "path": "suite_manuals.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "sha256": "9b7b04a2e040a8fb98ab895dbea6ecb6876e5a1cea47b5d301e115f00ab6aaaf",
+      "bytes": 28468
+    },
+    {
+      "path": "suite_ui.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "sha256": "93bb7d1c6f02b52b668614b3220f3ff4b88a83a3d35f365a87ef9479a64104a0",
+      "bytes": 33572
+    },
+    {
+      "path": "suite_loader.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "sha256": "ad8496bd489ccaab8b054cde9d28e52679ad149fa9a98d68aa906201872b0d70",
+      "bytes": 5219
+    },
+    {
+      "path": "tk_lifecycle.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "sha256": "1221746555c66cc01defdf8d1805ffd2262a4879f985b40ea163d545e602d6c3",
+      "bytes": 970
     }
-  ]
+  ],
+  "sem_revision": "1565fa4b8efda7e66b7d630c673ec1f83c8c57e0",
+  "channel": "미리보기 1"
 }

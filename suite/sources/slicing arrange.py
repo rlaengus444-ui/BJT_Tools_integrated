@@ -255,9 +255,12 @@ def natural_key(path: Path) -> List[object]:
 
 def list_images(folder: Path) -> List[Path]:
     try:
-        files = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS]
+        files = [p for p in folder.iterdir() if not p.name.startswith(".bjt-")
+                 and p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS]
     except OSError:
         return []
+    if any(p.is_symlink() for p in files):
+        raise RuntimeError(f"이미지 링크가 있는 폴더는 사용할 수 없습니다. {folder}")
     return sorted(files, key=natural_key)
 
 
@@ -496,6 +499,15 @@ def normalize_rotation(angle: int) -> int:
     return int(round(angle)) % 360
 
 
+def distorts_stl(source: SourceSet, angle: int) -> bool:
+    """Pixel rotations on a non-square raster distort physical STL dimensions."""
+    return bool(source and source.kind == "stl" and source.dpi_x != source.dpi_y
+                and normalize_rotation(angle) % 180)
+
+
+ROTATION_NOTICE = "X/Y DPI가 서로 다른 STL은 치수 유지를 위해 0° 또는 180°만 허용합니다."
+
+
 def rotate_grayscale(image: Image.Image, clockwise_degrees: int) -> Image.Image:
     """검정 배경, 최근접 보간으로 이미지를 중심 기준 회전한다."""
     angle = normalize_rotation(clockwise_degrees)
@@ -589,6 +601,8 @@ def compose_layer(
     """
     canvas_w, canvas_h = canvas_size
 
+    if any(p.visible and distorts_stl(sources.get(p.source_id), p.rotation) for p in placements):
+        raise ValueError(ROTATION_NOTICE)
     if np is not None:
         output_array = np.zeros((canvas_h, canvas_w), dtype=np.uint8)
         # 원본 디코딩은 source_id별 한 번, 회전 결과는 (source_id, angle)별 한 번만 수행한다.
@@ -751,6 +765,7 @@ class SliceLayoutApp:
         self.drag_state: Optional[Tuple[str, float, float, int, int, LayoutState]] = None
         self.pan_active = False
         self.export_cancel = threading.Event()
+        self.export_active = False
         self.export_queue: "queue.Queue[Tuple[str, object]]" = queue.Queue()
         self.stl_queue: "queue.Queue[Tuple[str, object]]" = queue.Queue()
         self.stl_import_active = False
@@ -760,6 +775,7 @@ class SliceLayoutApp:
         self._settings_save_after_id: Optional[str] = None
         self.output_folder_manual = False
         self.undo_stack: List[LayoutState] = []
+        self.redo_stack: List[LayoutState] = []
         self.max_undo_steps = 100
         self.image_size_cache: Dict[str, Tuple[int, int]] = {}
 
@@ -1014,6 +1030,8 @@ class SliceLayoutApp:
         self.root.bind_all("<Control-v>", lambda _e: self.paste_copied())
         self.root.bind_all("<Control-d>", lambda _e: self.duplicate_selected())
         self.root.bind_all("<Control-z>", self.undo_last_action)
+        self.root.bind_all("<Control-y>", self.redo_last_action)
+        self.root.bind_all("<Control-Shift-Z>", self.redo_last_action)
         self.root.bind_all("<Delete>", lambda _e: self.remove_selected())
         self.root.bind_all("<Left>", lambda e: self._nudge(-10 if e.state & 0x0001 else -1, 0, e))
         self.root.bind_all("<Right>", lambda e: self._nudge(10 if e.state & 0x0001 else 1, 0, e))
@@ -1044,6 +1062,7 @@ class SliceLayoutApp:
         )
 
     def _append_undo_state(self, state: LayoutState) -> None:
+        self.redo_stack.clear()
         self.undo_stack.append(state)
         if len(self.undo_stack) > self.max_undo_steps:
             del self.undo_stack[: len(self.undo_stack) - self.max_undo_steps]
@@ -1052,16 +1071,25 @@ class SliceLayoutApp:
         self._append_undo_state(self._capture_layout_state(description))
 
     def undo_last_action(self, _event=None):
-        # 텍스트 입력 중에는 Entry/Spinbox 자체의 Ctrl+Z 동작을 방해하지 않는다.
-        if self._focus_is_text_input():
+        return self._travel(self.undo_stack, self.redo_stack, "실행 취소", _event)
+
+    def redo_last_action(self, _event=None):
+        return self._travel(self.redo_stack, self.undo_stack, "다시 실행", _event)
+
+    def _travel(self, source, destination, action, event):
+        if event is not None and self._focus_is_text_input():
             return None
+        if (self.drag_state is not None or self.stl_import_active
+                or str(self.export_button.cget("state")) == "disabled"):
+            return "break"
         if self._rotation_undo_state is not None:
             self._finish_rotation_interaction()
-        if not self.undo_stack:
-            self.status_var.set("되돌릴 배치 작업이 없습니다.")
+        if not source:
+            self.status_var.set(f"{action}할 배치 작업이 없습니다.")
             return "break"
 
-        state = self.undo_stack.pop()
+        destination.append(self._capture_layout_state(source[-1].description))
+        state = source.pop()
         self.sources = {sid: clone_source_set(source) for sid, source in state.sources.items()}
         self.source_by_folder = dict(state.source_by_folder)
         self.placements = {
@@ -1089,7 +1117,7 @@ class SliceLayoutApp:
             self.select_placement(self.selected_id)
         else:
             self.selected_info_var.set("선택 없음")
-        self.status_var.set(f"되돌림: {state.description}")
+        self.status_var.set(f"{action} · {state.description}")
         return "break"
 
     # ----------------------- Drag and drop -----------------------
@@ -1203,9 +1231,10 @@ class SliceLayoutApp:
             offset = 20 * len(folders)
             self.add_stl_files(stl_files, x + offset, y + offset)
 
-    def add_folders(self, folders: Sequence[Path], x: int, y: int) -> None:
+    def add_folders(self, folders: Sequence[Path], x: int, y: int, *, step: int = 20) -> None:
         added = 0
-        history_recorded = False
+        previous = self._capture_layout_state("이미지 세트 배치")
+        accepted = []
         for index, folder in enumerate(folders):
             try:
                 folder = folder.expanduser().resolve()
@@ -1217,7 +1246,13 @@ class SliceLayoutApp:
             key = "folder|" + os.path.normcase(str(folder))
             source_id = self.source_by_folder.get(key)
             if source_id is None:
-                images = list_images(folder)
+                from slice_file_safety import reserve_folders
+                try:
+                    with reserve_folders("폴더 추가", read=[folder]):
+                        images = list_images(folder)
+                except (OSError, RuntimeError) as exc:
+                    messagebox.showwarning(APP_NAME, str(exc))
+                    continue
                 if not images:
                     messagebox.showwarning(APP_NAME, f"이미지 파일을 찾지 못했습니다.\n\n{folder}")
                     continue
@@ -1232,13 +1267,15 @@ class SliceLayoutApp:
                 )
                 self.source_by_folder[key] = source_id
 
-            if not history_recorded:
-                self._record_undo("이미지 세트 배치")
-                history_recorded = True
-            self.create_placement(source_id, x + index * 20, y + index * 20, select=True)
+            if not added:
+                self._append_undo_state(previous)
+            accepted.append(folder)
+            self.create_placement(source_id, x + index * step, y + index * step, select=True)
             added += 1
 
         if added:
+            if hasattr(self, "_recent"):
+                self._recent(accepted)
             self.update_layer_controls()
             self._update_auto_output_folder()
             self.redraw_canvas()
@@ -1287,7 +1324,9 @@ class SliceLayoutApp:
             messagebox.showwarning(APP_NAME, "유효한 STL 파일이 없습니다.")
             return
 
-        undo_state = self._capture_layout_state("STL 배치")
+        if str(self.export_button.cget("state")) == "disabled":
+            self.status_var.set("합성이 끝난 뒤 STL을 추가하세요.")
+            return
         self.stl_import_active = True
         if self.stl_import_button is not None:
             self.stl_import_button.configure(state="disabled")
@@ -1297,11 +1336,19 @@ class SliceLayoutApp:
 
         worker = threading.Thread(
             target=self._stl_import_worker,
-            args=(valid, int(x), int(y), dpi_x, dpi_y, layer_height_mm, undo_state),
+            args=(valid, int(x), int(y), dpi_x, dpi_y, layer_height_mm),
             daemon=True,
             name="stl-slicer",
         )
-        worker.start()
+        try:
+            worker.start()
+        except (RuntimeError, OSError) as exc:
+            self.stl_import_active = False
+            if self.stl_import_button is not None:
+                self.stl_import_button.configure(state="normal")
+            messagebox.showerror(APP_NAME, str(exc))
+            return
+        self._task("시작", "STL 슬라이싱")
         self.root.after(80, self._poll_stl_queue)
 
     def _stl_import_worker(
@@ -1312,7 +1359,6 @@ class SliceLayoutApp:
         dpi_x: int,
         dpi_y: int,
         layer_height_mm: float,
-        undo_state: LayoutState,
     ) -> None:
         try:
             results = []
@@ -1341,7 +1387,7 @@ class SliceLayoutApp:
                     progress_callback=on_progress,
                 )
                 results.append((stl_path, result, x + (file_index - 1) * 20, y + (file_index - 1) * 20))
-            self.stl_queue.put(("finished", (results, dpi_x, dpi_y, layer_height_mm, undo_state)))
+            self.stl_queue.put(("finished", (results, dpi_x, dpi_y, layer_height_mm)))
         except Exception:
             self.stl_queue.put(("error", traceback.format_exc()))
 
@@ -1361,7 +1407,11 @@ class SliceLayoutApp:
                         f"{data['detail']}"
                     )
                 elif event == "finished":
-                    results, dpi_x, dpi_y, layer_height_mm, undo_state = payload
+                    results, dpi_x, dpi_y, layer_height_mm = payload
+                    self._finish_rotation_interaction()
+                    if self.drag_state:
+                        self._canvas_release(None)
+                    undo_state = self._capture_layout_state("STL 배치")
                     added = 0
                     for stl_path, result, x, y in results:
                         key = self._stl_source_lookup_key(stl_path, dpi_x, dpi_y, layer_height_mm)
@@ -1396,12 +1446,16 @@ class SliceLayoutApp:
                     if self.selected_id:
                         self.select_placement(self.selected_id)
                     self.status_var.set(f"STL {added}개를 슬라이싱해 배치했습니다. Z축 회전만 적용됩니다.")
+                    self._task("완료", f"STL {added}개 배치")
+                    if hasattr(self, "_recent"):
+                        self._recent([r[0] for r in results])
                     keep_polling = False
                 elif event == "error":
                     self.stl_import_active = False
                     if self.stl_import_button is not None:
                         self.stl_import_button.configure(state="normal")
                     self.progress_var.set(0)
+                    self._task("오류", "STL 슬라이싱 실패")
                     messagebox.showerror(APP_NAME, f"STL 슬라이싱 중 오류가 발생했습니다.\n\n{payload}")
                     self.status_var.set("STL 슬라이싱 실패")
                     keep_polling = False
@@ -1594,7 +1648,7 @@ class SliceLayoutApp:
         widget = self.root.focus_get()
         if widget is None:
             return False
-        return widget.winfo_class() in {"Entry", "TEntry", "Spinbox", "TSpinbox", "Text"}
+        return widget.winfo_class() in {"Entry", "TEntry", "Spinbox", "TSpinbox", "Text", "TCombobox"}
 
     # ---------------------------- Canvas ----------------------------
     def apply_canvas_size(self) -> None:
@@ -1635,6 +1689,9 @@ class SliceLayoutApp:
                 continue
             rotation = normalize_rotation(placement.rotation)
             preview_key = (placement.source_id, rotation)
+            if distorts_stl(source, rotation):
+                self.status_var.set(ROTATION_NOTICE + " 항목 선택 후 회전 휠로 각도를 초기화하세요.")
+                continue
             if preview_key in failed_preview_keys:
                 continue
             photo = preview_photo_cache.get(preview_key)
@@ -1900,18 +1957,25 @@ class SliceLayoutApp:
         placement = self.placements[self.selected_id]
         if self._rotation_active_id not in (None, placement.placement_id):
             self._finish_rotation_interaction()
-        if self._rotation_undo_state is None:
-            self._rotation_undo_state = self._capture_layout_state("이미지 회전")
-            self._rotation_active_id = placement.placement_id
-
         wheel_steps = int(event.delta / 120) if event.delta else 0
         if wheel_steps == 0:
             wheel_steps = 1 if event.delta > 0 else -1
         delta_angle = 5 * wheel_steps
         old_angle = normalize_rotation(placement.rotation)
         new_angle = normalize_rotation(old_angle + delta_angle)
+        source = self.sources.get(placement.source_id)
+        if distorts_stl(source, old_angle):
+            if not messagebox.askyesno(APP_NAME, ROTATION_NOTICE + "\n기존 각도를 0°로 되돌릴까요?"):
+                return "break"
+            new_angle = 0
+        elif distorts_stl(source, new_angle):
+            self.status_var.set(ROTATION_NOTICE + " 원본 STL에서 방향을 바꾼 후 불러오세요.")
+            return "break"
         if new_angle == old_angle:
             return "break"
+        if self._rotation_undo_state is None:
+            self._rotation_undo_state = self._capture_layout_state("이미지 회전")
+            self._rotation_active_id = placement.placement_id
 
         # 중심 유지 좌표 계산은 큰 Pillow 임시 이미지 없이 삼각함수만 사용한다.
         size = self._source_image_size(placement.source_id)
@@ -2268,8 +2332,11 @@ class SliceLayoutApp:
             self.status_var.set("이미지 세트를 추가하면 출력 폴더가 자동 지정됩니다.")
 
     def _on_close(self) -> None:
-        self._save_settings()
         self.export_cancel.set()
+        if self.export_active or self.stl_import_active:
+            self.root.after(100, self._on_close)
+            return
+        self._save_settings()
         self.root.destroy()
 
     # ---------------------------- Export ----------------------------
@@ -2287,13 +2354,22 @@ class SliceLayoutApp:
             self.output_folder_manual = True
             self.output_folder_var.set(folder)
 
+    def _task(self, state, detail):
+        if hasattr(self, "_task_event"):
+            self._task_event(state, detail)
+
     def start_export(self) -> None:
+        if self.export_active:
+            return
         if self.stl_import_active:
             messagebox.showinfo(APP_NAME, "STL 슬라이싱이 끝난 뒤 전체 합성을 실행하세요.")
             return
         active = [p for p in self.placements.values() if p.visible and p.source_id in self.sources]
         if not active:
             messagebox.showwarning(APP_NAME, "출력할 배치 항목이 없습니다.")
+            return
+        if any(distorts_stl(self.sources[p.source_id], p.rotation) for p in active):
+            messagebox.showwarning(APP_NAME, ROTATION_NOTICE + "\n기존 배치 각도를 초기화한 후 다시 실행하세요.")
             return
         output_text = self.output_folder_var.get().strip()
         if not output_text:
@@ -2348,6 +2424,8 @@ class SliceLayoutApp:
             if (p := self.placements.get(pid)) is not None
         ]
 
+        self.completed_stack = None
+        self.export_active = True
         self.export_cancel.clear()
         self.export_button.configure(state="disabled")
         self.cancel_button.configure(state="normal")
@@ -2367,7 +2445,14 @@ class SliceLayoutApp:
             ),
             daemon=True,
         )
-        worker.start()
+        self._suite_export_worker = worker
+        try:
+            worker.start()
+        except (RuntimeError, OSError) as exc:
+            self._finish_export_ui()
+            messagebox.showerror(APP_NAME, str(exc))
+            return
+        self._task("시작", "레이어 합성")
         self.root.after(100, self._poll_export_queue)
 
     def _export_worker(
@@ -2381,59 +2466,97 @@ class SliceLayoutApp:
         merge_mode: str,
     ) -> None:
         try:
-            active = [p for p in placements if p.visible and p.source_id in sources]
-            counts = [len(sources[p.source_id].images) for p in active]
-            total = min(counts) if length_mode == "min" else max(counts)
-            if total <= 0:
-                raise ValueError("출력할 이미지가 없습니다.")
+            from slice_file_safety import reserve_folders
+            parents = {path.parent for source in sources.values() for path in source.images}
+            with reserve_folders("배치·합성", read=parents, write=[output_folder]) as refresh:
+                result = self._write_stack(canvas_size, dpi, sources, placements, output_folder,
+                                           length_mode, merge_mode, refresh)
+        except Exception:
+            result = "error", traceback.format_exc()
+        self.export_queue.put(result)
 
-            output_folder.mkdir(parents=True, exist_ok=True)
-            output_names = output_names_from_sources(sources, active, total)
-            worker_count = recommended_export_workers(canvas_size)
-            self.export_queue.put(("workers", worker_count))
+    def _write_stack(self, canvas_size, dpi, sources, placements, output_folder,
+                     length_mode, merge_mode, refresh):
+        active = [p for p in placements if p.visible and p.source_id in sources]
+        counts = [len(sources[p.source_id].images) for p in active]
+        total = min(counts) if length_mode == "min" else max(counts)
+        if total <= 0:
+            raise ValueError("출력할 이미지가 없습니다.")
 
-            def process_layer(layer_index: int) -> Tuple[int, str]:
-                if self.export_cancel.is_set():
-                    raise concurrent.futures.CancelledError()
-                merged = compose_layer(canvas_size, sources, active, layer_index, merge_mode)
-                output_path = output_folder / output_names[layer_index]
-                save_merged_image(merged, output_path, dpi)
-                return layer_index, output_path.name
+        if self.export_cancel.is_set():
+            return "cancelled", 0
+        from slice_file_safety import OutputPlan, CompletedStack, check_stack_destination
 
-            completed_count = 0
-            futures: Dict[concurrent.futures.Future, int] = {}
-            with concurrent.futures.ThreadPoolExecutor(
-                max_workers=worker_count,
-                thread_name_prefix="slice-merge",
-            ) as executor:
-                for layer_index in range(total):
-                    if self.export_cancel.is_set():
-                        break
-                    future = executor.submit(process_layer, layer_index)
-                    futures[future] = layer_index
+        for sid in {p.source_id for p in active}:
+            source = sources[sid]
+            if source.kind == "folder" and source.original_path is not None:
+                current = list_images(source.folder)
+                if current != source.images:
+                    raise RuntimeError(f"입력 레이어 목록이 바뀌었습니다. 폴더를 다시 추가하세요. {source.folder}")
+        output_folder.mkdir(parents=True, exist_ok=True)
+        refresh()
+        output_names = output_names_from_sources(sources, active, total)
+        used = {p.source_id for p in active}
+        # Hidden or unplaced originals also need protection, but their
+        # removal must not prevent export of unrelated visible layers.
+        plan = OutputPlan(
+            (path for sid, source in sources.items() for path in source.images
+             if sid in used or path.is_file()),
+            (output_folder / name for name in output_names),
+        )
+        check_stack_destination(output_folder, output_names, IMAGE_EXTENSIONS)
+        worker_count = recommended_export_workers(canvas_size)
+        self.export_queue.put(("workers", worker_count))
 
-                for future in concurrent.futures.as_completed(futures):
-                    if self.export_cancel.is_set():
-                        for pending in futures:
-                            pending.cancel()
-                        self.export_queue.put(("cancelled", completed_count))
-                        return
+        def process_layer(layer_index: int) -> Tuple[int, str]:
+            if self.export_cancel.is_set():
+                raise concurrent.futures.CancelledError()
+            merged = compose_layer(canvas_size, sources, active, layer_index, merge_mode)
+            if self.export_cancel.is_set():
+                raise concurrent.futures.CancelledError()
+            output_path = output_folder / output_names[layer_index]
+            plan.write(output_path, lambda temporary: save_merged_image(merged, temporary, dpi))
+            return layer_index, output_path.name
+
+        completed_count = 0
+        # Bound the number of queued layers. A cancelled write may already
+        # be committing its output, so always drain the pool before emitting
+        # a terminal event and count every file that actually reached disk.
+        futures = set()
+        next_layer = 0
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=worker_count,
+            thread_name_prefix="slice-merge",
+        ) as executor:
+            while futures or next_layer < total:
+                while (next_layer < total and len(futures) < 2 * worker_count
+                       and not self.export_cancel.is_set()):
+                    futures.add(executor.submit(process_layer, next_layer))
+                    next_layer += 1
+                if not futures:
+                    break
+                done, futures = concurrent.futures.wait(
+                    futures, return_when=concurrent.futures.FIRST_COMPLETED)
+                for future in done:
                     try:
                         layer_index, output_name = future.result()
                     except concurrent.futures.CancelledError:
+                        if not self.export_cancel.is_set():
+                            raise
                         continue
+                    except Exception:
+                        self.export_cancel.set()
+                        raise
                     completed_count += 1
                     percent = round(completed_count * 100 / total)
                     self.export_queue.put(
                         ("progress", (percent, completed_count, total, output_name, layer_index + 1))
                     )
 
-            if self.export_cancel.is_set():
-                self.export_queue.put(("cancelled", completed_count))
-                return
-            self.export_queue.put(("finished", (str(output_folder), total, worker_count)))
-        except Exception:
-            self.export_queue.put(("error", traceback.format_exc()))
+        if self.export_cancel.is_set():
+            return "cancelled", completed_count
+        stack = CompletedStack.capture(output_folder, (output_folder / name for name in output_names))
+        return "finished", (str(output_folder), total, worker_count, stack)
 
     def _poll_export_queue(self) -> None:
         keep_polling = True
@@ -2449,21 +2572,23 @@ class SliceLayoutApp:
                         f"고속 합성 중: {current}/{total} 완료 · 원본 레이어 {source_layer} · {name}"
                     )
                 elif event == "finished":
-                    folder, total, worker_count = payload
+                    folder, total, worker_count, self.completed_stack = payload
                     self._finish_export_ui()
-                    messagebox.showinfo(
-                        APP_NAME,
-                        f"전체 레이어 합성을 완료했습니다.\n\n"
-                        f"출력 수: {total}장\n병렬 작업: {worker_count}개\n폴더: {folder}",
-                    )
+                    if hasattr(self, "_task_event"):
+                        self._task("완료", f"레이어 합성 {total}장 · {folder}")
+                        self._recent([folder], "output")
+                    else:
+                        messagebox.showinfo(APP_NAME, f"합성 완료 · {total}장 · {folder}")
                     self.status_var.set(f"합성 완료: {total}장 · {folder}")
                     keep_polling = False
                 elif event == "cancelled":
                     self._finish_export_ui()
+                    self._task("중단", f"합성 중단 · {payload}장 처리")
                     self.status_var.set(f"사용자가 합성을 취소했습니다. 완료된 레이어: {payload}장")
                     keep_polling = False
                 elif event == "error":
                     self._finish_export_ui()
+                    self._task("오류", "합성 실패")
                     messagebox.showerror(APP_NAME, f"합성 중 오류가 발생했습니다.\n\n{payload}")
                     self.status_var.set("합성 실패")
                     keep_polling = False
@@ -2473,6 +2598,7 @@ class SliceLayoutApp:
             self.root.after(100, self._poll_export_queue)
 
     def _finish_export_ui(self) -> None:
+        self.export_active = False
         self.export_button.configure(state="normal")
         self.cancel_button.configure(state="disabled")
 
@@ -2518,4 +2644,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     raise SystemExit(main())

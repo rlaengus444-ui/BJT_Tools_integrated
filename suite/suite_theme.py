@@ -62,7 +62,6 @@ _BUTTON_ROLES = {
     'number_tools': {'primary': ('duplicate_button', 'scan_button'), 'danger': ('stop_button',)},
     'number': {'primary': ('duplicate_button', 'scan_button'), 'danger': ('stop_button',)},
     'sequence_z': {'primary': ('calculate_button',), 'danger': ('stop_button',)},
-    'm2_converter': {'primary': ('run_button',), 'danger': ('stop_button',)},
     'nesting': {'primary': ('run_button',), 'danger': ('stop_button',)},
     'ir_feedback': {'primary': ('connect_button',), 'danger': ('disconnect_button',)},
 }

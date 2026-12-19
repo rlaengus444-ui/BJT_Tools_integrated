@@ -74,16 +74,24 @@ public static class BinderJetNativeProcess
         return text.ToString();
     }
 
-    public static string ReadText(IntPtr root, IntPtr child, int expectedPid)
+    public static string ReadText(IntPtr root, IntPtr child, int expectedPid,
+        BinderJetWaitPolicy waitPolicy = BinderJetWaitPolicy.Bounded)
     {
         ValidateChild(root, child, expectedPid);
         var value = new StringBuilder(MaximumTextCharacters + 1);
-        UIntPtr count;
-        if (SendMessageTimeout(child, TextMessage, (UIntPtr)value.Capacity, value,
-            TimeoutFlags, 250, out count) == IntPtr.Zero)
-            throw new InvalidOperationException("The selected control did not answer WM_GETTEXT within 250 ms.");
+        ulong count;
+        if (waitPolicy == BinderJetWaitPolicy.WaitForResponse)
+            count = BinderJetSynchronousMessage.ReadText(child, value);
+        else
+        {
+            UIntPtr boundedCount;
+            if (SendMessageTimeout(child, TextMessage, (UIntPtr)value.Capacity, value,
+                TimeoutFlags, 250, out boundedCount) == IntPtr.Zero)
+                throw new InvalidOperationException("The selected control did not answer WM_GETTEXT within 250 ms.");
+            count = boundedCount.ToUInt64();
+        }
         ValidateChild(root, child, expectedPid);
-        if (count.ToUInt64() >= MaximumTextCharacters)
+        if (count >= MaximumTextCharacters)
             throw new InvalidOperationException("Native control text exceeds the 4096-character read bound.");
         return value.ToString();
     }
@@ -190,7 +198,8 @@ public static class BinderJetNativeProcess
         return handles.ToArray();
     }
 
-    public static Hashtable[] Enumerate(IntPtr root, int expectedPid)
+    public static Hashtable[] Enumerate(IntPtr root, int expectedPid,
+        BinderJetWaitPolicy waitPolicy = BinderJetWaitPolicy.Bounded)
     {
         IntPtr[] handles = VisibleLeafHandles(root, expectedPid, false);
         var result = new List<Hashtable>();
@@ -199,7 +208,7 @@ public static class BinderJetNativeProcess
             string className = ValidateVisibleLeaf(root, window, expectedPid, false);
             // Inventory does not collect unrelated edit values. Explicit cached
             // ReadText calls remain available for an audited status/progress HWND.
-            string text = ReadText(root, window, expectedPid);
+            string text = ReadText(root, window, expectedPid, waitPolicy);
             if (ValidateVisibleLeaf(root, window, expectedPid, false) != className)
                 throw new InvalidOperationException("A native discovery candidate class changed during its text read.");
             result.Add(new Hashtable {
@@ -226,12 +235,13 @@ public static class BinderJetNativeProcess
         finally { if (value != null && Marshal.IsComObject(value)) Marshal.ReleaseComObject(value); }
     }
 
-    public static IntPtr FindNavigation(IntPtr root, int expectedPid, string id)
+    public static IntPtr FindNavigation(IntPtr root, int expectedPid, string id,
+        BinderJetWaitPolicy waitPolicy = BinderJetWaitPolicy.Bounded)
     {
         string expected = id == "btnSequences" ? "Sequences" : null;
         if (expected == null) throw new ArgumentException("Only the audited Sequences navigation button is supported.", "id");
         IntPtr found = IntPtr.Zero;
-        foreach (Hashtable control in Enumerate(root, expectedPid))
+        foreach (Hashtable control in Enumerate(root, expectedPid, waitPolicy))
         {
             if (!(bool)control["visible"] || !(bool)control["enabled"] ||
                 ((string)control["class_name"]).IndexOf("BUTTON", StringComparison.OrdinalIgnoreCase) < 0) continue;

@@ -67,11 +67,16 @@ GUI·명령줄 EXE와 _internal 폴더 전체를 함께 배포합니다.
 
 검증 EXE의 PATH에서 Python/Conda를 제거하고 ./test-profile에 새 설정·캐시를
 만듭니다. 모든 JSON의 passed가 true여야 합니다. 전체 fixtures는 ZIP 작성,
-STL 계산, 픽셀 비교, 이미지 변환 TIFF 골든, 안전 저장·취소까지 확인합니다.
+STL 계산, 픽셀 비교, 슬라이싱 통합검사, 안전 저장·취소까지 확인합니다.
 features-exe는 GUI EXE를 정상 종료해 입력값을 저장한 다음, 별도의 명령줄
-EXE 프로세스에서 11개 도구의 입력값과 파일 목록·배치·오븐 이력·언어를
-복원해 대조합니다. 사용자 지정 픽셀·X/Y DPI의 실제 GDI+ TIFF 출력과
-한국어/English 전환도 검사합니다. 드래그앤드롭은 등록된 TkDND Tcl 콜백을
+EXE 프로세스에서 16개 도구의 입력값과 파일 목록·배치·오븐 이력·언어를
+복원해 대조합니다. 슬라이싱의 X/Y DPI와 한국어/English 전환도 검사합니다.
+SEM 분석에는 Python 3.12 x64 전용 환경이 필요합니다. 별도 환경에서 먼저
+python -m pip install -r sem-requirements.txt 를 실행하고 이어서
+python -m pip install --no-deps opencv-python==4.13.0.92 를 실행합니다.
+검증 시 BJT_SEM_PYTHON에 해당 python.exe의 절대 경로를 지정하세요.
+별도 환경이 없는 PC에서 SEM 검증을 생략한 패키지는 배포 대상에서 제외합니다.
+드래그앤드롭은 등록된 TkDND Tcl 콜백을
 통해 검사하며 실제 탐색기에서 마우스로 드래그하는 동작을 합성하지 않습니다.
 이 검증은 임시 설정 경로를 사용하며 사용자의 입력값을 덮어쓰지 않습니다.
 oven-playback-exe는 온도·산소 3D 탭을 두 창 크기와 두 언어로 열어

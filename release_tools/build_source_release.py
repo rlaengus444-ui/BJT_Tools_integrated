@@ -15,7 +15,7 @@ import zipfile
 
 
 EXCLUDED = {
-    '__pycache__', '.pytest_cache', '.venv', 'logs', 'app-source', 'build',
+    '__pycache__', '.pytest_cache', '.venv', '.sem-env', 'logs', 'app-source', 'build',
     'dist', 'build-python', 'test-profile',
 }
 

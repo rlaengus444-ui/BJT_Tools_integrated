@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import queue
 import subprocess
 import sys
 import tempfile
@@ -20,34 +21,33 @@ sys.path.insert(0, str(ROOT))
 
 import ir_feedback_tool as integration
 from ir_feedback.adapter_contracts import MachineWindow
-from ir_feedback.excel_workbook import PreparedWorkbook, WorkbookSpec
+from ir_feedback.excel_workbook import PreparedWorkbook, WorkbookController, WorkbookSpec
 from ir_feedback.plot_archive import PlotArchive
 from ir_feedback.layer_charts import LayerPoint
-from ir_feedback.session import SessionController
+from ir_feedback.session import SessionController, SessionOptions, run_ui_session
 from suite_loader import read_manifest, verify_sources
 
 
 NON_IR_SOURCE_HASHES = {
-    'bjt': 'ab9bdb6771c8c42752e38280df87b97edc76884e53644ab212467247b8099372',
-    'arrange': 'e642a123eeba3a8664d79a1167883f4561f181496e2f1767fccdf3274c69ea8d',
-    'overlay': '5455ce414fdfe390c8244a61de6c2cbbf65117567e9fcbb14cef5de3b0dd8264',
-    'exchanger': '71c8ae1e272cdbfb0f21acae101628073c5c04bc50ac73f5e57240cb33856a5b',
-    'alignment': 'aa54ddb053b84e062b2152bdccb2ef374651925622a726dba246e9d54069c648',
-    'thermal': '2a2d75f97786ac0fc1738cee66afc64be7cdfae0fd624ff3ef329609c52faece',
-    'compare': '08d9217ac71333052cbd9d906c4f61020f6901f34f0caab809a98b8354ea80c7',
-    'number_tools': '280cacc658aeb03b01de9d326f01cb0d4b5450102d9383f684cc8d1addb56dc5',
-    'sequence_z': '3ad9c345ba2a5758107c29dd3aad125fad91b26d96ba6fe3eeda9aa9dd5c4bd8',
-    'm2_converter': '856efcb9b94846719c7261991c3964c45418463c122999ed8398c13b41faf7da',
-    'chitu_checker': 'bb5c6845a4727ab49fc4dc8fc9c913bb0e16248aba896e849d0c76cc82088fe0',
+    'bjt': '3c7bdfe680b93b3d90032438242d43c51cafc06a8050ea88a35bcdd76ca92fc1',
+    'arrange': 'c54db31c568de7b5c0ccbb77c407fb44dec9ca272c0338edaf4796a8fd15d414',
+    'overlay': 'f6b821f471d2a8372c558025e3293331917766571a3eb2ddc595f0651e9bdd86',
+    'exchanger': '88542f8f0b86fcd088b4b74d0e7caa128abe0d8fc40a86f74de9588d861de6a7',
+    'alignment': '7a6815494f1b4a4dc86084a0753674e44acdd01e611abda23594c3a5cb69e0fd',
+    'thermal': 'f0417aa7d0f0a0856e8ba7aab44f95a494510a864a03e057c304ca46f883bedf',
+    'compare': '74be8f94a9df6e9b5ca675fe56ca164c72f62dd946616ccfe9db2802da78e929',
+    'number_tools': '8ee6ea3af416fb4b01d64894eed59148ea9ba3d5bb58fc5d6c19d050b9a5a798',
+    'sequence_z': 'a543e1bbf3aed9489daea48640351facd32f027f7cac7ac662c13be6aa294eb3',
+    'chitu_checker': 'deee1128c194da95a9e20102f7a7d4a315b1d5a0281918523f4bbc9692848a02',
     # v1.10.1 intentionally changes the packing tab layout for CHITUBOX export.
-    'nesting': 'd8c89fc11b746428f3031f1a42024597c40b32421d06b5e40c36b3c27fa770f0',
+    'nesting': '4d76975f1e5bb9c17ea9471dee25b5a7980143cc0a8ed2ed9208e3e1a6ced8d4',
 }
 
 
 class ResourceAndNamespaceTests(unittest.TestCase):
     def test_non_ir_sources_match_reviewed_hashes(self):
         tools = {item['id']: item for item in read_manifest()['tools']}
-        self.assertEqual(set(tools), set(NON_IR_SOURCE_HASHES) | {'ir_feedback', 'recoater'})
+        self.assertEqual(set(tools), set(NON_IR_SOURCE_HASHES) | {'ir_feedback', 'recoater', 'vld4', 'sem', 'inspection'})
         for key, checksum in NON_IR_SOURCE_HASHES.items():
             with self.subTest(tool=key):
                 path = ROOT / tools[key]['source']
@@ -105,6 +105,54 @@ assert ir_feedback.adapter_contracts.AdapterError.__module__ == 'ir_feedback.ada
         run = subprocess.run([sys.executable, '-c', script, str(ROOT)],
                              capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+class ExcelResponseWaitTests(unittest.TestCase):
+    def test_selected_machine_waits_for_workbook_initialization_and_reset(self):
+        for machine in ('M1', 'M2', 'S3'):
+            with self.subTest(machine=machine):
+                stop = threading.Event()
+                adapter = mock.Mock()
+                adapter.connect.side_effect = lambda *_: stop.set()
+                target = MachineWindow(machine, 101, 202, 'Owned test controller', r'C:\fixture\Operator.exe')
+                options = SessionOptions(target=target,
+                                         mode='control', workbook_spec=integration.builtin_workbook_spec())
+                with mock.patch('ir_feedback.session.ExcelCalculation') as calculation:
+                    run_ui_session(options, stop, mock.Mock(), lambda: adapter)
+                adapter.disconnect.assert_called_once_with()
+                group_factory = calculation.call_args.kwargs['group_factory']
+                controller_factory = mock.Mock()
+                group = group_factory(options.workbook_spec, 65, 100, threading.Event(),
+                                      factory=controller_factory)
+                with mock.patch('ir_feedback.excel_async.WorkbookController', controller_factory):
+                    group._make_controller()
+                self.assertIsNone(controller_factory.call_args.kwargs['timeout'])
+                for phase, seconds in (('init', 90.0), ('reset', 30.0)):
+                    group._begin(phase, '1', seconds)
+                    self.assertIsNone(group._deadline)
+
+    def test_no_deadline_workbook_reset_waits_and_honors_stop(self):
+        workbook = object.__new__(WorkbookController)
+        workbook.timeout = None
+        workbook.stop_event = threading.Event()
+        workbook._closed = False
+        workbook._lifecycle_lock = threading.Lock()
+        workbook._count, workbook._last_layer = 1, 4
+        workbook._proc = mock.Mock()
+        workbook._proc.poll.return_value = None
+        workbook._queue = mock.Mock()
+        workbook._queue.get.side_effect = [queue.Empty, {'success': True}]
+        workbook.close = mock.Mock()
+
+        with mock.patch('ir_feedback.excel_workbook.time.monotonic', side_effect=[0, 120, 240]):
+            workbook.reset()
+            self.assertEqual(0, workbook._count)
+            self.assertEqual(2, workbook._queue.get.call_count)
+            workbook.stop_event.set()
+            with self.assertRaises(InterruptedError):
+                workbook._call({'op': 'init'})
+        workbook._proc.stdin.write.assert_called_once()
+        workbook.close.assert_called_once_with(force=True)
 
 
 class LeaseAndShutdownTests(unittest.TestCase):
@@ -194,7 +242,12 @@ class LeaseAndShutdownTests(unittest.TestCase):
         app.status = mock.Mock()
         app.stop_button = mock.Mock()
         app.root = mock.Mock()
+        app._close_cover = cover = mock.Mock()
+        app.studio = mock.Mock()
+        app.active_tool = mock.Mock(return_value='ir_feedback')
         app._finish_close()
+        cover.destroy.assert_called_once_with()
+        app.studio.update_buttons.assert_called_once_with()
         self.assertFalse(app.closing)
         self.assertFalse(app._settings_closed_saved)
         app.root.destroy.assert_not_called()
@@ -244,6 +297,9 @@ class LeaseAndShutdownTests(unittest.TestCase):
         app.status = mock.Mock()
         app.stop_button = mock.Mock()
         app.root = mock.Mock()
+        app._close_cover = cover = mock.Mock()
+        app.studio = mock.Mock()
+        app.active_tool = mock.Mock(return_value='ir_feedback')
         self.assertFalse(app._start_ir_close())
         self.assertFalse(app.closing)
         self.assertFalse(app._settings_closed_saved)
@@ -251,7 +307,8 @@ class LeaseAndShutdownTests(unittest.TestCase):
         self.assertEqual(len(app.close_errors), 1)
         self.assertIn('Owned cleanup refusal', app.close_errors[0])
         app._write_error.assert_called_once_with(app.close_errors[0])
-        app.stop_button.configure.assert_called_once_with(state='normal')
+        cover.destroy.assert_called_once_with()
+        app.studio.update_buttons.assert_called_once_with()
         app.root.destroy.assert_not_called()
 
     def test_busy_uses_owned_slice_worker_instead_of_stale_progress_flag(self):

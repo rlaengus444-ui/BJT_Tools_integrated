@@ -62,10 +62,11 @@ _EXCEL_FENCE = ExcelGroupFence()
 
 class AsyncWorkbookGroup:
     def __init__(self, spec, target_temperature, maximum_ir_percent, stop_event, factory=WorkbookController,
-                 prepared_workbook=None, prepare_factory=None, fence=None):
+                 prepared_workbook=None, prepare_factory=None, fence=None, *, wait_for_response=False):
         self.spec, self.target = spec, target_temperature
         self.maximum_ir_percent, self.factory = maximum_ir_percent, factory
         self.prepared_workbook, self.prepare_factory = prepared_workbook, prepare_factory
+        self._wait_for_response = wait_for_response
         self._fence = _EXCEL_FENCE if fence is None else fence
         self._local_stop = threading.Event()
         self._stop = _CombinedStop(self._local_stop, stop_event)
@@ -150,7 +151,7 @@ class AsyncWorkbookGroup:
             self._operation, self._phase = operation, phase
             self._active_controller = controller
             self._started = time.monotonic()
-            self._deadline = None if seconds is None else self._started + seconds
+            self._deadline = None if self._wait_for_response or seconds is None else self._started + seconds
 
     def _check_deadline(self):
         diagnostic = self._diagnostic()
@@ -298,6 +299,8 @@ class AsyncWorkbookGroup:
 
     def _make_controller(self):
         kwargs = {'stop_event': self._stop, 'maximum_ir_percent': self.maximum_ir_percent}
+        if self._wait_for_response and self.factory is WorkbookController:
+            kwargs['timeout'] = None
         try:
             params = inspect.signature(self.factory).parameters.values()
             if any(p.name == 'on_created' or p.kind == p.VAR_KEYWORD for p in params):

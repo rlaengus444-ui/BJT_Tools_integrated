@@ -1,8 +1,8 @@
 """Complete tool interfaces hosted in one Tk interpreter/window."""
 from __future__ import annotations
 
+import gc
 import json
-import functools
 import os
 from pathlib import Path
 import queue
@@ -17,6 +17,7 @@ from suite_loader import BASE_DIR, ToolLoader, read_manifest
 from suite_theme import ThemeManager, COLORS
 from suite_layout import adapt_tool_layout
 from suite_state import SettingsStore, capture_inputs, restore_inputs, settings_path as default_settings_path
+from tk_lifecycle import collect_closed_dialogs
 
 
 class ScopedBindings:
@@ -25,26 +26,9 @@ class ScopedBindings:
         self.handlers = {}
         self.installed = set()
         self.serial = 0
-        self.original_bind = tk.Misc.bind_all
-        self.original_unbind = tk.Misc.unbind_all
-        manager = self
-
-        def bind_all(widget, sequence=None, func=None, add=None):
-            owner = manager.owner(widget)
-            if owner is None:
-                return manager.original_bind(widget, sequence, func, add)
-            return manager.bind(owner, sequence, func, add)
-
-        def unbind_all(widget, sequence):
-            owner = manager.owner(widget)
-            if owner is None:
-                return manager.original_unbind(widget, sequence)
-            manager.handlers.pop((owner.tool_key, sequence), None)
-
-        tk.Misc.bind_all = bind_all
-        tk.Misc.unbind_all = unbind_all
-        self.patched_bind = bind_all
-        self.patched_unbind = unbind_all
+        # Scope dispatcher bindings to this interpreter's main toplevel.
+        # No process-wide tk.Misc monkeypatch, even for simultaneous SuiteApp instances.
+        self.bind_ids = {}
 
     @staticmethod
     def owner(widget):
@@ -61,7 +45,7 @@ class ScopedBindings:
         if sequence not in self.installed:
             def dispatch(event, seq=sequence):
                 return self.dispatch(seq, event)
-            self.original_bind(self.suite.root, sequence, dispatch, '+')
+            self.bind_ids[sequence] = self.suite.root.bind(sequence, dispatch, '+')
             self.installed.add(sequence)
         if not add:
             self.handlers[key] = []
@@ -71,9 +55,19 @@ class ScopedBindings:
         return token
 
     def dispatch(self, sequence, event):
+        if self.suite.closing:
+            return None
+        if sequence.startswith('<Control-') or sequence in ('<Delete>','<Up>','<Down>','<Left>','<Right>'):
+            if getattr(event.widget, 'winfo_class', lambda: '')() in (
+                'Entry','TEntry','Text','Spinbox','TSpinbox','TCombobox','Combobox'):
+                return None
         active = self.suite.active_tool()
         event_owner = self.owner(event.widget)
-        if event_owner is None or event_owner.tool_key != active:
+        editor_shortcut = active in ('arrange', 'overlay') and sequence in (
+            '<Control-z>', '<Control-y>', '<Control-Shift-Z>')
+        if event_owner is None and not editor_shortcut:
+            return None
+        if event_owner is not None and event_owner.tool_key != active:
             return None
         for _, callback in list(self.handlers.get((active, sequence), [])):
             if callback(event) == 'break':
@@ -81,9 +75,11 @@ class ScopedBindings:
         return None
 
     def restore(self):
-        if tk.Misc.bind_all is self.patched_bind:
-            tk.Misc.bind_all = self.original_bind
-            tk.Misc.unbind_all = self.original_unbind
+        for seq, token in self.bind_ids.items():
+            self.suite.root.unbind(seq, token)
+        self.handlers.clear()
+        self.installed.clear()
+        self.bind_ids.clear()
 
 
 class ToolRoot(tk.Frame):
@@ -131,7 +127,26 @@ class ToolRoot(tk.Frame):
 
     wm_protocol = protocol
 
+    def bind_all(self, sequence=None, func=None, add=None):
+        return self.suite.bindings.bind(self, sequence, func, add)
+
+    def unbind_all(self, sequence):
+        self.suite.bindings.handlers.pop((self.tool_key, sequence), None)
+
     def after(self, ms, func=None, *args):
+        if threading.get_ident() != self.suite.ui_thread:
+            if func is None:
+                raise RuntimeError('Tk 타이머 대기는 UI 스레드에서만 사용할 수 있습니다.')
+            # Workers enqueue callbacks without entering the Tcl interpreter.
+            cancelled = threading.Event()
+            def deliver():
+                if not self._disposed and not cancelled.is_set():
+                    if ms == 0:
+                        func(*args)
+                    else:
+                        self.after(ms, lambda: None if cancelled.is_set() else func(*args))
+            self.suite.events.put(('ui', self.tool_key, deliver))
+            return cancelled
         if func is None:
             return super().after(ms)
         holder = {'done': False}
@@ -148,6 +163,9 @@ class ToolRoot(tk.Frame):
         return identifier
 
     def after_cancel(self, identifier):
+        if isinstance(identifier, threading.Event):
+            identifier.set()
+            return
         self._after_ids.discard(identifier)
         return super().after_cancel(identifier)
 
@@ -167,14 +185,26 @@ class ToolRoot(tk.Frame):
 class SuiteApp:
     def __init__(self, root, *, test_mode=False, settings_path=None):
         self.root = root
+        self.ui_thread = threading.get_ident()
         self.test_mode = test_mode
         path = settings_path if settings_path is not None else (None if test_mode else default_settings_path())
-        self.settings_store = SettingsStore(path)
+        if path is not None and settings_path is None and not test_mode:
+            preview = path.with_name('settings-1.15.json')
+            self.settings_store = SettingsStore(preview if preview.exists() else path)
+            self.settings_store.path = preview
+        else:
+            self.settings_store = SettingsStore(path)
         self._settings_closed_saved = False
+        self._save_after_work = set()
         self.settings_warnings = []
         manifest = read_manifest()
         self.version = manifest['suite_version']
+        self.channel = manifest.get('channel', '')
         self.specs = {item['id']: item for item in manifest['tools']}
+        # Import only settings for tools shipped in this preview. The original
+        # settings file is read-only and remains available to earlier versions.
+        inputs = self.settings_store.data['tools']
+        self.settings_store.data['tools'] = {k: v for k, v in inputs.items() if k in self.specs}
         self.theme = ThemeManager(root)
         self.theme.apply()
         self.pages = {}
@@ -187,18 +217,20 @@ class SuiteApp:
         self.failures = {}
         self.events = queue.Queue()
         self.closing = False
+        self._close_cover = None
         self._pending_tool_closes = set()
         self.close_errors = []
         self._poll_id = None
         self.loader = ToolLoader(self._base_factory)
-        root.title('BJT 통합도구 ' + self.version)
+        root.title(f'BJT Studio    {self.version}   {self.channel}'.strip())
         width = min(1740, max(1100, root.winfo_screenwidth() - 80))
-        height = min(1020, max(760, root.winfo_screenheight() - 100))
+        height = min(1020, max(680, root.winfo_screenheight() - 100))
         root.geometry(f'{width}x{height}')
-        root.minsize(min(1120, width), min(780, height))
+        root.minsize(min(1050, width), min(680, height))
         root.protocol('WM_DELETE_WINDOW', self.request_close)
         root.report_callback_exception = self._callback_error
         self.bindings = ScopedBindings(self)
+        collect_closed_dialogs(root)
         self._build()
         if self.settings_store.load_error:
             self.status.set('저장된 설정을 읽지 못해 기본값으로 시작했습니다.')
@@ -207,84 +239,16 @@ class SuiteApp:
         self._poll_id = root.after(75, self._poll)
 
     def _build(self):
-        top = ttk.Frame(self.root, style='Suite.Header.TFrame', padding=(20, 12))
-        top.pack(fill='x')
-        ttk.Label(top, text='BJT 통합도구', style='Suite.Brand.TLabel').pack(side='left')
-        ttk.Label(top, text=self.version,
-                  style='Suite.HeaderMeta.TLabel').pack(side='left', padx=(18, 0))
-        ttk.Button(top, text='사용 안내  F1', style='Suite.Header.TButton',
-                   command=self.show_help).pack(side='right')
-        self.tool_selector = ttk.Combobox(
-            top, state='readonly', width=22,
-            values=['시작', *(spec['label'] for spec in self.specs.values())])
-        self.tool_selector.current(0)
-        self.tool_selector.pack(side='right', padx=8)
-        self.tool_selector.bind('<<ComboboxSelected>>', self._select_from_menu)
-        self.stop_button = ttk.Button(top, text='현재 작업 중단',
-                                      style='Suite.Header.TButton', command=self.stop_current)
-        self.stop_button.pack(side='right', padx=8)
-        self.notebook = ttk.Notebook(self.root, style='Suite.Nav.TNotebook')
-        self.notebook.pack(fill='both', expand=True, padx=16, pady=(12, 0))
-        self.home = ttk.Frame(self.notebook, padding=(20, 18), style='Suite.Tool.TFrame')
-        self.notebook.add(self.home, text='시작')
-        home_canvas = tk.Canvas(self.home, highlightthickness=0, background=COLORS['background'])
-        home_scroll = ttk.Scrollbar(self.home, orient='vertical', command=home_canvas.yview)
-        home_scroll.pack(side='right', fill='y')
-        home_canvas.pack(side='left', fill='both', expand=True)
-        home_canvas.configure(yscrollcommand=home_scroll.set)
-        home_body = ttk.Frame(home_canvas, style='Suite.Tool.TFrame')
-        home_window = home_canvas.create_window((0, 0), window=home_body, anchor='nw')
-        home_body.bind('<Configure>', lambda _event: home_canvas.configure(scrollregion=home_canvas.bbox('all')))
-        home_canvas.bind('<Configure>', lambda event: home_canvas.itemconfigure(home_window, width=event.width))
-        columns = 3 if len(self.specs) > 8 else 2
-        hero = ttk.Frame(home_body, style='Suite.Hero.TFrame', padding=(20, 14))
-        hero.grid(row=0, column=0, columnspan=columns, sticky='ew', pady=(0, 16))
-        ttk.Label(hero, text='도구 선택',
-                  style='Suite.HeroTitle.TLabel').pack(anchor='w')
-        for index, (key, spec) in enumerate(self.specs.items()):
-            card = ttk.Frame(home_body, style='Suite.Card.TFrame', padding=(16, 12))
-            column = index % columns
-            card.grid(row=1 + index // columns, column=column, sticky='nsew',
-                      padx=(0 if column == 0 else 7, 0 if column == columns - 1 else 7), pady=(0, 12))
-            ttk.Label(card, text=f'{index + 1:02d}   {spec["label"]}',
-                      style='Suite.CardTitle.TLabel').pack(anchor='w')
-            ttk.Label(card, text=spec['description'], style='Suite.CardText.TLabel',
-                      wraplength=270 if columns == 3 else 470).pack(anchor='w', pady=(5, 10))
-            actions = ttk.Frame(card, style='Suite.Card.TFrame')
-            actions.pack(fill='x')
-            ttk.Button(actions, text='도구 열기  →', style='Suite.Primary.TButton',
-                       command=lambda name=key: self.select_tool(name)).pack(side='left')
-            ttk.Button(actions, text='사용설명서', style='Suite.Secondary.TButton',
-                       command=lambda name=key: self.open_manual(name)).pack(side='left', padx=(8, 0))
-            page = ttk.Frame(self.notebook, style='Suite.Tool.TFrame')
-            self.pages[key] = page
-            self.notebook.add(page, text=spec['label'])
-            toolbar = ttk.Frame(page, padding=(16, 12), style='Suite.Tool.TFrame')
-            toolbar.pack(fill='x')
-            ttk.Label(toolbar, text=spec['label'], style='Suite.Title.TLabel').pack(side='left')
-            button = ttk.Button(toolbar, text='사용설명서  F1', style='Suite.Secondary.TButton',
-                                command=lambda name=key: self.open_manual(name))
-            button.pack(side='right')
-            self.manual_buttons[key] = button
-            ttk.Label(toolbar, text=spec['description'], style='Suite.Muted.TLabel').pack(side='left', padx=18)
-            ttk.Separator(page, orient='horizontal').pack(fill='x')
-            content = ttk.Frame(page, style='Suite.Tool.TFrame', padding=(8, 4))
-            content.pack(fill='both', expand=True)
-            self.tool_contents[key] = content
-            ttk.Label(content, text=spec['description'], padding=24).pack(anchor='w')
-        for column in range(columns):
-            home_body.columnconfigure(column, weight=1, uniform='tool-cards')
-        self.status = tk.StringVar(value='도구를 선택하세요.')
-        ttk.Label(self.root, textvariable=self.status, style='Suite.Status.TLabel',
-                  padding=(20, 8)).pack(side='bottom', fill='x', before=self.notebook)
-        self.notebook.bind('<<NotebookTabChanged>>', self._tab_changed)
+        from studio_shell import Studio
+        self.studio = Studio(self)
+        self.studio.build()
 
     def active_tool(self):
         current = self.notebook.select()
         return next((key for key, page in self.pages.items() if str(page) == current), None)
 
     def select_tool(self, key):
-        self.notebook.select(self.pages[key])
+        self.studio.reveal(key)
 
     def _select_from_menu(self, _event=None):
         index = self.tool_selector.current()
@@ -298,6 +262,7 @@ class SuiteApp:
         if key != 'recoater' and 'recoater' in self.controllers:
             self.controllers['recoater'].pause()
         self.tool_selector.current(0 if key is None else list(self.specs).index(key) + 1)
+        self.studio.selected(key)
         if key is None:
             self.stop_button.configure(state='disabled')
             return
@@ -312,7 +277,7 @@ class SuiteApp:
         self.theme.apply()
         if key in self.controllers:
             self.theme.style_tool(self.hosts[key], key, self.controllers[key])
-        self.stop_button.configure(state='disabled' if key == 'exchanger' else 'normal')
+        self.studio.update_buttons()
 
     def _base_factory(self, key):
         page, suite = self.tool_contents[key], self
@@ -322,6 +287,8 @@ class SuiteApp:
         return EmbeddedRoot
 
     def load_tool(self, key):
+        if self.closing or key in self.loading or key in self.controllers:
+            return
         self.loading.add(key)
         self.status.set(self.specs[key]['label'] + ' · 준비 중입니다. 처음 열 때는 잠시 걸릴 수 있습니다.')
         def load():
@@ -329,7 +296,10 @@ class SuiteApp:
                 self.events.put(('loaded', key, self.loader.load(key)))
             except BaseException as exc:
                 self.events.put(('error', key, (str(exc), traceback.format_exc())))
-        threading.Thread(target=load, name='bjt-suite-load-' + key, daemon=True).start()
+        try:
+            threading.Thread(target=load, name='bjt-suite-load-' + key, daemon=True).start()
+        except (OSError, RuntimeError) as exc:
+            self._load_error(key, str(exc), traceback.format_exc())
 
     def mount_tool(self, key, module):
         page = self.tool_contents[key]
@@ -360,6 +330,7 @@ class SuiteApp:
                 labels = children[0].winfo_children()
                 if len(labels) == 3 and all(isinstance(item, tk.Label) for item in labels):
                     children[0].pack_forget()
+        self.studio.mount(key, controller)
         self.loading.discard(key)
         self.failures.pop(key, None)
         self.status.set(self.specs[key]['label'] + ' · 준비되었습니다.')
@@ -380,18 +351,6 @@ class SuiteApp:
                 module.TkinterDnD = None
             if hasattr(module, 'DND_AVAILABLE'):
                 module.DND_AVAILABLE = False
-        if key == 'arrange':
-            original = module.SliceLayoutApp._export_worker
-            if not getattr(original, '_suite_tracked', False):
-                @functools.wraps(original)
-                def tracked(controller, *args, **kwargs):
-                    controller._suite_export_worker = threading.current_thread()
-                    try:
-                        return original(controller, *args, **kwargs)
-                    finally:
-                        controller._suite_export_worker = None
-                tracked._suite_tracked = True
-                module.SliceLayoutApp._export_worker = tracked
 
     def _configure_tool_persistence(self, key, module):
         """Standalone modules keep their original behavior; integrated modules
@@ -469,6 +428,10 @@ class SuiteApp:
         # Capture before any close callback can destroy widgets. Keep saved
         # states for lazy tabs that were never opened in this session.
         for key, controller in self.controllers.items():
+            if self.hosts[key]._disposed:
+                continue
+            if self.busy(key, controller) and key != 'ir_feedback':
+                self._save_after_work.add(key)
             try:
                 self.settings_store.set_tool(key, capture_inputs(key, controller))
             except (OSError, ValueError, TypeError, tk.TclError) as exc:
@@ -488,9 +451,16 @@ class SuiteApp:
     def _poll(self):
         self._poll_id = None
         try:
-            while True:
+            for _ in range(120):
                 kind, key, payload = self.events.get_nowait()
-                if kind == 'loaded':
+                if kind == 'ui':
+                    try:
+                        payload()
+                    except Exception:
+                        self.root.report_callback_exception(*sys.exc_info())
+                elif self.closing:
+                    self.loading.discard(key)
+                elif kind == 'loaded':
                     try:
                         self.mount_tool(key, payload)
                     except BaseException as exc:
@@ -500,10 +470,14 @@ class SuiteApp:
         except queue.Empty:
             pass
         if self.root.winfo_exists():
-            self._poll_id = self.root.after(75, self._poll)
+            self._poll_id = self.root.after(10 if not self.events.empty() else 75, self._poll)
+            self.studio.tick()
 
     def _load_error(self, key, message, trace):
         self.loading.discard(key)
+        self.studio.pending.pop(key, None)
+        self.controllers.pop(key, None)
+        self.hosts.pop(key, None)
         self.failures[key] = message
         self._write_error(trace)
         page = self.tool_contents[key]
@@ -515,8 +489,14 @@ class SuiteApp:
 
     @staticmethod
     def busy(key, controller):
-        if key in ('nesting', 'ir_feedback'):
-            return controller.is_busy
+        if controller is None:
+            return False
+        busy = getattr(controller, 'is_busy', False)
+        if (busy() if callable(busy) else busy):
+            return True
+        for attr in ('running', 'busy', '_overlay_busy', 'is_running', 'is_playing', 'saving'):
+            if getattr(controller, attr, False) is True:
+                return True
         for name in ('worker', 'worker_thread', '_suite_export_worker'):
             worker = getattr(controller, name, None)
             if isinstance(worker, threading.Thread) and worker.is_alive():
@@ -538,6 +518,8 @@ class SuiteApp:
 
     @staticmethod
     def signal_stop(controller):
+        if getattr(controller, 'task_kind', None) == 'export':
+            return False
         stopped = False
         for name in ('cancel_event', 'export_cancel', 'stop_event'):
             event = getattr(controller, name, None)
@@ -546,18 +528,63 @@ class SuiteApp:
                 stopped = True
         return stopped
 
+    def can_stop(self, key):
+        ctl = self.controllers.get(key)
+        if self.closing or key == 'exchanger' or not self.busy(key, ctl):
+            return False
+        if key == 'arrange' and ctl.stl_import_active:
+            return False
+        if key == 'nesting' and ctl.task_kind == 'export':
+            return False
+        if key == 'sem':
+            return not getattr(ctl, 'saving', False)
+        if key == 'compare' and not ctl.running:
+            return False
+        return key in ('ir_feedback','recoater') or any(
+            isinstance(getattr(ctl, event, None), threading.Event)
+            for event in ('cancel_event', 'stop_event', 'export_cancel'))
+
     def stop_current(self):
-        key = self.active_tool()
-        controller = self.controllers.get(key)
-        if key == 'ir_feedback' and controller is not None:
+        return self.stop_key(self.active_tool())
+
+    def stop_key(self, key):
+        if not self.can_stop(key):
+            return
+        controller = self.controllers[key]
+        if key == 'ir_feedback':
             controller.disconnect()
             self.status.set('IR 피드백 연결 해제 요청 · CSV·플롯을 저장합니다.')
             return
-        if key == 'recoater' and controller is not None:
+        if key == 'sem':
+            controller.stop_analysis()
+        elif key == 'recoater':
             controller.pause()
+        elif key == 'inspection':
+            controller.stop()
+        else:
+            self.signal_stop(controller)
+        self.status.set(self.specs[key]['label'] + ' · 중단 요청 후 정리 중입니다.')
+
+    def _set_closing(self, closing):
+        self.closing = closing
+        if not closing:
+            if self._close_cover is not None:
+                self._close_cover.destroy()
+                self._close_cover = None
+            self._settings_closed_saved = False
+            self.studio.update_buttons()
+            key = self.active_tool()
+            if key and key not in self.controllers and key not in self.loading:
+                self.load_tool(key)
             return
-        if controller is not None and self.signal_stop(controller):
-            self.status.set(self.specs[key]['label'] + ' · 중단을 요청했습니다. 현재 처리와 정리가 끝날 때까지 기다립니다.')
+        # Block new jobs in the main window while outstanding transactions
+        # finish. Never take a grab from an IR recovery or save dialog.
+        self._close_cover = tk.Frame(self.root, bg=COLORS['background'])
+        ttk.Label(self._close_cover, text='작업 정리 중', font=('맑은 고딕', 15, 'bold')).pack(pady=(65, 15))
+        ttk.Label(self._close_cover, textvariable=self.status, wraplength=700).pack()
+        self._close_cover.place(x=0, y=0, relwidth=1, relheight=1)
+        self._close_cover.lift()
+        self._close_cover.focus_set()
 
     def request_close(self, *, confirm=True):
         if self.closing:
@@ -565,9 +592,14 @@ class SuiteApp:
         active = [self.specs[key]['label'] for key, controller in self.controllers.items() if self.busy(key, controller)]
         if active and confirm and not messagebox.askyesno('작업 중',
                 '진행 중인 작업에 중단을 요청하고 정리 후 종료할까요?\n\n' + '\n'.join(active) +
-                '\n\n이미지 교체·복구 또는 STL 입력 변환은 완료될 때까지 기다립니다.', parent=self.root):
+                '\n\n이미지 교체·복구, STL 입력 변환, 자동 배치 결과 저장은 끝날 때까지 기다립니다.', parent=self.root):
             return
-        self.closing = True
+        # A cancelled save must leave all mounted tools and their inputs intact.
+        finish_group = getattr(self.controllers.get('sem'), 'finish_group_before_close', None)
+        if finish_group and not finish_group(lambda: self.request_close(confirm=False)):
+            return
+        self._set_closing(True)
+        self.studio.pending.clear()
         if 'recoater' in self.controllers:
             self.controllers['recoater'].pause()
         self.stop_button.configure(state='disabled')
@@ -575,6 +607,8 @@ class SuiteApp:
         self._pending_tool_closes = set()
         if not self._start_ir_close():
             return
+        if 'sem' in self.controllers:
+            self.controllers['sem'].stop_analysis()
         for controller in self.controllers.values():
             self.signal_stop(controller)
         self._finish_close()
@@ -590,13 +624,11 @@ class SuiteApp:
         try:
             self.controllers[key].request_suite_close()
         except Exception:
-            self.closing = False
-            self._settings_closed_saved = False
+            self._set_closing(False)
             self._pending_tool_closes.discard(key)
             self.close_errors.append(traceback.format_exc())
             self._write_error(self.close_errors[-1])
             self.status.set('IR 종료 정리 실패 · 기록과 창을 유지합니다. 오류 기록을 확인하세요.')
-            self.stop_button.configure(state='normal')
             return False
         return True
 
@@ -605,19 +637,20 @@ class SuiteApp:
             return
         for key in self._pending_tool_closes:
             if not self.hosts[key]._disposed and self.controllers[key].suite_close_cancelled:
-                self.closing = False
-                self._settings_closed_saved = False
+                self._set_closing(False)
                 self.status.set('종료 취소 · IR 기록 저장 미완료. 기록을 보존하고 있습니다.')
-                self.stop_button.configure(state='normal')
                 return
         if any(not self.hosts[key]._disposed for key in self._pending_tool_closes):
             self.status.set('IR 연결·Excel 정리 및 CSV·플롯 저장을 기다리고 있습니다.')
             self.root.after(100, self._finish_close)
             return
-        if self.loading or any(self.busy(key, item) for key, item in self.controllers.items()):
+        if self.loading or any(self.busy(key, item) for key, item in self.controllers.items()) or not self.events.empty():
             self.status.set('작업 중단·파일 정리를 기다리고 있습니다. 완료되면 자동으로 종료합니다.')
             self.root.after(100, self._finish_close)
             return
+        if self._save_after_work:
+            self._settings_closed_saved = False
+            self._save_after_work.clear()
         self._persist_before_close()
         for key, host in list(self.hosts.items()):
             if host._disposed:
@@ -637,7 +670,10 @@ class SuiteApp:
             except tk.TclError:
                 pass
             self._poll_id = None
-        self.root.destroy()
+        try:
+            self.root.destroy()
+        finally:
+            self.loader.release()
 
     @staticmethod
     def _write_error(trace):
@@ -669,7 +705,7 @@ class SuiteApp:
             manuals.columnconfigure(column, weight=1)
         text = tk.Text(window, wrap='word', padx=18, pady=18, font=('맑은 고딕', 10))
         text.pack(fill='both', expand=True)
-        text.insert('1.0', '각 탭에서 원래 도구의 전체 화면을 사용할 수 있습니다.\n\n' +
+        text.insert('1.0', 'Ctrl+K로 도구 찾기  ·  Ctrl+J로 작업 관리자  ·  Ctrl+W로 탭 숨기기  ·  F1로 현재 설명서\n편집기의 Ctrl+Z / Ctrl+Y는 배치 또는 폴더 목록에만 적용됩니다. 디스크 작업은 그대로 유지됩니다.\n장비 프리셋은 미리 확인한 값만 현재 도구에 적용합니다. 장비로 설정을 보내지 않습니다.\n\n' +
                     '\n\n'.join(spec['label'] + '\n' + spec['description'] for spec in self.specs.values()) +
                     '\n\n입력값은 종료할 때 저장되며 다음 실행에서 복원됩니다.\n'
                     '저장 위치: ' + str(self.settings_store.path or '시험용 메모리 저장소') + '\n' +
@@ -704,6 +740,9 @@ class SuiteApp:
 
 
 def create_root():
+    # Embedded callers and regression tests may open another window in the
+    # same process. Reap the previous destroyed interpreter before lazy loads.
+    gc.collect()
     if os.name == 'nt':
         try:
             import ctypes
@@ -731,3 +770,6 @@ def main():
     root = create_root()
     SuiteApp(root)
     root.mainloop()
+    # Resolve cyclic Tcl variable/widget references on their creating thread.
+    del root
+    gc.collect()

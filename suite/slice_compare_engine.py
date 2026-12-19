@@ -1,8 +1,7 @@
 """Lossless inspection and comparison of two image-file bundles.
 
 PNG samples use native libpng (imagecodecs), with PyPNG as a safe fallback.
-This includes original 16-bit RGB/RGBA samples. TIFF samples are
-read by tifffile, without converting them to Pillow's 8-bit RGB mode.
+This includes original 16-bit RGB/RGBA samples. BMP and JPEG use Pillow.
 Input archives are never extracted to the filesystem.
 """
 from __future__ import annotations
@@ -28,6 +27,7 @@ from typing import Any, Callable, Iterable, Iterator
 
 import numpy as np
 from PIL import Image, ImageFile
+from layer_formats import FORMATS, MAX_LAYER_PIXELS, excluded
 
 ImageFile.LOAD_TRUNCATED_IMAGES = False
 
@@ -64,11 +64,12 @@ class CompareOptions:
     max_archive_bytes: int = 8 * 1024 * 1024 * 1024
     max_archive_entries: int = 100_000
     max_compression_ratio: int = 2000
-    max_pixels: int = 100_000_000
+    max_pixels: int = MAX_LAYER_PIXELS
     max_frames: int = 10_000
     png_decoder: str = "auto"  # 'python' selects the precision-reference fallback.
     verify_identical: bool = True  # False: equal bytes need header/CRC validation only.
     decode_cache_size: int = 256
+
 
 
 @dataclass
@@ -274,7 +275,16 @@ def _scan_source(spec, options, cancel_event, archive_pool=None):
         except ValueError:
             pass
 
+    skipped = 0
+
     def add_file(path, name):
+        nonlocal skipped
+        if excluded(name):
+            skipped += 1
+            return
+        if path.is_symlink():
+            errors.append(f"파일 링크는 검사할 수 없습니다. {path}")
+            return
         try:
             info = _stamp(path)
             entries.append(_Entry(name.replace("\\", "/"), str(path), info[0], info))
@@ -292,16 +302,23 @@ def _scan_source(spec, options, cancel_event, archive_pool=None):
                 errors.append(f"폴더 읽기 오류: {exc}")
             for folder, dirs, names in os.walk(path, followlinks=False, onerror=walk_error):
                 _check_cancel(cancel_event)
-                symlink_dirs = [name for name in dirs if Path(folder, name).is_symlink()]
-                for name in symlink_dirs:
-                    errors.append(f"폴더 링크는 검사할 수 없습니다: {Path(folder, name)}")
-                    dirs.remove(name)
+                for name in dirs.copy():
+                    child = Path(folder, name)
+                    if child.is_symlink() or (hasattr(child, 'is_junction') and child.is_junction()):
+                        errors.append(f"폴더 링크는 검사할 수 없습니다. {child}")
+                        dirs.remove(name)
                 for name in names:
                     child = Path(folder, name)
                     add_file(child, prefix + child.relative_to(path).as_posix())
             continue
         if not path.is_file():
             errors.append(f"일반 파일이 아닙니다: {path}")
+            continue
+        if excluded(path):
+            skipped += 1
+            continue
+        if path.is_symlink():
+            errors.append(f"파일 링크는 검사할 수 없습니다. {path}")
             continue
         # Extension alone does not establish whether this is a ZIP file.
         try:
@@ -324,6 +341,9 @@ def _scan_source(spec, options, cancel_event, archive_pool=None):
                         if info.is_dir():
                             continue
                         name = _safe_member(info.filename)
+                        if excluded(name):
+                            skipped += 1
+                            continue
                         if info.flag_bits & 1:
                             errors.append(f"암호화된 ZIP 항목: {name}")
                             continue
@@ -369,6 +389,8 @@ def _scan_source(spec, options, cancel_event, archive_pool=None):
             errors.append("중복 또는 대소문자 충돌 경로: " + ", ".join(e.name for e in group))
     entries = [entry for entry in entries if entry.name.casefold() not in rejected]
     entries.sort(key=lambda entry: (natural_key(entry.name), entry.name))
+    if skipped:
+        notices.append(f"비교 대상에서 제외된 파일 {skipped:,}개")
     if not entries and not errors:
         errors.append("입력 묶음에 검사할 파일이 없습니다.")
     return entries, errors, notices
@@ -607,109 +629,46 @@ def _decode_png(stream, options, cancel_event):
     return [frame], dpi, []
 
 
-def _rational(value):
-    try:
-        if isinstance(value, (tuple, list)) and len(value) == 2:
-            return float(value[0]) / float(value[1]) if value[1] else None
-        return float(value)
-    except (ValueError, TypeError, ZeroDivisionError):
-        return None
-
-
-def _decode_tiff(stream, options, cancel_event, header_only=False):
-    try:
-        import tifffile
-    except ImportError as exc:
-        raise UnsupportedImage("TIFF 원본 비트수 검사를 위해 tifffile을 설치해야 합니다.") from exc
-    frames = []
-    notices = []
-    dpi = None
-    stream.seek(0, 2)
-    stream_size = stream.tell()
+def _decode_bmp(stream, options, cancel_event, header_only=False):
+    """Validate ordinary Windows rasters without silently comparing converted RGB16."""
+    header = stream.read(54)
+    if len(header) < 54 or header[:2] != b"BM":
+        raise ValueError("잘못된 BMP 헤더")
+    dib, width, height, planes, depth, compression = struct.unpack_from("<IiiHHI", header, 14)
+    if dib < 40 or planes != 1 or depth not in (1, 4, 8, 24) or compression:
+        raise UnsupportedImage("무압축 1·4·8·24비트 Windows BMP만 비교할 수 있습니다.")
+    height = abs(height)
+    channels = 3 if depth == 24 else 1
+    _check_size(width, height, channels, options)
+    offset = struct.unpack_from("<I", header, 10)[0]
+    if offset < 14 + dib or offset + ((width * depth + 31) // 32) * 4 * height > stream.seek(0, 2):
+        raise ValueError("BMP 픽셀 데이터가 잘렸습니다.")
     stream.seek(0)
-    with tifffile.TiffFile(stream) as document:
-        def inspect_pages(pages, prefix=""):
-            nonlocal dpi
-            for index, page in enumerate(pages):
-                _check_cancel(cancel_event)
-                if len(frames) >= options.max_frames:
-                    raise ValueError("TIFF 프레임 수 제한 초과")
-                width, height = int(page.imagewidth), int(page.imagelength)
-                channels = int(page.samplesperpixel)
-                _check_size(width, height, channels, options)
-                depth = page.bitspersample
-                depth = [int(x) for x in depth] if isinstance(depth, tuple) else int(depth)
-                for offset, count in zip(page.dataoffsets, page.databytecounts):
-                    if offset < 0 or count < 0 or offset + count > stream_size:
-                        raise ValueError(f"잘린 TIFF 스트립/타일 데이터 (프레임 {prefix}{index + 1})")
-                array = None
-                dtype_name = np.dtype(page.dtype).name
-                if not header_only:
-                    try:
-                        array = page.asarray()
-                    except Exception as exc:
-                        # No Pillow fallback: it can silently reduce RGB16 to RGB8.
-                        raise ValueError(f"TIFF 디코딩 실패 (프레임 {prefix}{index + 1}): {exc}. imagecodecs 설치를 확인하세요.") from exc
-                    axes = page.axes
-                    if "Y" in axes and "X" in axes:
-                        order = [axes.index("Y"), axes.index("X")] + [n for n, axis in enumerate(axes) if axis not in "YX"]
-                        if len(order) == array.ndim:
-                            array = np.transpose(array, order)
-                    array = _canonical_array(array)
-                    if array.size != width * height * channels:
-                        raise UnsupportedImage(f"일반 2D 슬라이스가 아닌 TIFF 페이지: {page.shape}")
-                    array = array.reshape(height, width, channels)
-                    dtype_name = array.dtype.name
-                photometric = getattr(page.photometric, "name", str(page.photometric))
-                mode = {"MINISBLACK": "L", "MINISWHITE": "L (white=0)", "PALETTE": "P", "RGB": "RGB"}.get(photometric, photometric)
-                if photometric == "RGB" and channels == 4:
-                    mode = "RGBA"
-                if photometric == "MINISBLACK" and channels == 2:
-                    mode = "LA"
-                digest = None if header_only else _array_hash(array, cancel_event)
-                visual_digest = digest
-                palette_digest = None
-                if page.colormap is not None:
-                    palette = _canonical_array(page.colormap).T
-                    palette_digest = _array_hash(palette, cancel_event)
-                    if not header_only:
-                        visual_hash = hashlib.sha256()
-                        visual_hash.update(json.dumps({"shape": [height, width, palette.shape[1]], "dtype": palette.dtype.name}).encode())
-                        for row in array[:, :, 0]:
-                            _check_cancel(cancel_event)
-                            if row.size and int(row.max()) >= len(palette):
-                                raise ValueError("TIFF 팔레트 인덱스 범위 초과")
-                            visual_hash.update(palette[row].tobytes())
-                        visual_digest = visual_hash.hexdigest()
-                orientation = int(page.tags["Orientation"].value) if "Orientation" in page.tags else 1
-                extras = [int(x) for x in page.extrasamples]
-                color_info = {}
-                for tag_name in ("ICCProfile", "InterColorProfile", "TransferFunction", "WhitePoint", "PrimaryChromaticities"):
-                    if tag_name in page.tags:
-                        value = page.tags[tag_name].value
-                        raw = value if isinstance(value, bytes) else repr(value).encode()
-                        color_info["ICCProfile" if tag_name == "InterColorProfile" else tag_name] = hashlib.sha256(raw).hexdigest()
-                frame = {"width": width, "height": height, "bit_depth": depth,
-                         "channels": channels, "bits_per_pixel": sum(depth) if isinstance(depth, list) else depth * channels,
-                         "dtype": dtype_name, "mode": mode, "sample_sha256": digest,
-                         "visual_sha256": visual_digest, "palette_sha256": palette_digest,
-                         "photometric": photometric, "orientation": orientation,
-                         "alpha_type": extras, "color_info": color_info, "page": f"{prefix}{index + 1}"}
-                frames.append(frame)
-                if len(frames) == 1 and "XResolution" in page.tags and "YResolution" in page.tags:
-                    unit = int(page.tags["ResolutionUnit"].value) if "ResolutionUnit" in page.tags else 1
-                    x = _rational(page.tags["XResolution"].value)
-                    y = _rational(page.tags["YResolution"].value)
-                    if x is not None and y is not None and unit in (2, 3):
-                        dpi = [x * (2.54 if unit == 3 else 1), y * (2.54 if unit == 3 else 1)]
-                del array
-                # SubIFDs are image data too (e.g. pyramidal TIFF files).
-                if page.subifds:
-                    inspect_pages(page.pages, f"{prefix}{index + 1}.")
-        inspect_pages(document.pages)
-    if not frames:
-        raise ValueError("TIFF에 이미지 페이지가 없습니다.")
-    return frames, dpi, notices
+    _check_cancel(cancel_event)
+    with Image.open(stream, formats=("BMP",)) as image:
+        if image.size != (width, height) or image.mode not in ("1", "L", "P", "RGB"):
+            raise UnsupportedImage("BMP 색상 해석을 확인해주세요.")
+        mode = image.mode
+        palette = image.getpalette() if mode == "P" else None
+        digest = visual = None
+        if not header_only:
+            image.load()
+            _check_cancel(cancel_event)
+            pixels = _canonical_array(np.asarray(image)).reshape(height, width, channels)
+            digest = _array_hash(pixels, cancel_event)
+            visual = digest
+            if palette is not None:
+                if int(pixels.max()) >= len(palette) // 3:
+                    raise ValueError("잘못된 BMP 팔레트 인덱스")
+                visual = _array_hash(np.asarray(image.convert("RGB")), cancel_event)
+        frame = {"width": width, "height": height, "bit_depth": depth // channels,
+                 "channels": channels, "bits_per_pixel": depth,
+                 "dtype": "uint8", "mode": mode, "sample_sha256": digest,
+                 "visual_sha256": visual,
+                 "palette_sha256": hashlib.sha256(bytes(palette)).hexdigest() if palette else None,
+                 "orientation": 1, "color_info": {}}
+        dpi = list(image.info["dpi"]) if "dpi" in image.info else None
+    return [frame], dpi, []
 
 
 def _jpeg_precision(stream):
@@ -753,7 +712,7 @@ def _decode_jpeg(stream, options, cancel_event, header_only=False):
         raise UnsupportedImage(f"{precision}비트 JPEG는 원본 샘플을 보존하는 디코더가 없어 지원하지 않습니다.")
     _check_size(width, height, channels, options)
     _check_cancel(cancel_event)
-    with Image.open(stream) as image:
+    with Image.open(stream, formats=("JPEG",)) as image:
         if image.format != "JPEG":
             raise ValueError("JPEG 시그니처와 디코더 형식 불일치")
         mode = image.mode
@@ -823,26 +782,31 @@ def _inspect_entry(entry, options, cancel_event, decode_cache=None, header_only=
             stream.seek(0)
             actual_format = _detect_format(head)
             metadata["format"] = actual_format
+            if actual_format == "TIFF":
+                raise UnsupportedImage("확장자와 실제 형식이 다릅니다. PNG, BMP, JPEG만 비교합니다.")
             metadata["sha256"] = _hash_stream(stream, cancel_event)
             stream.seek(0)
-            expected = {".png": "PNG", ".tif": "TIFF", ".tiff": "TIFF", ".jpg": "JPEG", ".jpeg": "JPEG", ".jpe": "JPEG"}
+            expected = FORMATS
             suffix = Path(entry.name).suffix.lower()
             metadata["extension"] = suffix
             metadata["extension_matches"] = expected.get(suffix) == actual_format
-            if actual_format not in ("PNG", "TIFF", "JPEG"):
-                raise UnsupportedImage(f"지원하지 않는 실제 파일 형식: {actual_format} ({suffix or '확장자 없음'}). PNG/TIFF/JPEG만 지원합니다.")
+            if actual_format not in ("PNG", "BMP", "JPEG"):
+                raise UnsupportedImage(f"지원하지 않는 실제 파일 형식: {actual_format} ({suffix or '확장자 없음'}). PNG/BMP/JPEG만 지원합니다.")
             cached = decode_cache.get(metadata["sha256"]) if decode_cache is not None and not header_only else None
             if cached is not None:
                 metadata.update(cached)
                 metadata["decode_reused"] = True
             else:
                 with warnings.catch_warnings():
-                    warnings.simplefilter("error", Image.DecompressionBombWarning)
+                    # Both BMP/JPEG headers pass _check_size before Pillow.
+                    # Preserve its hard stop as well as our lower byte limit,
+                    # but allow a grayscale image at the standard bed size.
+                    warnings.simplefilter("default", Image.DecompressionBombWarning)
                     if header_only and actual_format == "PNG":
                         frame, dpi, _ = _png_metadata(stream, options, cancel_event)
                         frames, notices = [frame], []
-                    elif actual_format == "TIFF":
-                        frames, dpi, notices = _decode_tiff(stream, options, cancel_event, header_only=header_only)
+                    elif actual_format == "BMP":
+                        frames, dpi, notices = _decode_bmp(stream, options, cancel_event, header_only=header_only)
                     elif actual_format == "JPEG":
                         frames, dpi, notices = _decode_jpeg(stream, options, cancel_event, header_only=header_only)
                     else:
@@ -889,8 +853,6 @@ def _compare_metadata(left, right):
         same_samples = same_validated_bytes or (a.get("sample_sha256") is not None and a.get("sample_sha256") == b.get("sample_sha256"))
         same_visual = same_validated_bytes or (a.get("visual_sha256") is not None and a.get("visual_sha256") == b.get("visual_sha256"))
         def interpretation(frame):
-            # PNG's RGBA/LA alpha is unassociated; TIFF writes that meaning as
-            # ExtraSamples=2. Absent container-specific tags do not change RGB/L.
             alpha = tuple(frame.get("alpha_type") or ())
             if not alpha and frame.get("mode") in ("RGBA", "LA"):
                 alpha = (2,)
@@ -952,13 +914,13 @@ def compare_sources(left_spec, right_spec, options=None, progress=None, cancel_e
             from itertools import zip_longest
             # Auxiliary files are deliberately visible as unsupported rows and
             # should not shift the natural image layer sequence.
-            image_suffixes = {".png", ".tif", ".tiff", ".jpg", ".jpeg", ".jpe"}
+            image_suffixes = FORMATS
             def sequence_groups(entries):
                 images, other = [], []
                 for entry in entries:
                     _check_cancel(cancel_event)
                     try:
-                        is_image = _detect_format(entry.peek(cancel_event)) in ("PNG", "TIFF", "JPEG")
+                        is_image = _detect_format(entry.peek(cancel_event)) in ("PNG", "BMP", "JPEG")
                     except ComparisonCancelled:
                         raise
                     except Exception:

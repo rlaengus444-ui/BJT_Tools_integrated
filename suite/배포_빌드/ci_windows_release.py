@@ -47,7 +47,7 @@ def allowed_source_skip(item, *, rust_required=True):
     prefix = 'unittest.case.SkipTest: '
     if reason.startswith(prefix):
         reason = reason[len(prefix):]
-    if rust_required and any(part.startswith('test_bjt_rust_') for part in classname.split('.')):
+    if rust_required and any(part.startswith(('test_bjt_rust_', 'test_ir_rust_')) for part in classname.split('.')):
         return False
     return any((classname == cls or classname.endswith('.' + cls)) and item.get('name') == name and reason == expected
                for (cls, name), expected in _ALLOWED_SKIPS.items())
@@ -88,8 +88,9 @@ def build_native(output, reports, environment):
     run(['cargo', 'test', '--offline', '--locked', '--manifest-path',
          SOURCE / 'native/bjt_mesh_native/Cargo.toml', '--target', TARGET],
         SOURCE, environment, reports / 'rust-cargo-test.log')
-    if 'test result: ok. 5 passed; 0 failed; 0 ignored;' not in (reports / 'rust-cargo-test.log').read_text(encoding='utf-8'):
-        raise RuntimeError('Expected all five native Rust unit tests without skips')
+    rust_tests = 17
+    if f'test result: ok. {rust_tests} passed; 0 failed; 0 ignored;' not in (reports / 'rust-cargo-test.log').read_text(encoding='utf-8'):
+        raise RuntimeError(f'Expected all {rust_tests} native Rust unit tests without skips')
     run([sys.executable, SOURCE / 'native/build_bjt_mesh_native.py', '--target', TARGET],
         SOURCE, environment, reports / 'rust-native-build.log')
     proof = verify_native(SOURCE / 'native',
@@ -108,16 +109,19 @@ def build_native(output, reports, environment):
             shutil.copy2(notice, licenses / name)
     preflight = reports / 'rust-source-preflight.json'
     run([sys.executable, '-c',
-         'import json, pathlib, bjt_mesh_native as m; '
+         'import json, pathlib, bjt_mesh_native as m; from ir_feedback import rust_parser as ir; '
          's=m.backend_status(); '
          'assert s["available"] and s["can_pack_grid"], s; '
+         'assert s["can_build_edge_rows"] and s["can_overlay"], s; '
          'assert m.get_backend("rust").path == pathlib.Path(s["path"]).resolve(); '
+         'assert ir.backend() is not None and ir.backend().path == pathlib.Path(s["path"]).resolve(); '
+         's["ir_abi_version"] = ir.ABI_VERSION; '
          'pathlib.Path(__import__("sys").argv[1]).write_text(json.dumps(s), encoding="utf-8")',
          preflight], SOURCE, environment, reports / 'rust-source-preflight.log')
     status = json.loads(preflight.read_text(encoding='utf-8'))
     if Path(status['path']).resolve() != (SOURCE / 'native/bjt_mesh_native.dll').resolve():
         raise RuntimeError('Source preflight loaded a side-path native DLL')
-    return {'passed': True, 'tests': 5, 'native': proof, 'preflight': status}
+    return {'passed': True, 'tests': rust_tests, 'native': proof, 'preflight': status}
 
 
 def stage_ascii_assets(raw, output, version):
@@ -264,7 +268,7 @@ def main():
         skips = [{'test': item.get('name'), 'reason': item.find('skipped').get('message', '')}
                  for item in xml.iter('testcase') if item.find('skipped') is not None]
         if any(not allowed_source_skip(item) for item in xml.iter('testcase') if item.find('skipped') is not None):
-            raise RuntimeError('Unexpected native Windows test skip; see source-tests.xml')
+            raise RuntimeError('Unexpected native Windows test skip; see source-tests.xml: ' + repr(skips))
         summary['checks']['full_source_suite'] = {'passed': True, 'skips': skips}
         upstream_report = reports / 'ir-upstream-tests.json'
         run([sys.executable, REPOSITORY / 'verification/ir-integration/run_upstream_tests.py',
@@ -316,7 +320,9 @@ def main():
             manifest_sha256=digest(SOURCE / 'source_manifest.json'),
             executable_sha256=digest(dist / 'BJT_명령줄.exe'))
         summary['checks']['native_rust_provenance'] = {'passed': True, 'chain': chain,
-            'native_calls': probe['native_calls'], 'fixture_count': probe['fixture_count']}
+            'native_calls': probe['native_calls'], 'fixture_count': probe['fixture_count'],
+            'edge_rows_parity': probe['edge_rows_parity'], 'overlay': probe['overlay'],
+            'ir_parser': probe['ir_parser'], 'slices': probe['slices']}
         parity = []
         for path in sorted((build / 'app-source').rglob('*')):
             if path.is_file() and '__pycache__' not in path.parts:

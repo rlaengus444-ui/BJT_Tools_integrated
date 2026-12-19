@@ -163,8 +163,11 @@ def verify(root, controller, directory):
     bore,wall=pixel((0.,0.,10.)),pixel((11.,0.,10.))
     assert min(bore)>240 and max(wall)<245, 'Frozen depth-buffer bore/wall pixels failed'
     pixels={'size':[image.width,image.height],'bore_rgb':bore,'wall_rgb':wall}
+    # Only a frozen process ships the dedicated Mesa DLL. Source checks still
+    # exercise rendering and pixel assertions, and cannot satisfy release gates.
+    import sys
     software=None
-    if os.name=='nt':
+    if os.name=='nt' and getattr(sys, 'frozen', False):
         from mesa_runtime import graphics_proof
         software=graphics_proof(controller.preview.window)
     stress=model_from_mesh(trimesh.creation.annulus(r_min=10,r_max=12,height=20,sections=512),'frozen-stress')

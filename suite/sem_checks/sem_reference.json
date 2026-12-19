@@ -1,0 +1,7224 @@
+[
+ {
+  "filename": "extended/p14859.npy",
+  "index": 0,
+  "input_sha": "3e3e748cff2efee485371de8ef8c5408b47551bda85ea29a8b1ac6add8bd9893",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "699bd46fc7ee8fa6b7dfdb08f4073c93f4a5b35e02962123fd228146c6e57455",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.76,
+  "fallback": false,
+  "mask_sha": "fcbf26859942f405f1fcf4a1a3d79a1fa00a7aae45bf3b4e4e58ebcfa8fbb25d",
+  "counts": [
+   4371,
+   855169,
+   369260
+  ],
+  "bounds": [
+   21,
+   127
+  ]
+ },
+ {
+  "filename": "extended/p14861.npy",
+  "index": 1,
+  "input_sha": "a5d0c294507367567e5e7427c0326e6dd56798be62618942299d4bcc0bd591b7",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "1f221e085fc39669105c8e15a39da4eff73b0326a2da20579b281a71ebc2b921",
+  "strength": 20,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.39,
+  "fallback": false,
+  "mask_sha": "2ae24274fb9fa1b321c82266a224c270d1cd7b8e08df3ba3ce011f14709af5c6",
+  "counts": [
+   2839,
+   843891,
+   382070
+  ],
+  "bounds": [
+   17,
+   114
+  ]
+ },
+ {
+  "filename": "extended/p14874.npy",
+  "index": 2,
+  "input_sha": "a23c956f3746a38f83bc33bf59d2c86f2ce1531efa1b4919a0e00b98a3e908fc",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "1d79ea001c12e59f8f7fc692da4e27f6411114add06ce62552854837fb0c94ba",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.01,
+  "fallback": false,
+  "mask_sha": "5780f0f25194e9a78427ecf2ba4e2715f36a769dea673f556dcb14a52f1410e4",
+  "counts": [
+   29888,
+   883419,
+   315493
+  ],
+  "bounds": [
+   45,
+   181
+  ]
+ },
+ {
+  "filename": "extended/p14876.npy",
+  "index": 3,
+  "input_sha": "a330be3041bfee7a7fd5c457ab7a4e4e612543a6311ca0084ff581b3aa8419c8",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "5356d74a682526b679e4d5f232c05cac8f1a4261d889e4830a3225d6e86f13fc",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 90.27,
+  "fallback": false,
+  "mask_sha": "03b60dd5108b67cac65d656a190df02e4c1bcac32ee5500d34b26b12ebeaca1e",
+  "counts": [
+   22728,
+   905800,
+   300272
+  ],
+  "bounds": [
+   67,
+   183
+  ]
+ },
+ {
+  "filename": "extended/p14887.npy",
+  "index": 4,
+  "input_sha": "46ee9c5c0d3e5f24b16995d3303f0f4f0dbd03ea1f78a78e909725b06d1fd90f",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "3383029ba397f1491dee5c1ceeacb4cfa8eda4d120379194941fbbc36540d72d",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.17,
+  "fallback": false,
+  "mask_sha": "442dfc407c205ef04f0835ad36d01ff399b20756cb59658012a21792cded4477",
+  "counts": [
+   252,
+   763337,
+   465211
+  ],
+  "bounds": [
+   14,
+   160
+  ]
+ },
+ {
+  "filename": "extended/p14891.npy",
+  "index": 5,
+  "input_sha": "94ef441e8410a60a461100c13c74b4860c31522c460bb94cfa8cc316eb1e1786",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "83a5e9df0c56231d517cc43f043a07dd05dc7f1a2ff728cea8053d42c7f3d889",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.37,
+  "fallback": false,
+  "mask_sha": "24391beea0475dd707e8e0f2ca2833c06947f8eca005549fd8150f3af3112287",
+  "counts": [
+   2105,
+   792719,
+   433976
+  ],
+  "bounds": [
+   26,
+   164
+  ]
+ },
+ {
+  "filename": "extended/p14893.npy",
+  "index": 6,
+  "input_sha": "7a97ccdfde7deb47d83383c5f95ee1dde72246ba530d299473bc069fbb30cd7b",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "0139e71739fc5ee0581cca3500a988a8e689f4a52633772c92fc9f0b3d0cd240",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.19,
+  "fallback": false,
+  "mask_sha": "db22c0e89367c52de6d5ca8149a4c743aad125feff280050183470d759f2cda7",
+  "counts": [
+   877,
+   730641,
+   497282
+  ],
+  "bounds": [
+   40,
+   167
+  ]
+ },
+ {
+  "filename": "extended/p14904.npy",
+  "index": 7,
+  "input_sha": "1ece5edbbd6f7b491b1066707fbc2d6b3b747aa147f0bf877f4526c0b330b9eb",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "4a37cfb18516555b131b966dc8471d63885b40f25330a23b154d48d872096174",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.95,
+  "fallback": false,
+  "mask_sha": "e52027ff73cde41cef74143a000c1a50c94a6ecb7c3df4d37ea1f390d875c18c",
+  "counts": [
+   7908,
+   857994,
+   362898
+  ],
+  "bounds": [
+   20,
+   131
+  ]
+ },
+ {
+  "filename": "extended/p14910.npy",
+  "index": 8,
+  "input_sha": "4fe75851c2fd289414b11fb799c570d7b542c9edd496411ccb8dec8982079af3",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "e5c399adea1a14cc6be4f0079ff13ef71ae4066f241787e9fcd2373544890011",
+  "strength": 20,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 86.9,
+  "fallback": false,
+  "mask_sha": "606d8b4cffd5101189e4f8e2b3ea8e43f3b4fd81655cfe2f9184d04981777e0b",
+  "counts": [
+   9927,
+   832467,
+   386406
+  ],
+  "bounds": [
+   35,
+   143
+  ]
+ },
+ {
+  "filename": "extended/p14918.npy",
+  "index": 9,
+  "input_sha": "c27223f72db01e96b9e563495137a75cbc55539e7343dc81692452c9c113749b",
+  "method": "소재 특화",
+  "off": 54,
+  "z_sha": "f0bc8a7fed7894fa7b2ebded152cf103792d992151131e32e17c334d7dc78d5e",
+  "strength": 4,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 82.27,
+  "fallback": false,
+  "mask_sha": "97f3c7f5b6ba2a8bb29c8b906dda646956686328e00d579a3b8c53d11f2a99db",
+  "counts": [
+   220,
+   535628,
+   692952
+  ],
+  "bounds": [
+   42,
+   88
+  ]
+ },
+ {
+  "filename": "extended/p14925.npy",
+  "index": 10,
+  "input_sha": "8b6ef162a58b9cc544c1cd52111aa0c80f7c83970a0f48e10d8d598792ca8a01",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "f98ea123a1820ea5dfb5490caca2a6c92131fc6a768a8f1023257da2556bf526",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "b99ffe7e39c5d8b23e76edce52ca4722880084100c28674096488f8fd6c5d589",
+  "counts": [
+   475599,
+   84132,
+   669069
+  ],
+  "bounds": [
+   124,
+   132
+  ]
+ },
+ {
+  "filename": "extended/p15305.npy",
+  "index": 11,
+  "input_sha": "fcb9872559e8c202c754d1a87c7495978b4a154bfd1e225573fae979fed5b1d0",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "758a0aba9257d01059a07c365e70c34a80b2ab679cb22e5ce1c0cb4566d072ae",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 87.98,
+  "fallback": false,
+  "mask_sha": "37a8a315bc7d894081e34d3eee797d4d967dc335a51a7f473304de879338c8ed",
+  "counts": [
+   20539,
+   771344,
+   436917
+  ],
+  "bounds": [
+   64,
+   127
+  ]
+ },
+ {
+  "filename": "extended/p15307.npy",
+  "index": 12,
+  "input_sha": "ef837f81a0d9fb00479f3c39eaa640e588eb4fe10c50fb1c71b6a9d7ddb2e833",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "7f801ea7171ce3694edba865e1578fca7e147aee64c7bd081997c499f669c992",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.83,
+  "fallback": false,
+  "mask_sha": "156e8425bfee40e23db8183c3adb4a3e0550fb0e01433b8d76babd4d2d258346",
+  "counts": [
+   15956,
+   806309,
+   406535
+  ],
+  "bounds": [
+   53,
+   128
+  ]
+ },
+ {
+  "filename": "extended/p15313.npy",
+  "index": 13,
+  "input_sha": "e0b9b39d88fa7ee515c4408553a5ab1266d56107660bc056c35ceb65ae3925f4",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "6c38369cbfca534d7019a530657eef3365f9f6c39d3a14f19556d3e819f9a2df",
+  "strength": 12,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 87.19,
+  "fallback": false,
+  "mask_sha": "cda849df2baac823280fcc96720b3c39d3d434f9d208ba165d5478815e33c45b",
+  "counts": [
+   41886,
+   807456,
+   379458
+  ],
+  "bounds": [
+   52,
+   140
+  ]
+ },
+ {
+  "filename": "extended/p15317.npy",
+  "index": 14,
+  "input_sha": "09d85e77f41af3cdc29e25bf138cd7ef29ecf26ead6e90a767f95c0426cb7d8b",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "21fbd6d3b8322882cb10a9503316331a454942323efe7f6d8ee1013f59819ae8",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.55,
+  "fallback": false,
+  "mask_sha": "a9a8cf31cbd2708cbb5474ab3b2346be8172956a06547f5ad26935ab0aa60159",
+  "counts": [
+   3343,
+   706732,
+   518725
+  ],
+  "bounds": [
+   29,
+   140
+  ]
+ },
+ {
+  "filename": "extended/p7960.npy",
+  "index": 15,
+  "input_sha": "56df53424abb49c99839e163f710889e546b2ee223c5f116f9b9c71c1d6082bd",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "3835625cb3faeb9113eaf6fe0e9a9810a33876b215ee4a6424f57a4645f03f2e",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.74,
+  "fallback": false,
+  "mask_sha": "8aef42cb8777a4e65f94b6993a627655950c84f7acfad9fe70d9cc68824aa395",
+  "counts": [
+   23023,
+   934543,
+   271234
+  ],
+  "bounds": [
+   48,
+   152
+  ]
+ },
+ {
+  "filename": "extended/p7964.npy",
+  "index": 16,
+  "input_sha": "8e8799b7c7d61f5808315606b806dd143bf4771d131ecc01a0b7e2124e127edc",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "598edde853beb3b55bddcff7a0519f934863d88693dcf500054d4479b49bd312",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.52,
+  "fallback": false,
+  "mask_sha": "d0a2b08f03d2f847159794a4c30ed557658a6e8c775d3b39f597c1149727ff57",
+  "counts": [
+   18005,
+   872190,
+   338605
+  ],
+  "bounds": [
+   39,
+   153
+  ]
+ },
+ {
+  "filename": "extended/p7968.npy",
+  "index": 17,
+  "input_sha": "158de2b21b74fe59fcd9a4923848aa3bedb272b28701e603bad9998eca2b9ec9",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "68766f642a2f250c6fb347d136f83adf26f08b38d3be41d9c79c549f6c18dbaa",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.72,
+  "fallback": false,
+  "mask_sha": "82de28954d9200a1239b88d13338814496c8e696082ed1d09d177f01b10c7448",
+  "counts": [
+   23509,
+   889406,
+   315885
+  ],
+  "bounds": [
+   52,
+   152
+  ]
+ },
+ {
+  "filename": "extended/p7972.npy",
+  "index": 18,
+  "input_sha": "7ede662f7a91a400b20973e2045dda9df379ddf81d80b176283916ef5fe82a02",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "4411dbd22b37ea8e8da0a3390511bb93441e75842ded5c7d6dcd417a44668223",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 91.1,
+  "fallback": false,
+  "mask_sha": "1792e09c5cd6fa3c6c8fb1afdbc219c59516ab4e87785fb0818b94cda6c2d59d",
+  "counts": [
+   719,
+   752022,
+   476059
+  ],
+  "bounds": [
+   41,
+   153
+  ]
+ },
+ {
+  "filename": "extended/p7980.npy",
+  "index": 19,
+  "input_sha": "361f8a9d5d00d47114cd073d44955675c11b06c8c978f38768b7f4a34466fb36",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "b67217556737c750f74a3706abac81c225f85153ecd10a149c7850a6fb9f4fbf",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.93,
+  "fallback": false,
+  "mask_sha": "00dccf1f80f7de4c1ad67d1f6ac546d92f1279c97d4914932857e94f6412d0d1",
+  "counts": [
+   6662,
+   1027747,
+   194391
+  ],
+  "bounds": [
+   49,
+   171
+  ]
+ },
+ {
+  "filename": "extended/p7999.npy",
+  "index": 20,
+  "input_sha": "8a2fd3180e803d12b157ace78d92376818c387fb97175f59f5b8199b6a9dc068",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "483963e95fcd68712e1ae0cbba8ced601a6063647aff0ddea243cba8911f3a03",
+  "strength": 25,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 87.63,
+  "fallback": false,
+  "mask_sha": "9d270550f7b9562428f564288dd453d23358f90f97119802bf25ed7b33b96c9e",
+  "counts": [
+   14993,
+   911949,
+   301858
+  ],
+  "bounds": [
+   100,
+   156
+  ]
+ },
+ {
+  "filename": "extended/p8021.npy",
+  "index": 21,
+  "input_sha": "61053d13e3116e5778d2369e4275126aaae6a262846fd8813c068c84fbea75f9",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "0b5fa500ac2d90b384aee63f0279929ca3a53af647be1182924a8d72ece96dbf",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.11,
+  "fallback": false,
+  "mask_sha": "83a1381663191d5bcaf263579b3c1bc20d808d690dd41046f13517520e428a26",
+  "counts": [
+   4464,
+   979372,
+   244964
+  ],
+  "bounds": [
+   51,
+   167
+  ]
+ },
+ {
+  "filename": "extended/p8043.npy",
+  "index": 22,
+  "input_sha": "68bebc7aed14372b25ee8d9dd9166d1a2b1e282cae5880a2c4203260ed510e04",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "876b55380ab183dd387b740ea484db35016c10c57111c435ac142b713f3b5b3b",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 91.11,
+  "fallback": false,
+  "mask_sha": "9e1d35c63a768ed545ccb5eabe8a8d3c06b26f528e1854b5d08a249734e0049b",
+  "counts": [
+   11676,
+   885367,
+   331757
+  ],
+  "bounds": [
+   52,
+   145
+  ]
+ },
+ {
+  "filename": "extended/p8059.npy",
+  "index": 23,
+  "input_sha": "7c52c1524146f4a9a72763572d32a58f9dcf7b1cd6e874234ff464d6964dd039",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "d2826a2758b8575665b45fae31e5128477d83969a48221e95de29c36cec35c4c",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.37,
+  "fallback": false,
+  "mask_sha": "d9c40add513dbce55d6472a88fef6fa5c403df7b94297e4d149abb6aeb879be8",
+  "counts": [
+   10575,
+   1033872,
+   184353
+  ],
+  "bounds": [
+   56,
+   149
+  ]
+ },
+ {
+  "filename": "extended/p8061.npy",
+  "index": 24,
+  "input_sha": "241c4fb816a9a0f603c5ba11f53ad3946e76e45a2b1b496c126d3ca7fda005d6",
+  "method": "소재 특화",
+  "off": 7,
+  "z_sha": "3e9688e703e3e52ebfe6c44111672f05c1a4cbe42b0e27cb38b8a3a51e4f6e9c",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 85.81,
+  "fallback": false,
+  "mask_sha": "f6be5294184fbd68dd2d56dce4fa41ca41572e88feffeb5fd098e6726a9eb477",
+  "counts": [
+   11087,
+   1048032,
+   169681
+  ],
+  "bounds": [
+   53,
+   149
+  ]
+ },
+ {
+  "filename": "extended/p8063.npy",
+  "index": 25,
+  "input_sha": "bd53b866c09020308fc869b88b3e5b7a72000ee5f24be871fa84d2655019f252",
+  "method": "소재 특화",
+  "off": 13,
+  "z_sha": "73e990916cd5fee66b3e015ecd00822795991582ffaf39d4a29f5720a4cf1536",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.83,
+  "fallback": false,
+  "mask_sha": "24db49938c8bf88fc01425e7f283cbf25f9184bd974b2b27cb7ff243bf11f475",
+  "counts": [
+   7175,
+   1019570,
+   202055
+  ],
+  "bounds": [
+   61,
+   149
+  ]
+ },
+ {
+  "filename": "extended/p8065.npy",
+  "index": 26,
+  "input_sha": "a0436620e6ec7de32edcdf013d2cabe9ea27dd34ae78449bfe7391d63e44deca",
+  "method": "소재 특화",
+  "off": 10,
+  "z_sha": "e124eea10788bf4c80d4062381307d1ec810c57920fe08cfa28d344099dc9357",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.97,
+  "fallback": false,
+  "mask_sha": "c3ea3cfda9718564695f6d6a70e8ce9c9637291de763ab96993d346052960d4b",
+  "counts": [
+   6819,
+   1005746,
+   216235
+  ],
+  "bounds": [
+   47,
+   155
+  ]
+ },
+ {
+  "filename": "extended/p8069.npy",
+  "index": 27,
+  "input_sha": "5458c93bdbe4c486756bf57b28f054003c95e5d073531073d48357c730cb017e",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "1bbc146573363975804578727d8383b870b99e84f997892eee66e2046c63c1df",
+  "strength": 25,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.11,
+  "fallback": false,
+  "mask_sha": "4139bcfb077008bc7d36d9ea9f14fb2116189ea8bb03042683363dff365dbc96",
+  "counts": [
+   12408,
+   993424,
+   222968
+  ],
+  "bounds": [
+   73,
+   161
+  ]
+ },
+ {
+  "filename": "extended/p8089.npy",
+  "index": 28,
+  "input_sha": "cc893b5a757bceac4b46005897af9a1db875fd3a6842c822d1e2795bb1505848",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "121904469448f0707a5f5f5ac3adeca8b3b20fd006837c0f7fb9e0b43384b90b",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.51,
+  "fallback": false,
+  "mask_sha": "0b416949b20c13c5215d26450f07109e9506fa1466d055fbaf68994f277c54af",
+  "counts": [
+   8773,
+   1026168,
+   193859
+  ],
+  "bounds": [
+   34,
+   180
+  ]
+ },
+ {
+  "filename": "extended/p8091.npy",
+  "index": 29,
+  "input_sha": "505f26c8445f99ff22e3d87659290a53c815772b1267a59d3515c7697937d45e",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "f640b4f11dfa3da7c675317858583e2aefc84f3329f3c4445f0be5ab00d7d351",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.88,
+  "fallback": false,
+  "mask_sha": "20ed3e63b14ec4430991f38a2ce9092191a1f7f8d7dee67e2580e66a8f47368c",
+  "counts": [
+   6339,
+   1005341,
+   217120
+  ],
+  "bounds": [
+   28,
+   193
+  ]
+ },
+ {
+  "filename": "extended/p8097.npy",
+  "index": 30,
+  "input_sha": "9ed45e5211548d46f44e4601bb6b478d6cd69c522d10c0388097ac1e31374a0e",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "e66eaf9251370a7bfe5b3dc4a9f88b9c4b14223fb4fc03a381dcf5575128e15d",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.6,
+  "fallback": false,
+  "mask_sha": "197b41c14e10c976d4f04390c3a4cb3551752e6ea459848b91143f906388a1b0",
+  "counts": [
+   13232,
+   997097,
+   218471
+  ],
+  "bounds": [
+   38,
+   173
+  ]
+ },
+ {
+  "filename": "extended/p9160.npy",
+  "index": 31,
+  "input_sha": "e57563d68af0bee46877857c729e4d67329b799ea7430e463ea4fa8a261a899b",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "d482339befed2b1f29d7ef8b9287e81780b31aa2bdfe61897554db5b974af492",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 91.3,
+  "fallback": false,
+  "mask_sha": "7ca287d4ffa0ff43f62cafdb4cae7fa1a397b99beda85b9a10a5ff19caeb0ac0",
+  "counts": [
+   6501,
+   943847,
+   278452
+  ],
+  "bounds": [
+   32,
+   161
+  ]
+ },
+ {
+  "filename": "extended/p9162.npy",
+  "index": 32,
+  "input_sha": "a132e24a7d38da93de9b63418ed4e09a3f7eb130723e52c19b0bae0ef13e36dd",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "6662b062654593fd9ee29ae2d16042276ac1068fe962788ce3d13b0c822e5802",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 91.8,
+  "fallback": false,
+  "mask_sha": "0b0429216eb6bec633ce252b43c6831b8508cd1827d8bd8f4e4c44f44be8c64e",
+  "counts": [
+   6976,
+   816450,
+   405374
+  ],
+  "bounds": [
+   38,
+   158
+  ]
+ },
+ {
+  "filename": "extended/p9166.npy",
+  "index": 33,
+  "input_sha": "b94f49f2ffee9595d660a1c4d76ad18b29773f9bedd9b82b5e69fc15c92eabda",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "cdedb035b49d5d89edb377de29c7015a1d23fd5c11dd3977500cafb97e8a81b9",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.56,
+  "fallback": false,
+  "mask_sha": "38146e690321ca685a854d162b3f524858a6bbd479718fd7f29828cc79ae7c90",
+  "counts": [
+   13130,
+   920211,
+   295459
+  ],
+  "bounds": [
+   47,
+   169
+  ]
+ },
+ {
+  "filename": "extended/p9170.npy",
+  "index": 34,
+  "input_sha": "0e2e5ca67e12dded365b3a5eab9712dbe6044013290e68c312fc7e2e3ad633c6",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "8a791d25084ee48262ccf14788ae27a6eb3ccb6a995fdc0beea0c34e388f95fa",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.7,
+  "fallback": false,
+  "mask_sha": "3fd9307b2336e325db9e1bd064814253f284bb0114d25f7b3f2a92380e89e0f7",
+  "counts": [
+   12989,
+   937153,
+   278658
+  ],
+  "bounds": [
+   25,
+   154
+  ]
+ },
+ {
+  "filename": "extended/p9174.npy",
+  "index": 35,
+  "input_sha": "3e1d57a32b0fcf2dc541278a667d14ac3b98c26a19786d424e56399c9c298d8b",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "85a6b361d16868378f9848107d18b4e6b158e40a03a2d08b776a586dcf82adfa",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 86.26,
+  "fallback": false,
+  "mask_sha": "a5ec1ccec63e0349b393f97566bad4166c6416f9930d60b203497de22640be88",
+  "counts": [
+   41859,
+   899324,
+   287617
+  ],
+  "bounds": [
+   46,
+   123
+  ]
+ },
+ {
+  "filename": "extended/p9176.npy",
+  "index": 36,
+  "input_sha": "52cbc856477e30c7d35d87d30d355d62a82575dcc9ca3d1c924a8fe63a47915d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "2f881a951748e92ae6c243345753b9ef527e640567c14030492636e509f95abf",
+  "strength": 20,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.14,
+  "fallback": false,
+  "mask_sha": "c646c2f271e10ad03a4dfcd1571cfdedfbef007bc5ac646d906e85de11864f0f",
+  "counts": [
+   14838,
+   804577,
+   409385
+  ],
+  "bounds": [
+   39,
+   111
+  ]
+ },
+ {
+  "filename": "extended/p9190.npy",
+  "index": 37,
+  "input_sha": "508ab7643b312a3417991eacd934f2ab8d6049c8d0ec1ad0d370a2d1d8d29fd5",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "af117b334fad7346a55a97334d5c550e1873f2320e4e04e7790a0e79ad4f1a90",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.48,
+  "fallback": false,
+  "mask_sha": "b7c7a91f019b345968780e139e38de766f63c1d3c2373d5e78f4cc945cc6ba3b",
+  "counts": [
+   24295,
+   812245,
+   392260
+  ],
+  "bounds": [
+   66,
+   161
+  ]
+ },
+ {
+  "filename": "extended/p9194.npy",
+  "index": 38,
+  "input_sha": "31fc788388fe5417bc11d6dcceaf188e4a97dff8d70fcf60d82a50d53f298907",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "11a8df72047f890630aebd7b38cac5d1240caf08817ae462b69282a811d2a346",
+  "strength": 25,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.34,
+  "fallback": false,
+  "mask_sha": "f13e1bb170e0c28d2631734a285e88bef189c1a4feb42aae8864c6c2562b79c4",
+  "counts": [
+   20865,
+   825048,
+   382887
+  ],
+  "bounds": [
+   64,
+   162
+  ]
+ },
+ {
+  "filename": "extended/p9206.npy",
+  "index": 39,
+  "input_sha": "217cc930217db1d4613f47c3b8a79a782cf4912d3d736683cf5fe37d9ac702a9",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "d524baf04f760caa9dd49c28f75035941ba4083f8b3e9bed76d06be233d6acf4",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.26,
+  "fallback": false,
+  "mask_sha": "afd144e733523994cfe44eb4ace14e5b858d6547c548414636fbf85611f6a7c7",
+  "counts": [
+   16607,
+   872655,
+   339538
+  ],
+  "bounds": [
+   37,
+   134
+  ]
+ },
+ {
+  "filename": "extended/p9208.npy",
+  "index": 40,
+  "input_sha": "993e2ba3aa8bd6e879348067ceeb0d9ca7f600422011eb516066d27f3c07a176",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "a919d487c24b92cdbeaf3cdf1c163ed32f17c675ec14bfbfec8d9d577bbf1e9b",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.96,
+  "fallback": false,
+  "mask_sha": "b09eee18c2492dc8a878b96f593e570640f42b35ddeac9fd9c6058ad33453ec5",
+  "counts": [
+   42718,
+   936783,
+   249299
+  ],
+  "bounds": [
+   34,
+   134
+  ]
+ },
+ {
+  "filename": "extended/p9214.npy",
+  "index": 41,
+  "input_sha": "7a9faaa322510b98dc28c455e0170c1554cc998aa81a8ceeb6312cffd43b98ed",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "81d61569ff1d875cadc7dec205b04c4685b12ee688c4a815f4a06fa55b1163f7",
+  "strength": 12,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 90.6,
+  "fallback": false,
+  "mask_sha": "1ad4a56a7dfc3cb38201c3f92c86d95acca89428c0697d4b12293f75f55bd8d6",
+  "counts": [
+   25863,
+   879319,
+   323618
+  ],
+  "bounds": [
+   38,
+   134
+  ]
+ },
+ {
+  "filename": "extended/p9216.npy",
+  "index": 42,
+  "input_sha": "2f9df59bd7681681a5fe6790144564a535f1bf4377b1cc96d0239ba5b07e9065",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "31a3bb34e31ba216c910dc3f930470372006a96179e9bc008ed0215216705b3b",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.44,
+  "fallback": false,
+  "mask_sha": "8c0478b0bb1147543b9a32d5402d903d884e11ac25f88b2cc15d5b59685057c1",
+  "counts": [
+   14144,
+   835868,
+   378788
+  ],
+  "bounds": [
+   86,
+   157
+  ]
+ },
+ {
+  "filename": "extended/p9222.npy",
+  "index": 43,
+  "input_sha": "d684a644eb59969f3082bd570e86a81b316ae45a698392dc53ee10b55b66f742",
+  "method": "소재 특화",
+  "off": 22,
+  "z_sha": "a45b7ad872ad33d32c6c51149d87dc229882d157ec3e5164694d2ccd6a94261a",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.86,
+  "fallback": false,
+  "mask_sha": "2eb6c0470393ad24f26b56fd3b05035d7478dc248eaa538c04e402de8da8b97b",
+  "counts": [
+   28517,
+   889431,
+   310852
+  ],
+  "bounds": [
+   65,
+   137
+  ]
+ },
+ {
+  "filename": "extended/p9232.npy",
+  "index": 44,
+  "input_sha": "4d8f6be7d33a251390b2698f2d7ec14221447b200e648123f796e95aba2fdb54",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "5d03fa360858947d2737a2f7be6ae75a099e3c66ccff2545daedb49cc0d55bf5",
+  "strength": 25,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.68,
+  "fallback": false,
+  "mask_sha": "d3e5a116c11aca2b45b7a3838f6f09c27a916d3aeaaa80edf5e6964f09b124c5",
+  "counts": [
+   16081,
+   831031,
+   381688
+  ],
+  "bounds": [
+   62,
+   140
+  ]
+ },
+ {
+  "filename": "extended/p14637.npy",
+  "index": 45,
+  "input_sha": "b2ab8edba2b0f46bd6941bf46bb75670db965ecd14837c28d3517aecfe77acad",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "c15949039ff91e1810776a9c486d5d8737202f16db46c7615c72d95c29039931",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.43,
+  "fallback": false,
+  "mask_sha": "326b88edb16be2840cf3e1424d89bfec537afad6f519798eb9f3861e4f4e01b9",
+  "counts": [
+   33306,
+   851752,
+   343742
+  ],
+  "bounds": [
+   17,
+   160
+  ]
+ },
+ {
+  "filename": "extended/p14595.npy",
+  "index": 46,
+  "input_sha": "4410e4950c24c5f87432a6ccd1cfcf02db05fd66d5b86a64b48a932f89ea2f92",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "5af3ae02b143b6c08d859051e45f906db1fd51ca1fe237a29d8b406ab2df82b0",
+  "strength": 30,
+  "sharpen": 0.4,
+  "iterations": null,
+  "score": 90.7,
+  "fallback": false,
+  "mask_sha": "0b24250af986ccf097909d18b0240f712a95190bd021373b1d58e788d44ed051",
+  "counts": [
+   30287,
+   873925,
+   324588
+  ],
+  "bounds": [
+   27,
+   164
+  ]
+ },
+ {
+  "filename": "extended/p14597.npy",
+  "index": 47,
+  "input_sha": "8f60e76e5e593cc200e7e9766712a7b87f71b58e2a25ad3edb03eb47b2ab218d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "cdf6633cdbf95c70e5a73e52acc43493d59668037d10722893d68411887c8fdd",
+  "strength": 30,
+  "sharpen": 0.4,
+  "iterations": null,
+  "score": 90.36,
+  "fallback": false,
+  "mask_sha": "ef0841994e0146061e0ff3bf4b357fc7e340bfd07ffe6f76aea12571f7466a46",
+  "counts": [
+   34361,
+   898358,
+   296081
+  ],
+  "bounds": [
+   22,
+   163
+  ]
+ },
+ {
+  "filename": "extended/p14599.npy",
+  "index": 48,
+  "input_sha": "dbff7a042c68b5ef2e5c39607061cec17450a2d0b5da26501b1cc90cdb1376e3",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "293afa204394a4ec49c29d54c5badb4443d3a8e949d9953111f6ae192bc029a5",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 90.12,
+  "fallback": false,
+  "mask_sha": "b448d26f5911e17c96e13477c47575154c54ba67e8aa669a9f81b0a4fbc30b1a",
+  "counts": [
+   26770,
+   866696,
+   335334
+  ],
+  "bounds": [
+   20,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p14601.npy",
+  "index": 49,
+  "input_sha": "2707d6dbb3fc71c843c5725b318158322505aece15e9052d136602855a028906",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "a74e942a884e11692ba5022e5300a4ae5d0adf2c36774cfe3649a277c9774ce6",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.12,
+  "fallback": false,
+  "mask_sha": "f1d09f1c725ac58afc48beedaf20ce55c64ff434c49bac77ff055e50bd4da47f",
+  "counts": [
+   22101,
+   880541,
+   326158
+  ],
+  "bounds": [
+   16,
+   144
+  ]
+ },
+ {
+  "filename": "extended/p14603.npy",
+  "index": 50,
+  "input_sha": "777e9500f901b8e75a52b191be8fb20b34b1f7b7fa0992a6330d996cfd7e5037",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "c608e81b4bb394b97580fd12e1337e690b005ffe58926490f5c199e428daf5c7",
+  "strength": 20,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.28,
+  "fallback": false,
+  "mask_sha": "d82dca2a0978f51c7730f47ee0a3006f1a8127f5d9a3a6d178f4589eee98403b",
+  "counts": [
+   8166,
+   865303,
+   355331
+  ],
+  "bounds": [
+   10,
+   138
+  ]
+ },
+ {
+  "filename": "extended/p14605.npy",
+  "index": 51,
+  "input_sha": "f07766b6f5349a6986b28af9846a52e03faa352eb20eaff9946eb8640a37646e",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "fb5533f94b1fdaab54038340ceeadfe3f2dcc264e633cc43b848a8a1d18fadc1",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.66,
+  "fallback": false,
+  "mask_sha": "c8c71664b4cf43df47da25e0b9517783f07ad28c0bd50beb3248fadca14926d0",
+  "counts": [
+   20784,
+   894941,
+   313075
+  ],
+  "bounds": [
+   8,
+   137
+  ]
+ },
+ {
+  "filename": "extended/p14607.npy",
+  "index": 52,
+  "input_sha": "a857b557c7e75c9f2e6131c39f0383319f0cc94083be59a4235d7d68c9d5558f",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "bd2b33a3a86682b812f837d6a170f13f32b8c1d2e37b73de84e13f5770210dfc",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 88.97,
+  "fallback": false,
+  "mask_sha": "02ae2ea64c285ae68b315f3e3aec3a282b13e97c10bc59b46d4c0ff641c3de21",
+  "counts": [
+   36408,
+   871114,
+   321278
+  ],
+  "bounds": [
+   16,
+   126
+  ]
+ },
+ {
+  "filename": "extended/p14609.npy",
+  "index": 53,
+  "input_sha": "4399d7de9e33758219455f3e166fa4fce121c05cb3a875f1591c1986c3fd34d2",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "aaec7d2d4147435b3684ee7720d6434d5b59e3cb83408c99aa9ff7d6776dc592",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.92,
+  "fallback": false,
+  "mask_sha": "aab343f7a3a1581abe9ac2aceb0229c9350fc07d60dd77e9eaa52d28c387e113",
+  "counts": [
+   41155,
+   858194,
+   329451
+  ],
+  "bounds": [
+   16,
+   123
+  ]
+ },
+ {
+  "filename": "extended/p14611.npy",
+  "index": 54,
+  "input_sha": "68d0eae06aba1912d721fa7d6ac995f225c34e5b1bf656c0b0ba5e5a1ef964fa",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "27f4bcd5ab4273dd8f0d9b7cea1ec27b89c2b8a74599fe33cef4eec206dce4a4",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.25,
+  "fallback": false,
+  "mask_sha": "08a3e2ae9e2f52da84f893c4d40b50cb871eeccd06e084a586bc063a6ea3fc41",
+  "counts": [
+   27707,
+   862807,
+   338286
+  ],
+  "bounds": [
+   13,
+   118
+  ]
+ },
+ {
+  "filename": "extended/p14632.npy",
+  "index": 55,
+  "input_sha": "02392dadd0c3420579517a9f201f459a519c67b929a29f5ab19aae7197bc9b68",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "ec1a558105899f00fde5c789f96fe2e9872c5afe560e7803626a581f9837a966",
+  "strength": 30,
+  "sharpen": 0.4,
+  "iterations": null,
+  "score": 90.37,
+  "fallback": false,
+  "mask_sha": "d0bfcd87b187be7537fe13aaa2b25751061ce12e995f2bb2cbfca8ac23ce2387",
+  "counts": [
+   33295,
+   875423,
+   320082
+  ],
+  "bounds": [
+   28,
+   167
+  ]
+ },
+ {
+  "filename": "extended/p14634.npy",
+  "index": 56,
+  "input_sha": "1bc0a64c99106591fae2e8d74ff9550dfe635e1ac3358bf1fe26d80f7cadb813",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "01bf963994011a5d99aa36ba13e30bd3958d1d3bf3bde85ffd97f3292579afcf",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.45,
+  "fallback": false,
+  "mask_sha": "20086d4cb0bf123f892fefa70f03b7e6e3ebb22ac0c56591b1619f7c5dc384bb",
+  "counts": [
+   37659,
+   908242,
+   282899
+  ],
+  "bounds": [
+   17,
+   158
+  ]
+ },
+ {
+  "filename": "extended/p14639.npy",
+  "index": 57,
+  "input_sha": "aafb1f012d207d12eaa88e823cea17b9798085f7c991c57007de3145f1900e48",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "86cf130d94d4695e1b33c568275df3c7718c5c0f7b1d26464ec05d4d425e7f52",
+  "strength": 30,
+  "sharpen": 0.4,
+  "iterations": null,
+  "score": 89.43,
+  "fallback": false,
+  "mask_sha": "1cd5e3595a8051ed79e439dbb8851115a15b704c3d69c660e9330c77409a9a4a",
+  "counts": [
+   20698,
+   934405,
+   273697
+  ],
+  "bounds": [
+   20,
+   133
+  ]
+ },
+ {
+  "filename": "extended/p14641.npy",
+  "index": 58,
+  "input_sha": "5f72623526a7cc17ba5734556bb2389066cdef94a91aadc27a0d681c4d42974f",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "1d8bb96ca56789f1e9933a2bf09822c4a2ad30ed2b450089d06dcdd50f925770",
+  "strength": 25,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.59,
+  "fallback": false,
+  "mask_sha": "8ab3773237689bdf74f204f1c690b0235a6d7244a018f4992f73c1b3cd714e1c",
+  "counts": [
+   13007,
+   929541,
+   286252
+  ],
+  "bounds": [
+   17,
+   140
+  ]
+ },
+ {
+  "filename": "extended/p14643.npy",
+  "index": 59,
+  "input_sha": "2af297369c21b9d174a806eae77d9dd68e2bf05a9232f410bef05c181e9a9faa",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "5bd28c51965818f4ed1ee3d927e222052593a865790432f05762256a84ad34aa",
+  "strength": 25,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.33,
+  "fallback": false,
+  "mask_sha": "aa190c5f0ba6e26d7718bf121691d9f6ec2702f695eb1c592fc83e6ccb254cfd",
+  "counts": [
+   24505,
+   921642,
+   282653
+  ],
+  "bounds": [
+   17,
+   139
+  ]
+ },
+ {
+  "filename": "extended/p14645.npy",
+  "index": 60,
+  "input_sha": "0caf2d9a3b2ef6236e1594a154270c0f87b1cd2982f48d384942803521db40c3",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "d52e85284ea6e68505ae9e5233c5a71a491d90aaba514f78220681fba86534f7",
+  "strength": 30,
+  "sharpen": 0.4,
+  "iterations": null,
+  "score": 88.92,
+  "fallback": false,
+  "mask_sha": "05744e4b8383d3a78d36c2c58a7ddcfcf4e2421e811af97ef9562f8af9b2aab9",
+  "counts": [
+   32723,
+   894455,
+   301622
+  ],
+  "bounds": [
+   19,
+   133
+  ]
+ },
+ {
+  "filename": "extended/p14647.npy",
+  "index": 61,
+  "input_sha": "c7a97765d75d778b84dea8c0a74a12f72c2487d3f80e691bc7457b6d06a1d395",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "60bc4a3985c7a4d5162f7336ccf44fc1265e594312775c05282874ccba75c61e",
+  "strength": 30,
+  "sharpen": 0.4,
+  "iterations": null,
+  "score": 89.3,
+  "fallback": false,
+  "mask_sha": "84dd694fb5ecd89f9accd006d259edf0d20685c2e5986fbfadebd5d7a69c0b65",
+  "counts": [
+   34120,
+   905076,
+   289604
+  ],
+  "bounds": [
+   23,
+   149
+  ]
+ },
+ {
+  "filename": "extended/p14649.npy",
+  "index": 62,
+  "input_sha": "6dbe066d33e14818e5e2ab84fc558886a82f500cea1fd9597a822ec42f5a390a",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "7f3a592064c51eb4e5a8887293ff32c8bdbce4c8e6af17982ba7de9df6a5e243",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.9,
+  "fallback": false,
+  "mask_sha": "c78187542856c71dad1e407aaca24831a351ec4430aa12549603b47ca80bc359",
+  "counts": [
+   28062,
+   902874,
+   297864
+  ],
+  "bounds": [
+   25,
+   159
+  ]
+ },
+ {
+  "filename": "extended/p7940.npy",
+  "index": 63,
+  "input_sha": "3b2428b229f272b18ef8befc0bba120212c5a7501fb2085b9f15abafcd49c3a8",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "668fec578be84ef545381fc830ebe964b1e369061d55cdab67cf9a100da8e44b",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.44,
+  "fallback": false,
+  "mask_sha": "8594a8d69687f09e54343d6af83c38ec8caef8b5ecec154bdcbc2d54f124e690",
+  "counts": [
+   14571,
+   838519,
+   375710
+  ],
+  "bounds": [
+   29,
+   137
+  ]
+ },
+ {
+  "filename": "extended/p7942.npy",
+  "index": 64,
+  "input_sha": "88e5ea2ae71051f2933e88c314e15b00ed6af0780a2aea93a9e77e382e9a06c1",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "9d37136697493d34de8d47a12621c6aa7878e4ba59c17493a2e824e91244de12",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.36,
+  "fallback": false,
+  "mask_sha": "81ad1603aa904c6dd2c5c6d81d92ebc56463bb9b74b2bea0398c0da75b9dd5a9",
+  "counts": [
+   21016,
+   854430,
+   353354
+  ],
+  "bounds": [
+   20,
+   122
+  ]
+ },
+ {
+  "filename": "extended/p7948.npy",
+  "index": 65,
+  "input_sha": "f422049ce801fc7fb49239f2a36cf64335e48a01be6327e86a04399cdec095f4",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "0fe421771c15d4ca13b2ad53227a16fe5a1209f7054fd3263acc675046b5d8df",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "88a113e62f389c6dba8141a6a5da1de24c135d22d41d46d8975a23f4c0ceeef6",
+  "counts": [
+   791449,
+   34202,
+   403149
+  ],
+  "bounds": [
+   79,
+   85
+  ]
+ },
+ {
+  "filename": "extended/p7950.npy",
+  "index": 66,
+  "input_sha": "0591a8d3213f3f71708a4d920312428908d37541a00f383a4b0a67a465f145e6",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "9b655b235341a65216bffbac4b60749517d8f02687fb62ad2db11c4c799218f3",
+  "strength": 10,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 87.64,
+  "fallback": false,
+  "mask_sha": "5f4c3f06cd674835dc1c6ae547ba8a2d01fe3a0c962a08f5de2740c56e9f0091",
+  "counts": [
+   30985,
+   920201,
+   277614
+  ],
+  "bounds": [
+   17,
+   83
+  ]
+ },
+ {
+  "filename": "extended/p7952.npy",
+  "index": 67,
+  "input_sha": "472f72a3e5cb5b04a990254cda5358573eede0d3091b2f05ec8561d52edf2ecc",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "51df6178ec49137ee0609ea4a392f1f8b89b32818b0568db78778a334cdd85fb",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 85.19,
+  "fallback": false,
+  "mask_sha": "8cbc8a3cf3248c797ce48c32b9aa5e4361b8857780c6cb8a05e7a06d7c257f01",
+  "counts": [
+   28110,
+   964957,
+   235733
+  ],
+  "bounds": [
+   10,
+   59
+  ]
+ },
+ {
+  "filename": "extended/p7984.npy",
+  "index": 68,
+  "input_sha": "f2d89131321bda7f6a31551195012096323914b7974d44375581fe714297df9a",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "9cc0c7bf32f7ec396aa61fb24b3b25cf1cf8d6c677ff44d67d258cea087765d9",
+  "strength": 12,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 91.08,
+  "fallback": false,
+  "mask_sha": "670beb3209940db4d0c42aa306ee1fa8d7fcd9a0edf04a94fcf978d01066843c",
+  "counts": [
+   28140,
+   807192,
+   393468
+  ],
+  "bounds": [
+   43,
+   148
+  ]
+ },
+ {
+  "filename": "extended/p7985.npy",
+  "index": 69,
+  "input_sha": "7f87b0794647555aabca9c674afe3f17eee670c1f6f6872719050b7ba4d0478b",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "fcd38f6ec10a9313cb2c0a2dc6c361120959d533a71cf1a6f1be7866db29aa32",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 91.49,
+  "fallback": false,
+  "mask_sha": "1c74787312ce0de28acceb29d4065092cb23ae6ddde7cc111006970792413da1",
+  "counts": [
+   13354,
+   934432,
+   281014
+  ],
+  "bounds": [
+   29,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p7986.npy",
+  "index": 70,
+  "input_sha": "8bfa3bf54be5b75e778f45c5ed2c504ddd1fdc86c1a6dc585e103a2f74e3f416",
+  "method": "유사 패턴 평균",
+  "off": 0,
+  "z_sha": "cf7ed9e7f3e143ef18830931c8b793f570dcbffa6bece6342772210b81ff2c5b",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 91.23,
+  "fallback": false,
+  "mask_sha": "97e3d198dc9ea402353a59ded597c027535457e60b0ebc2a5d013de65cb19cdd",
+  "counts": [
+   8640,
+   932556,
+   287604
+  ],
+  "bounds": [
+   24,
+   149
+  ]
+ },
+ {
+  "filename": "extended/p7987.npy",
+  "index": 71,
+  "input_sha": "dc2eab7bde531f955d99628e055b12e1561795aa88a9037de925b9ad7be4e85a",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "780dc8a64ebdda25d06b21e0f95d0c61f489a7f8e8a3f78fdcbf1070f4fe4865",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 91.29,
+  "fallback": false,
+  "mask_sha": "7580fe2e438c45c9d5ea3ece10f30efd7d74fbca303a62ea9472b189b9ed2382",
+  "counts": [
+   10737,
+   947129,
+   270934
+  ],
+  "bounds": [
+   30,
+   144
+  ]
+ },
+ {
+  "filename": "extended/p7988.npy",
+  "index": 72,
+  "input_sha": "a5c7527e0821c7486f2a73a2e8778a676034f939e488345e0b70d7dd18681765",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "4f4227db298452fd534c73b754e5b7e4b02fb310f82f870ee43a9cf307d22be3",
+  "strength": 12,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 91.02,
+  "fallback": false,
+  "mask_sha": "271a350733aaf93b09c3b3dd31c0f1af4c5a7686ae130bfd61f4432526dbd618",
+  "counts": [
+   17209,
+   869104,
+   342487
+  ],
+  "bounds": [
+   28,
+   142
+  ]
+ },
+ {
+  "filename": "extended/p8003.npy",
+  "index": 73,
+  "input_sha": "7879f093169d8a6b88f52608f2fd14ed153b32cb0e1a48751f02028f47b9c398",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "680beae9ee268afc74fcf94cef17a77c6cbff20f2e5879c5438d4333d8ec4de6",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.5,
+  "fallback": false,
+  "mask_sha": "18b4612a6a94a9eacaea011517f8c137ab222047385682fcc0074f80687cf058",
+  "counts": [
+   14755,
+   748289,
+   465756
+  ],
+  "bounds": [
+   101,
+   156
+  ]
+ },
+ {
+  "filename": "extended/p8013.npy",
+  "index": 74,
+  "input_sha": "e15878327fe4e55861718ded0fab5ba6c102337e4f8cdae9624c31f2988bd0a7",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "02fb565d6c28efcc8e92ea8d22c060978e6bfd152ede080e49be94070b4be41f",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 87.48,
+  "fallback": false,
+  "mask_sha": "89ecb4418ff9ec5b668bdda7646b9b61f4e961241868c07984992631f06c8516",
+  "counts": [
+   30091,
+   854593,
+   344116
+  ],
+  "bounds": [
+   95,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p8014.npy",
+  "index": 75,
+  "input_sha": "6764f2d529efcce39d331328c2014127322f5fb27b9ac1e934a870f410cb5c14",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "95f5e63d2de88dd1ed99e30fdceadb03207fa0f9a2a4f2ad22c38f296e134bbf",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 87.74,
+  "fallback": false,
+  "mask_sha": "5e1015f8c926d1c192ea071b0e9797158c1163d08ff6344fe7c8fcb8a62a5721",
+  "counts": [
+   24989,
+   836719,
+   367092
+  ],
+  "bounds": [
+   95,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p8015.npy",
+  "index": 76,
+  "input_sha": "b0a4e2d47553eb8c6b912ac8fd9032b1170320ad781b558801fff82bf5d1ad4b",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "a90ae14386faaaf4f8faa57aaafa551dd0205c405ffd74c681977e2e3b2ec9a7",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.76,
+  "fallback": false,
+  "mask_sha": "6371c5fda8b005d6d3ddec758568ed5b57dc4ad0e13ee28dd2a973a89e7ded5d",
+  "counts": [
+   16908,
+   844462,
+   367430
+  ],
+  "bounds": [
+   95,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p8016.npy",
+  "index": 77,
+  "input_sha": "18231a344886ae8ebca24f4e42440e2acbd784ec70e26cedc463b25f70084c45",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "9e8213aa610b3f313095688eed3c581ae06209f6396a341c69934d12a1ce3381",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 87.57,
+  "fallback": false,
+  "mask_sha": "a160b3fc6e57b51e5169af742986a305f766bfd70172b5f219449cdb87533ba5",
+  "counts": [
+   23543,
+   839176,
+   366081
+  ],
+  "bounds": [
+   95,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p8032.npy",
+  "index": 78,
+  "input_sha": "e7c4bde5d57aa32a373ca3cd4f6a93d54484a3ff5ae01f2b2daed23abb60e5a8",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "0ca78785164db01dbbf137775bf83a931fed192636f5ee5ef391936a31984b7c",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.55,
+  "fallback": false,
+  "mask_sha": "1371c2a5c6282875c2fa35dfe7870def15f87553d012bfdd073a106c66656ace",
+  "counts": [
+   9358,
+   880523,
+   338919
+  ],
+  "bounds": [
+   54,
+   161
+  ]
+ },
+ {
+  "filename": "extended/p8033.npy",
+  "index": 79,
+  "input_sha": "42629e91d2ec212e2bfe8f4b9b45ac73ce861c8f903d8869897f1a1220b38293",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "93d2b0362a88d965e8da017deb5860b17ee04696180628b1242d4daddeb10f17",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.79,
+  "fallback": false,
+  "mask_sha": "db9900952c5839dc3e4748e2d4d25a6dc682ab52fe95890ab3f5f988805ec208",
+  "counts": [
+   4125,
+   959136,
+   265539
+  ],
+  "bounds": [
+   41,
+   161
+  ]
+ },
+ {
+  "filename": "extended/p8034.npy",
+  "index": 80,
+  "input_sha": "4bac4ca61620c88d7c3a6e02e413c37f55696e55beb601f6eeb38923f68274db",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "5b113a54ba406409d7abd7fbc60b992ea56fa1da1b8e2fb1109419a278dd152d",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.87,
+  "fallback": false,
+  "mask_sha": "e06b7e2d04c585b217d5062354b577f63423f959b1568ce345bc4ca58e520ce4",
+  "counts": [
+   3136,
+   980891,
+   244773
+  ],
+  "bounds": [
+   50,
+   162
+  ]
+ },
+ {
+  "filename": "extended/p8035.npy",
+  "index": 81,
+  "input_sha": "da039dc7e2b1a16a4ede896b9aa6a537507ab6332654a93b51b4a9710d2324a3",
+  "method": "유사 패턴 평균",
+  "off": 0,
+  "z_sha": "d01044300f6a2ed711a9b2453ced28fb0ac589e85238d67ccade32104081107c",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.5,
+  "fallback": false,
+  "mask_sha": "378fba513a3a55296e3d46940e846ccdbdb817e8502a6be5b71e2c6cc3385126",
+  "counts": [
+   6016,
+   1025198,
+   197586
+  ],
+  "bounds": [
+   47,
+   164
+  ]
+ },
+ {
+  "filename": "extended/p8036.npy",
+  "index": 82,
+  "input_sha": "4cf713bac51d372550dc30646b851ceb9f20864ab02e5472a3307162097b5055",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "033bd6e42e2eec9883928f4f1defb483a76dc354696ea7117aa6dba3e1bf2f73",
+  "strength": 12,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.12,
+  "fallback": false,
+  "mask_sha": "4146855b49442ee5f89e52061b2e3be8bdac3e2d4b75369158c102ba4a6912ab",
+  "counts": [
+   27995,
+   792926,
+   407879
+  ],
+  "bounds": [
+   56,
+   163
+  ]
+ },
+ {
+  "filename": "extended/p8052.npy",
+  "index": 83,
+  "input_sha": "18ade68906fae0610162c6ded835254f9499ea2684ed58158aa1a19999880499",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "e4b6b17f8140c7162af6d5dff2dd5695dcf66eb406f0eedc6be4cf639c9c61fd",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.2,
+  "fallback": false,
+  "mask_sha": "967e0f7f27147c25280c5f37f13f6a6c33bf8c3dc0dd7447368fd50157c4f755",
+  "counts": [
+   18897,
+   872934,
+   336969
+  ],
+  "bounds": [
+   37,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p8053.npy",
+  "index": 84,
+  "input_sha": "ac4e9aa14c174074de2eae619ad4c1151906f94169399f5f31d0e00171ea7d39",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "c69da62985370fe8b479427e685b572cb10ec24b6f58dbdcd2bf20f8c2a08c74",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.64,
+  "fallback": false,
+  "mask_sha": "7e5819d7a26c42dd7109f60a7675841ef95c0c97371c459f193dd546816ff757",
+  "counts": [
+   17173,
+   901110,
+   310517
+  ],
+  "bounds": [
+   38,
+   146
+  ]
+ },
+ {
+  "filename": "extended/p8054.npy",
+  "index": 85,
+  "input_sha": "19a6cdb2024abcd760739b3854816b9eccbff457590887c54ebc05db2f5a21ff",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "3e602e3d6479dd1159aed80ccbad9ad6f7e4a9be3745acc6fbaefd20c5c31834",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.74,
+  "fallback": false,
+  "mask_sha": "e4628f7eae840818884b19bcb940416186b562cd4c3a57b219057d8e9985977b",
+  "counts": [
+   12886,
+   917740,
+   298174
+  ],
+  "bounds": [
+   45,
+   144
+  ]
+ },
+ {
+  "filename": "extended/p8055.npy",
+  "index": 86,
+  "input_sha": "e463419fc71de581911b95d2364a2e0a7daf0f46bc99aeef06b4049cee2682c2",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "f0e4ec855b67f2090b6fc7c3ed56260f90a315da6e17430019706fe3ba44af1c",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.59,
+  "fallback": false,
+  "mask_sha": "5df686ba56ecd4386e050b4262ac2c21eff7f13ac134b89dc5bab3357b12515d",
+  "counts": [
+   15637,
+   911580,
+   301583
+  ],
+  "bounds": [
+   51,
+   145
+  ]
+ },
+ {
+  "filename": "extended/p8056.npy",
+  "index": 87,
+  "input_sha": "3dd29ae397b1c2771adb9ce02b399380ed706f1e419ef730f18f179d5ba81e7a",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "cf0310e8bd911082b40a0f6d54a7f27463dea797fecf9ea79b67897a7cb2319f",
+  "strength": 12,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.93,
+  "fallback": false,
+  "mask_sha": "65714d8b373d171c90757e4ce7971dbf626863cffcb7b3d4fc861bf41bdc5f05",
+  "counts": [
+   38625,
+   811832,
+   378343
+  ],
+  "bounds": [
+   40,
+   147
+  ]
+ },
+ {
+  "filename": "extended/p8072.npy",
+  "index": 88,
+  "input_sha": "23129934de8c9cb6b885b44e3f517f25e9e92c94acf3404784a8e2f408973dbd",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "b8d37c9baa6f81482b973ef6680aa2a54363627583063a0e0c064a6ff758a83b",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.21,
+  "fallback": false,
+  "mask_sha": "5e8a38b4eb3dfbec411ffa2d09b92f71707becc61026f8a1b79e2a648dce1778",
+  "counts": [
+   26726,
+   846702,
+   355372
+  ],
+  "bounds": [
+   68,
+   153
+  ]
+ },
+ {
+  "filename": "extended/p8073.npy",
+  "index": 89,
+  "input_sha": "e8a2c0a096511513a4a7a166793c33042c126541c39e6cd973d80faf86d283b0",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "26fc5cc6bd784a22fe53c73b89d1709b0cfcec746f38079dd158cfeae19c9b11",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.38,
+  "fallback": false,
+  "mask_sha": "1603f83d72c4709e6373e60d7876ff728c8e07444d176f6b539723872be1a8ce",
+  "counts": [
+   8052,
+   844680,
+   376068
+  ],
+  "bounds": [
+   53,
+   149
+  ]
+ },
+ {
+  "filename": "extended/p8074.npy",
+  "index": 90,
+  "input_sha": "ba964460f70d0090dc32424e21f6a420df18489912fe5e9efe1b0dec07f34a50",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "fbbc5201af1b36982ffb388c6eb21def59adfda7256cf8308226d58cdc163bea",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.52,
+  "fallback": false,
+  "mask_sha": "f1771ef745cff933defeee2246904e05d8cfca6638a97689d1812ff81b5dd3a5",
+  "counts": [
+   5525,
+   883568,
+   339707
+  ],
+  "bounds": [
+   40,
+   144
+  ]
+ },
+ {
+  "filename": "extended/p8075.npy",
+  "index": 91,
+  "input_sha": "91f9254bbbb72cc26414c16d15c6fb2f0ebc651aca02b831bd89b07c8ac7dadb",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "075f3fed881fbe21bc14a0738bd49e7aaad8a12fbf95ba337dd072dea8ec1c41",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.93,
+  "fallback": false,
+  "mask_sha": "e5a30a0cd0269e5c373648006f013efee0992837ae578951d940e6f9f57c52e1",
+  "counts": [
+   9115,
+   931261,
+   288424
+  ],
+  "bounds": [
+   42,
+   143
+  ]
+ },
+ {
+  "filename": "extended/p8076.npy",
+  "index": 92,
+  "input_sha": "99a2bb16ccb8fc6ecae80d23a12369efaa64ab698369632a66f05ef39d573f0f",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "fc9d992675ce7185901f883baefc2ba262ca8dd1e50b4f93ea2a4db3fbe7c3c2",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.48,
+  "fallback": false,
+  "mask_sha": "ac484086459de83cfa33498ff407aca5dfa1df6395016906957c029533f06e2c",
+  "counts": [
+   38736,
+   887629,
+   302435
+  ],
+  "bounds": [
+   52,
+   139
+  ]
+ },
+ {
+  "filename": "extended/p8109.npy",
+  "index": 93,
+  "input_sha": "c88e1be6325b6f0a40c8cea64bf48dd66cbac4fa62b9e57754a46c3e0660d6aa",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "c2da5fa182522729db8aebb056727b6a157756129bd3686dc868d1f9168c495a",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.42,
+  "fallback": false,
+  "mask_sha": "4899b96e3dc3a12494c4b527d4a3114cdbda1321618785db65fb1499c414787d",
+  "counts": [
+   27418,
+   831752,
+   369630
+  ],
+  "bounds": [
+   30,
+   159
+  ]
+ },
+ {
+  "filename": "extended/p8110.npy",
+  "index": 94,
+  "input_sha": "0b6e64434c985d242acefe06c14c705a96446c0b1da7bf929a94d3b1512af40d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "2f75a6f930fa70a1ee36305fb2a270a51b6821e9b2dbda2fc6d63f4a5e038420",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.97,
+  "fallback": false,
+  "mask_sha": "02b89807344d08b5138c37293c5aeecc4416e62af3866c9260e36f13207d2598",
+  "counts": [
+   9901,
+   927881,
+   291018
+  ],
+  "bounds": [
+   30,
+   163
+  ]
+ },
+ {
+  "filename": "extended/p8111.npy",
+  "index": 95,
+  "input_sha": "03f86a6a0b031b73c9d87b46735005f6d427a494d2ddbfa103575efb6d677a49",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "4c4e99dc7cd96c11be5b2363f9849d65334e4dcd14e480804725120255db0691",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.79,
+  "fallback": false,
+  "mask_sha": "bbe614844f7577e47e8d1d1182edcf223337cb5dc27d670ca9857126fbc38736",
+  "counts": [
+   5927,
+   924546,
+   298327
+  ],
+  "bounds": [
+   30,
+   160
+  ]
+ },
+ {
+  "filename": "extended/p8112.npy",
+  "index": 96,
+  "input_sha": "f06fd44f6e4fecd904891528e7fcdd3e03507f2ea2dd9a7da31932e418fa9025",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "3e3035d1949acdeef4a7f5e3a08e77ab4a8be4f27dc1f4451cda9b8eedb5dbdf",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.56,
+  "fallback": false,
+  "mask_sha": "bfa3e1d6b4674ddaf57fa881313dcebf82c30eec4fec5b6aabc70d0565c354d4",
+  "counts": [
+   8475,
+   931117,
+   289208
+  ],
+  "bounds": [
+   32,
+   162
+  ]
+ },
+ {
+  "filename": "extended/p8113.npy",
+  "index": 97,
+  "input_sha": "adb799661a066ce9027a395374762a3baaedcb8b0e2a593f504753e5a624fa18",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "b62f1b5d869febc09dab8e6c41b9f50c544f1c6dc10a0cff9bc47d779788d8f4",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.23,
+  "fallback": false,
+  "mask_sha": "2961d4a47199996ac6b1863f3cb86d26e86cfa2d8371c75d1e0ec2906abae079",
+  "counts": [
+   21140,
+   903150,
+   304510
+  ],
+  "bounds": [
+   33,
+   163
+  ]
+ },
+ {
+  "filename": "extended/p8119.npy",
+  "index": 98,
+  "input_sha": "f48f3da41406fbfa51c1e0ce19aabe628af8bb419c75dae104df0a92917c5047",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "dc90f33319b3edb93d0a903791230e15b222ed8e894842cd0c66d69468fbee8a",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.71,
+  "fallback": false,
+  "mask_sha": "56b0d2d89500c5ffbc748d2837cfc8f4daa8b768412493fa7a62ccfc0532859a",
+  "counts": [
+   11925,
+   1012117,
+   204758
+  ],
+  "bounds": [
+   51,
+   171
+  ]
+ },
+ {
+  "filename": "extended/p8121.npy",
+  "index": 99,
+  "input_sha": "a9e50e49f5214a0527f2b3f01ab9e29ff3189f7786c43b5e13a70f17e69c6ccc",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "59e6177e5b8d6b6f05570edc49e5f62469de3aa3e3e020a976de4a224a14c24f",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.77,
+  "fallback": false,
+  "mask_sha": "680d345fed133bfc8d68fe03bc24827921fc54fa740fb8913974efd25eef1ef6",
+  "counts": [
+   9237,
+   937173,
+   282390
+  ],
+  "bounds": [
+   48,
+   169
+  ]
+ },
+ {
+  "filename": "extended/p8123.npy",
+  "index": 100,
+  "input_sha": "78bd0c4c2d6e2c39b1f6d9cc13b0bf813624bd70825fcbb31eb357cb57ec81a0",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "a0c79822186a2ae526b46e6a4b9be50622852bf163f00d3638a6c531e700fc06",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.73,
+  "fallback": false,
+  "mask_sha": "c108d85256f3cd4f4fd52c5e1d443cc4ebdcf29d731ad0fcaab5b0c254d0f976",
+  "counts": [
+   15626,
+   971900,
+   241274
+  ],
+  "bounds": [
+   52,
+   171
+  ]
+ },
+ {
+  "filename": "extended/p8125.npy",
+  "index": 101,
+  "input_sha": "972332dbb6d566aa2aff5bdfe92d2d2e1f30f2521131b515fa60fb3051fa6a25",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "50fe21de99b97139a452692bef96b39c6c721420d26a8766df72803a0c9a627c",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.28,
+  "fallback": false,
+  "mask_sha": "1fc2e4bed9b04ee99fb3e4464fde8817acf211067726d18f1b3ffa7033cbdcbc",
+  "counts": [
+   8120,
+   885101,
+   335579
+  ],
+  "bounds": [
+   63,
+   168
+  ]
+ },
+ {
+  "filename": "extended/p8135.npy",
+  "index": 102,
+  "input_sha": "6b56816370c1385ac279c329d15052a15dae5703420de582e5dc0aad045f48a9",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "e24378adc01cce114ceeba1b36897aa055d45ad7aacd97c1a89479601d01012b",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.96,
+  "fallback": false,
+  "mask_sha": "caf155998f17da5b3324972eccb89d627f0ec029cae5d7c8fd3b650fc207a4b9",
+  "counts": [
+   18032,
+   862710,
+   348058
+  ],
+  "bounds": [
+   49,
+   152
+  ]
+ },
+ {
+  "filename": "extended/p8136.npy",
+  "index": 103,
+  "input_sha": "eada5a596d36cd56b0a57961bd87a325d94345da4a090362518fe62af260e30a",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "653cbb22254ebd4a4da6c194e20f6723d5d943007fc38dd0e7ce18ef755930df",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.22,
+  "fallback": false,
+  "mask_sha": "a5b6e9026e32c742117adbc096cec9a2bb03cbf08c18664c8bc2f17e87040a82",
+  "counts": [
+   6345,
+   993221,
+   229234
+  ],
+  "bounds": [
+   39,
+   152
+  ]
+ },
+ {
+  "filename": "extended/p8137.npy",
+  "index": 104,
+  "input_sha": "8d4764edeec78c8b239a7d8472828f1b62358d1c7e64e1da8ea62b206628ce5b",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "418de89e1eb5ee2fed9e23c1b37cc44cdb76e4ecdb4bbb1a17a00955d5602c5d",
+  "strength": 12,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.51,
+  "fallback": false,
+  "mask_sha": "31d5290433cc2a24f0db722cf3ee6b983f06ebe249adb5330832629f78e7cf08",
+  "counts": [
+   4718,
+   944639,
+   279443
+  ],
+  "bounds": [
+   37,
+   147
+  ]
+ },
+ {
+  "filename": "extended/p8138.npy",
+  "index": 105,
+  "input_sha": "a79584242371b75893764fdb8a3491b838b9da909de5c5d614c15c65dffd21a2",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "1ff9e2be40204345728a23d5c25e8bae6c6f4b67d9fe8de36b4fa74991f66d6b",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.51,
+  "fallback": false,
+  "mask_sha": "ed3ae5b9f02c39fd21cc3dc3c03d7aa53fab51a7698ad65834c6b883b6b90ba5",
+  "counts": [
+   6290,
+   980926,
+   241584
+  ],
+  "bounds": [
+   47,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p8139.npy",
+  "index": 106,
+  "input_sha": "fcfc6c9fa153df22986eca43d902fbb9715b337b6060baed5558a0a234055272",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "f51721370553c1dc9eed8c0782b79d4a69b760f3fc2924cf434ed4ac501b377d",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.23,
+  "fallback": false,
+  "mask_sha": "3d326c4e1f7c92a97d62a3f29e54e589d6a981208b5c6055cedf91ce6d26f8f7",
+  "counts": [
+   18088,
+   881092,
+   329620
+  ],
+  "bounds": [
+   41,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p9185.npy",
+  "index": 107,
+  "input_sha": "893b0ffeaafe923af4c45de9a8c742eac9e91839b6bf8bb2445299a8542d60a4",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "46cea17acaeafb91fbc34c9042b8239601b9fe6887096f84d66880caa4cce7e6",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.05,
+  "fallback": false,
+  "mask_sha": "44fc3271ac809680beeffc4b93f207aacc2a507776b4e42a49d5155104a73afb",
+  "counts": [
+   8371,
+   802531,
+   417898
+  ],
+  "bounds": [
+   33,
+   126
+  ]
+ },
+ {
+  "filename": "extended/p9186.npy",
+  "index": 108,
+  "input_sha": "4fe56f7ed02c698574e15617ad3aeefcc0d04814b14ba151135a3ac0d687a0ce",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "37a939c809a696b0964b12fa90efba48b9847bbf41b2cbca1f3b9d2418f365d9",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 86.78,
+  "fallback": false,
+  "mask_sha": "06efbc02380476494db4dfcdeea2991ea637725c9972a9c9aaf56b8282793b46",
+  "counts": [
+   23431,
+   851705,
+   353664
+  ],
+  "bounds": [
+   40,
+   129
+  ]
+ },
+ {
+  "filename": "extended/p9202.npy",
+  "index": 109,
+  "input_sha": "43c315818eb7144c43a0a9daf67ca026fc8028ebbe0ffab139f70b9d93bca674",
+  "method": "소재 특화",
+  "off": 10,
+  "z_sha": "8a78741ab937e3b922dd40c87caf8e8191b049b97398b8bea9173865d1f3b41b",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.25,
+  "fallback": false,
+  "mask_sha": "8dc0af26893250e148d6228a23e8fe6f6dddd1914bfc73337a4f53325175fde7",
+  "counts": [
+   9266,
+   796290,
+   423244
+  ],
+  "bounds": [
+   51,
+   146
+  ]
+ },
+ {
+  "filename": "extended/p9203.npy",
+  "index": 110,
+  "input_sha": "f6a0a056b9e3549df3be663ac10566bc26625bd75990cba83ac36bde1e6db435",
+  "method": "소재 특화",
+  "off": 10,
+  "z_sha": "385ffdcd8301a6736398a7fdb395fbee996167b72be2110dd0b0e6c59996daa2",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.51,
+  "fallback": false,
+  "mask_sha": "f2a95fe9dbf951104ebf557d14b3c6782557259a018b69f9649bab09935b1047",
+  "counts": [
+   16679,
+   859582,
+   352539
+  ],
+  "bounds": [
+   43,
+   146
+  ]
+ },
+ {
+  "filename": "extended/p9228.npy",
+  "index": 111,
+  "input_sha": "ed2208cc7880dd694ce3ce27ab7b280fbc6b4b8a140c1612de65ee62e81c8ebf",
+  "method": "소재 특화",
+  "off": 21,
+  "z_sha": "102beaf2584ee6c9617af18e40d9d335d497812f6154a657719e1cb1abbd183e",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 85.58,
+  "fallback": false,
+  "mask_sha": "ddd39afb8f61510a42858255c7c8e876947ce9a355635775177ddf81e054be85",
+  "counts": [
+   12469,
+   865359,
+   350972
+  ],
+  "bounds": [
+   52,
+   135
+  ]
+ },
+ {
+  "filename": "extended/p9249.npy",
+  "index": 112,
+  "input_sha": "18c1c0f972025b28b384152b351f0a67af665875586f2642fe06fe26fe8c8d12",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "a58b291dd6043bf832cd9f43e5b55b5e68adf6dd113cf7bb319c96b5fdd7bb5c",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.75,
+  "fallback": false,
+  "mask_sha": "f2681f9e30654227b10237ebadcb4a24f2c48743a1f27dd99e0654c76015824c",
+  "counts": [
+   24325,
+   833237,
+   371238
+  ],
+  "bounds": [
+   61,
+   146
+  ]
+ },
+ {
+  "filename": "extended/p9250.npy",
+  "index": 113,
+  "input_sha": "4a743922033b34c2fb195cf0d4d5c33f803b3ef9795eae66593f416c750103dc",
+  "method": "소재 특화",
+  "off": 8,
+  "z_sha": "059aef5e95bddf64aaced7481cf53ecf3c1a0e81a689eb13aed4fb2236f0a210",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.31,
+  "fallback": false,
+  "mask_sha": "a1180b4c3342ca2e8c7f82af5fc77d92761ed3bc452ab58f4f3d7224d291087a",
+  "counts": [
+   10012,
+   820669,
+   398119
+  ],
+  "bounds": [
+   42,
+   137
+  ]
+ },
+ {
+  "filename": "extended/p14840.npy",
+  "index": 114,
+  "input_sha": "536f8e1f411e6d776ab1d2b94df2b847b9227d6f422c9eb4c5ade4a89ed6f58c",
+  "method": "소재 특화",
+  "off": 25,
+  "z_sha": "25617f26f2171d95c5b8d552e19294c4d733f96be3b033c850d05e57c8ae216e",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 83.05,
+  "fallback": false,
+  "mask_sha": "3b12cd78c7db8890fd617d5059f5fd8bff7248908eb740907b90bdbbe60810da",
+  "counts": [
+   382,
+   609318,
+   619100
+  ],
+  "bounds": [
+   46,
+   114
+  ]
+ },
+ {
+  "filename": "extended/p14841.npy",
+  "index": 115,
+  "input_sha": "7ed3b984aa8c6f6f10b109b5b4cb452d1bc3cfe1762b61619183d3b16fbfe8e5",
+  "method": "소재 특화",
+  "off": 32,
+  "z_sha": "07a80f697208ac4618e6c9648e9f87703e08cefb23db7986e3975013c55bdad7",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 82.14,
+  "fallback": false,
+  "mask_sha": "cd27175795346d0dc6c3ee38d34e92adb8e95f47e33807b7470521458c2114e6",
+  "counts": [
+   643,
+   648855,
+   579302
+  ],
+  "bounds": [
+   35,
+   99
+  ]
+ },
+ {
+  "filename": "extended/p14842.npy",
+  "index": 116,
+  "input_sha": "efc3a8a6feceeb0855389b715d951244ca388d759e1d3bd06edb1499607fb8d5",
+  "method": "소재 특화",
+  "off": 30,
+  "z_sha": "a4c902e92c1706d3fade83f482cc6e25dfdbd20dbc8e68b7b3ade38e716895a9",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 82.98,
+  "fallback": false,
+  "mask_sha": "64e1d885bd1bacdc25f46de59e5aa38375c8b8c86fa6e719939c13564f2b5ac2",
+  "counts": [
+   792,
+   637653,
+   590355
+  ],
+  "bounds": [
+   46,
+   104
+  ]
+ },
+ {
+  "filename": "extended/p14843.npy",
+  "index": 117,
+  "input_sha": "22fa3ada3d016c0bac816ec0b16ee5ee156412e3fe3237b5e14d22abe95482c4",
+  "method": "소재 특화",
+  "off": 36,
+  "z_sha": "c72c55f1f7c9a394f062ede82d201665c11fcb3ba5373040a8dd1540b69a4299",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.86,
+  "fallback": false,
+  "mask_sha": "dba6c4e5d6730f8849be994195605124e3fe7e0b85ff17fe1c80011c68949daf",
+  "counts": [
+   382,
+   611572,
+   616846
+  ],
+  "bounds": [
+   34,
+   100
+  ]
+ },
+ {
+  "filename": "extended/p14844.npy",
+  "index": 118,
+  "input_sha": "e16903afec03df61d6b11a3b6339988e0f05be169efe17a8050cd7af8c57bcbb",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "0610b51d06c868a434f2897a4a8b0f251a721a5bc4d95fb2b56710541922ab96",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 86.93,
+  "fallback": false,
+  "mask_sha": "62ff44f8386c3317538b16c72e4672b7f77c496cff7c41f8b6f443e9e3a09dfc",
+  "counts": [
+   645,
+   608380,
+   619775
+  ],
+  "bounds": [
+   73,
+   137
+  ]
+ },
+ {
+  "filename": "extended/p14845.npy",
+  "index": 119,
+  "input_sha": "e45e2f211cd2abab19fd1aea79b4504be310cface9799c8154d44dda20a5a0c0",
+  "method": "소재 특화",
+  "off": 26,
+  "z_sha": "90c51fcd78925ad5e1f550f2d03549557cd08046916f427535b1290d93a3a24a",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.18,
+  "fallback": false,
+  "mask_sha": "b472b6dfe88e9217d4d8d964748fd02735d80a8cca306df54a60b9f14af8f4f5",
+  "counts": [
+   3076,
+   631859,
+   593865
+  ],
+  "bounds": [
+   48,
+   105
+  ]
+ },
+ {
+  "filename": "extended/p14846.npy",
+  "index": 120,
+  "input_sha": "ed57240a13abe2241e9fb639725962b283d06071dab1c543c0b632623a8d4c5c",
+  "method": "유사 패턴 평균",
+  "off": 0,
+  "z_sha": "21a3695d634d1149f292503ee5ad4bfe98d922080c45475b0d9ce0ba39f7f636",
+  "strength": 10,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 81.32,
+  "fallback": false,
+  "mask_sha": "26bb4ccccc6eea19566765e396041ce2a26c3dd0c2d25953861d161d4fbff059",
+  "counts": [
+   546,
+   633806,
+   594448
+  ],
+  "bounds": [
+   73,
+   137
+  ]
+ },
+ {
+  "filename": "extended/p14847.npy",
+  "index": 121,
+  "input_sha": "ef891a9e2e27d86defa4c940e22ccd1260c6afe5aaacbd0b5bc140262f66851b",
+  "method": "소재 특화",
+  "off": 37,
+  "z_sha": "77c4188c84a738f48556e7ced5ce69996f0243f54b67ee5e068f9c45f0d42c60",
+  "strength": 8,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 81.91,
+  "fallback": false,
+  "mask_sha": "f2186eeeddc2b1c77aba0fca8f0ad97e682a42ed81f6f4e3916f5ef2be20b56f",
+  "counts": [
+   395,
+   604185,
+   624220
+  ],
+  "bounds": [
+   43,
+   99
+  ]
+ },
+ {
+  "filename": "extended/p14848.npy",
+  "index": 122,
+  "input_sha": "e4806cc8cff082b997565b57541ea53967a12ad244167358bfe288d9fbf56d53",
+  "method": "소재 특화",
+  "off": 34,
+  "z_sha": "6723cb122db0302ccda3c303eaa5238d9ea9122a1aff9da252648b74c54e1a13",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 86.24,
+  "fallback": false,
+  "mask_sha": "4213c789f37bc36adf5801b93c5e6279dbdd9035e99676cc0d223818f083706f",
+  "counts": [
+   578,
+   588486,
+   639736
+  ],
+  "bounds": [
+   34,
+   101
+  ]
+ },
+ {
+  "filename": "extended/p14849.npy",
+  "index": 123,
+  "input_sha": "ff47e856b091fe65349be3d63d80803305ef5f41c4e45f20c30dbf348bac3bdb",
+  "method": "소재 특화",
+  "off": 27,
+  "z_sha": "a72ffcaae26a3dcfdb6a16919d3c0a406ceee20900695030bf12fdf2fe1d67ec",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.67,
+  "fallback": false,
+  "mask_sha": "356a41085ffabf832c08550132dcd6fc6a795304878673ed7a9973e12531bd1d",
+  "counts": [
+   2533,
+   607900,
+   618367
+  ],
+  "bounds": [
+   41,
+   104
+  ]
+ },
+ {
+  "filename": "extended/p14850.npy",
+  "index": 124,
+  "input_sha": "86233813ba7b2ae6bd680f260831ea7c8b42ba3dbbbb9f6a2a5c788c992ed5db",
+  "method": "소재 특화",
+  "off": 34,
+  "z_sha": "5cb62b33aa9ad6ef0dc9fb6d0d090431258a76fafd5153e3e6d6f9ee9406589f",
+  "strength": 8,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 81.62,
+  "fallback": false,
+  "mask_sha": "f5ef7fc5be317db31aaa135e75069756e170aec6ca78555f54e10224bdac56de",
+  "counts": [
+   581,
+   603423,
+   624796
+  ],
+  "bounds": [
+   40,
+   102
+  ]
+ },
+ {
+  "filename": "extended/p14851.npy",
+  "index": 125,
+  "input_sha": "9ffd65d8992cebb27082528a02c135812fdeed0891e2616b4f2d88e8417cdae5",
+  "method": "소재 특화",
+  "off": 33,
+  "z_sha": "ced2732e3a2dc43c4223dad71712181c8df2e543aaa378bdecb0cf6803d14259",
+  "strength": 8,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 79.84,
+  "fallback": false,
+  "mask_sha": "4dbbcd0646227b8c45ae4dc984e6fd7ef7758d84f6e61905a8f6b2463407abb1",
+  "counts": [
+   332,
+   602494,
+   625974
+  ],
+  "bounds": [
+   41,
+   104
+  ]
+ },
+ {
+  "filename": "extended/p14852.npy",
+  "index": 126,
+  "input_sha": "b3bc5e430a42e88150c41eeb686f8670e7ba387ad6a02732de44eae04b6a9e04",
+  "method": "소재 특화",
+  "off": 29,
+  "z_sha": "db17826faf39cac8d67b67d3bac60457a2a044757dfc403d5ee6f8c9f70c7020",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 84.82,
+  "fallback": false,
+  "mask_sha": "ba5e544d957aeaa6a365061054c32963c1051d71539add42c29fca27421da0bd",
+  "counts": [
+   772,
+   603041,
+   624987
+  ],
+  "bounds": [
+   35,
+   105
+  ]
+ },
+ {
+  "filename": "extended/p14853.npy",
+  "index": 127,
+  "input_sha": "1cc2a3cb31d72fb24122f127d7641e0176cd0d9ff09aea50c1cbf3e9bf70c89e",
+  "method": "소재 특화",
+  "off": 28,
+  "z_sha": "0464e54bc08dbdcf7d96d079a0aed99ebf0cc24676e06a9a07c8dbbfac70ccec",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 82.69,
+  "fallback": false,
+  "mask_sha": "1f16ac6c06fb28927a9b70115091d6bf37f06017f732aefc07a553254c1247be",
+  "counts": [
+   1342,
+   616928,
+   610530
+  ],
+  "bounds": [
+   55,
+   104
+  ]
+ },
+ {
+  "filename": "extended/p14854.npy",
+  "index": 128,
+  "input_sha": "0c9d0d0dd1672719daa93d30b0d7b09af149300b14b3a7b19176e7a8c331a54e",
+  "method": "소재 특화",
+  "off": 35,
+  "z_sha": "a1c115cb064af813985a9bd437060020ed5f281834df5db825645735b2cb3ce7",
+  "strength": 8,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 80.52,
+  "fallback": false,
+  "mask_sha": "44f1cdfc9521e1b5db0811a223797c62459c06db39ca77d0ba6a353b440d612c",
+  "counts": [
+   574,
+   629524,
+   598702
+  ],
+  "bounds": [
+   40,
+   102
+  ]
+ },
+ {
+  "filename": "extended/p14855.npy",
+  "index": 129,
+  "input_sha": "6e3e8be1c9041aa72c5aa8d02d680258b02be58f7d5555b424b80a0476a2b14e",
+  "method": "소재 특화",
+  "off": 33,
+  "z_sha": "d8d192d0286aea2f762edb17d9e20c4e5ce026e687245696739301857e4e3de4",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 82.36,
+  "fallback": false,
+  "mask_sha": "08a5cee5a65a5aca9fe026b1c29fcf44fa68d80e166dc454046b6c7af254594f",
+  "counts": [
+   796,
+   623723,
+   604281
+  ],
+  "bounds": [
+   39,
+   104
+  ]
+ },
+ {
+  "filename": "extended/p14924.npy",
+  "index": 130,
+  "input_sha": "be5f9c60a4b64f718e10062e2c82abfa15627f42c6cc99582a62476ea89359f7",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "ebc30158577350c9ce93593504f4d92b3296ea4f947c1520aeeb23e9d397e026",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "2abdeecbb644a6ffc34d5f76e327a26d0d0259214d5a8fd5d18c22398ce93d7b",
+  "counts": [
+   1,
+   560974,
+   667825
+  ],
+  "bounds": [
+   54,
+   128
+  ]
+ },
+ {
+  "filename": "extended/p15227.npy",
+  "index": 131,
+  "input_sha": "852f246dcdbac19cef7bf5b947e5e262afc7dc9a540f7b1742dd51220cf4e75a",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "9101e0654773cf44e890b78e27ced5cdd2e306f66b7671ed91f949ac124a0354",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 85.53,
+  "fallback": false,
+  "mask_sha": "5b478f6ee8a035b16c9818d657f9e226ae9db7becd8569f82704fd06cb825915",
+  "counts": [
+   29705,
+   965760,
+   233335
+  ],
+  "bounds": [
+   12,
+   81
+  ]
+ },
+ {
+  "filename": "extended/p15260.npy",
+  "index": 132,
+  "input_sha": "a87618f9e6684865fe6db6122fd31e9b3fc6b857954bdd6fe20b91de0f362658",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "7722ba39418e926e9c99b09060fd551dd29f92472d281b76397b788e58d6bc13",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.91,
+  "fallback": false,
+  "mask_sha": "b647bff8b3731b6a765d5c1530e33d8f629431fd760e20edb4ad78943e211bb0",
+  "counts": [
+   16128,
+   908082,
+   304590
+  ],
+  "bounds": [
+   54,
+   202
+  ]
+ },
+ {
+  "filename": "extended/p15261.npy",
+  "index": 133,
+  "input_sha": "16b58750fceff67dd8dabb6070f995551ee810c2669c73e35e4954dc869fef55",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "571addf3c9e9fe79ce007de01f983bf4405dfdb372f24900ede230858ec2dcd4",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.65,
+  "fallback": false,
+  "mask_sha": "519692dc2163955b8b8b7dc433840430d0e2fd303439dd34ad80f7a14af34825",
+  "counts": [
+   14735,
+   905188,
+   308877
+  ],
+  "bounds": [
+   26,
+   93
+  ]
+ },
+ {
+  "filename": "extended/p15262.npy",
+  "index": 134,
+  "input_sha": "34d05516890bfa4e5132e65cf4c7853aa1385d3fe78dfb2b443171715b86be40",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "f60b622499f15b3fba8ad8a11ba0a56db9ff2d75bed073e856b8f959a2252a1d",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.15,
+  "fallback": false,
+  "mask_sha": "aa655c644dcce7d60b5a98373cb60bcc4cac3cb3c9c11bf117cd12fc020c5a6b",
+  "counts": [
+   8114,
+   856376,
+   364310
+  ],
+  "bounds": [
+   16,
+   84
+  ]
+ },
+ {
+  "filename": "extended/p15263.npy",
+  "index": 135,
+  "input_sha": "dd86d35aa7c13f0452cfec635a684f555378ec8ebe6b614b105f21e32f688550",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "1675e31f11bbc19e239e3d9c08ad5ce4f08706267c8e6d57d7eac1810643fb95",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.62,
+  "fallback": false,
+  "mask_sha": "32e608fd130acfb33673d8e394fabc53e6bfe1072d63f3c91ee8da7e309c57d5",
+  "counts": [
+   11961,
+   861583,
+   355256
+  ],
+  "bounds": [
+   67,
+   177
+  ]
+ },
+ {
+  "filename": "extended/p15264.npy",
+  "index": 136,
+  "input_sha": "b66cde43d1d81d3cfba1e67616f078f89dfcfd64d8004dd71a1a619705442203",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "d7450b249e0aa6db9b96ba60bc197288f881d46f0d1e75d21080d2067a8dcab4",
+  "strength": 10,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.02,
+  "fallback": false,
+  "mask_sha": "2f067206ef7708e7697ee293922b37875bf598bfc842401a19c21113b2d81cd6",
+  "counts": [
+   8150,
+   873535,
+   347115
+  ],
+  "bounds": [
+   21,
+   83
+  ]
+ },
+ {
+  "filename": "extended/p15265.npy",
+  "index": 137,
+  "input_sha": "d5aa305f2893251e1d298ec8fc0c42cead3827402821ce603f24cb5ed34b1e3c",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "450d8c19acba04d0de246f6484c44d958634dc60a820a0b2aee3a966d601d371",
+  "strength": 10,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.98,
+  "fallback": false,
+  "mask_sha": "4e2c502377680544d8627cf0fdf4f2884a141796126b5e96b5552d6003a38a2f",
+  "counts": [
+   4438,
+   846945,
+   377417
+  ],
+  "bounds": [
+   20,
+   76
+  ]
+ },
+ {
+  "filename": "extended/p15266.npy",
+  "index": 138,
+  "input_sha": "71b26c0daf945d3c7760d9b26978046c124c919959b4e60f21aefdb6756190c8",
+  "method": "유사 패턴 평균",
+  "off": 0,
+  "z_sha": "394455a8e969b6cb318ad60fff8206e7f8c2b85771cce5242c6aea1f94fd14ca",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.07,
+  "fallback": false,
+  "mask_sha": "1925768dde9cbb70381d9e7c40243e06bd81df35a2a70b036a93c96bf78608c3",
+  "counts": [
+   9622,
+   860981,
+   358197
+  ],
+  "bounds": [
+   60,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p15267.npy",
+  "index": 139,
+  "input_sha": "829256ff6af344e2d518a54a9482f80d75d213a63874ad1b0eef9145d3f78a9f",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "0a01d2a38b51f4cad6e7ba465db8fc630d5c77dd75071011a8b1a95400d9fec9",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.1,
+  "fallback": false,
+  "mask_sha": "1eea0c5e2f480cfaf33deb93d1846245adcb3f0e769f4b66c1b50a55117809de",
+  "counts": [
+   6843,
+   846111,
+   375846
+  ],
+  "bounds": [
+   16,
+   72
+  ]
+ },
+ {
+  "filename": "extended/p15268.npy",
+  "index": 140,
+  "input_sha": "ea5af28eb29307954c5a40457208cf2cc46e19ac4d46c920245c8e46d2993174",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "123cc5886d709251c8e88c332d471fda2ea422ba76f8b49e167809c2e3af9198",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.85,
+  "fallback": false,
+  "mask_sha": "6330370112b975dbdc314aef0993f8ee2663de6caa4d9d86c7586ae57c9bb0e4",
+  "counts": [
+   5098,
+   866076,
+   357626
+  ],
+  "bounds": [
+   17,
+   71
+  ]
+ },
+ {
+  "filename": "extended/p15269.npy",
+  "index": 141,
+  "input_sha": "f03b315b844cf49655e7c0ba137448a6f24a6979defef939376112b3122af320",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "76d98638fddea8865a5da14caf173dc7c2a0eb31484d20c3036c616d31d46f07",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 85.95,
+  "fallback": false,
+  "mask_sha": "87d8a6937349abd410a9bcb94c30b3f4cedbb01f41bdab8b367673086a68e7db",
+  "counts": [
+   14956,
+   854810,
+   359034
+  ],
+  "bounds": [
+   18,
+   74
+  ]
+ },
+ {
+  "filename": "extended/p15270.npy",
+  "index": 142,
+  "input_sha": "f03cb0253fb0462cc97edc23bc832c0e28ff29b1311fd9b77a15114ee86e21ca",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "71f01058f09dfd3238c4d76f0db7ca5cfa9100d0ba0eefcf5e8297a701347184",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.84,
+  "fallback": false,
+  "mask_sha": "ae640b9f5a2c6bcb7b7355ac3b485e346792d00afa6835f6dcf29c1b0f760bd6",
+  "counts": [
+   12509,
+   856276,
+   360015
+  ],
+  "bounds": [
+   16,
+   67
+  ]
+ },
+ {
+  "filename": "extended/p15271.npy",
+  "index": 143,
+  "input_sha": "05be5ad6d431d89c2506aa46f773e76122350f7a535aefbb508893f66b3dbd3c",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "99b6074d2916f5ffecd6fea8f45ae0cd7ac7a93683ff5fc22b39e38ad3cf4e7a",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.43,
+  "fallback": false,
+  "mask_sha": "2f3720723cdb75e82a0f43b621a37dffb1ddb85fd7d060fac99492722ecb02c7",
+  "counts": [
+   14825,
+   905718,
+   308257
+  ],
+  "bounds": [
+   16,
+   65
+  ]
+ },
+ {
+  "filename": "extended/p1327.npy",
+  "index": 144,
+  "input_sha": "36dad9efbd4d3dd63a7f79263d6c635e92e6b9380752bc7ad73e6144e0d55255",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "619c7f7a57a32094832d55dcf6cdb51a125d680af7bc9213c10c52bcae199a92",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 78.59,
+  "fallback": false,
+  "mask_sha": "61825fc4cbab8703e8b33081d0097a4c7b8f86dff9d0afad202284f302b69d72",
+  "counts": [
+   29305,
+   940430,
+   259065
+  ],
+  "bounds": [
+   22,
+   121
+  ]
+ },
+ {
+  "filename": "extended/p4195.npy",
+  "index": 145,
+  "input_sha": "bda3a7904a73e51dad8b76c75e31dc97624cd4132059b848eaaaa8a8ef62ccbd",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "158ce6b10c4f2decf33c3b370307d1d1d434751e1c0941a2d2c7917cd4612ab1",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 84.11,
+  "fallback": false,
+  "mask_sha": "4aa160559262f2eb5a8f1cc8a9cd779cfa18cd952fe56e15e3397eb76da4324a",
+  "counts": [
+   34025,
+   801843,
+   392932
+  ],
+  "bounds": [
+   21,
+   159
+  ]
+ },
+ {
+  "filename": "extended/p4201.npy",
+  "index": 146,
+  "input_sha": "e8d0ab57dc1d6a0ea6052e0d694ce8c0746538f9ddc9d7d448bf4d4975291a8a",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "66d6162419ab001c7e0130ac807d62b3b6cc6beafdc85a63004e5693c1d00353",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 84.79,
+  "fallback": false,
+  "mask_sha": "a8997caeb955ba0c5c7f7bb3f599557c73671d7c927d78f882475dfc90a05189",
+  "counts": [
+   42951,
+   857025,
+   328824
+  ],
+  "bounds": [
+   23,
+   178
+  ]
+ },
+ {
+  "filename": "extended/p4203.npy",
+  "index": 147,
+  "input_sha": "0b148ba36abf95b8019ae7460684d1ca7e29e33ce989e9e6b964620a4f9a3569",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "17fb552b0945ff38ec13c5ed32d390dab14230c47690dfab418151422be64ade",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.95,
+  "fallback": false,
+  "mask_sha": "88e6b26ae3a7b9f4e6856b13d904d807e8600c33048514a40b7440e8c78a8f4d",
+  "counts": [
+   38516,
+   815080,
+   375204
+  ],
+  "bounds": [
+   17,
+   154
+  ]
+ },
+ {
+  "filename": "extended/p4209.npy",
+  "index": 148,
+  "input_sha": "78d91f602d675e37da98a7cf57f082a6c19642f32fc04fc426089b783939910a",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "81f5d2e234e442b522c62ae733f3648f09a6334ed623101336f992e57710b48a",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.29,
+  "fallback": false,
+  "mask_sha": "8163fb35341f65c60d8bbccc4a5f7c96a4f64e2a7419ba2a884af9596d9e0d80",
+  "counts": [
+   30893,
+   824265,
+   373642
+  ],
+  "bounds": [
+   9,
+   160
+  ]
+ },
+ {
+  "filename": "extended/p4211.npy",
+  "index": 149,
+  "input_sha": "8d4ddf686e1a8b4f370c344db027ceff8125fd7b92476631df1fa06fc570ac07",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "f1c111fc291141368d96fd627ca5611279c762b57fe3194673a75f4ff53d634c",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 81.67,
+  "fallback": false,
+  "mask_sha": "8cd0a1ebe80d5f66fb6acdd9e4d07ff17914c13c2dc76e83e4554c30cd5d6e42",
+  "counts": [
+   81916,
+   758612,
+   388272
+  ],
+  "bounds": [
+   15,
+   154
+  ]
+ },
+ {
+  "filename": "extended/p4217.npy",
+  "index": 150,
+  "input_sha": "b7bf27d3a08a6819ec49c31df66efe931687cff8a828edeafa176dbec38c297c",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "46a703caf72832960ff79523e0365afc953b982445c6127080e58307f59cd58b",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 81.81,
+  "fallback": false,
+  "mask_sha": "a9d576cb2bb95e476a35264c7580c23274c050f2c0e99693a8c1249cc851a751",
+  "counts": [
+   62341,
+   812907,
+   353552
+  ],
+  "bounds": [
+   13,
+   147
+  ]
+ },
+ {
+  "filename": "extended/p4219.npy",
+  "index": 151,
+  "input_sha": "8c379e5331f4effd42c82df7702941a128ff6f8b79c4ad259829ad3dd0307f96",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "ae7a66c7465feffa879e84f9274274db9f9ce7acdb433061688adad30382bfb7",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 80.97,
+  "fallback": false,
+  "mask_sha": "670b426ce62bc7408de652bdaf2f40edb3da6630b9f8f04773217b1af0f87edb",
+  "counts": [
+   24904,
+   762412,
+   441484
+  ],
+  "bounds": [
+   8,
+   149
+  ]
+ },
+ {
+  "filename": "extended/p4225.npy",
+  "index": 152,
+  "input_sha": "b658e63451ba9e3a41f11d6cad23da4cf21feca812d54594093a8f5036d752c4",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "e711475b637b7314441ba453a03a473303a1bfb8316a20a0db795d43d36b85d2",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.23,
+  "fallback": false,
+  "mask_sha": "538338e08a5fdf225839202199eef0ba2223aea061d447953ebb9fc52a772ee6",
+  "counts": [
+   33862,
+   826549,
+   368389
+  ],
+  "bounds": [
+   6,
+   181
+  ]
+ },
+ {
+  "filename": "extended/p4227.npy",
+  "index": 153,
+  "input_sha": "a61d15d0f97506da49d4291862298c1244d48567e6a685a824703a78b3920d57",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "814cec00d377578c8257147f5f6db94fbf3f70e5cb691288dc5008358d3a5a3d",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 79.52,
+  "fallback": false,
+  "mask_sha": "d10f1ca76d8243ca485bb5e7b49bd61f2438e1b002c8a2852a1714693af1bd92",
+  "counts": [
+   45454,
+   796191,
+   387155
+  ],
+  "bounds": [
+   6,
+   187
+  ]
+ },
+ {
+  "filename": "extended/p4233.npy",
+  "index": 154,
+  "input_sha": "f624802dd16341eaf39419d195fc7aa39ab8237ae089dd38d87f508193e1cdfa",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "1844c8e0d2ea008008074abbe948f5553554135a57473dc3a06e2899dd49887b",
+  "strength": 0.15,
+  "sharpen": 0.8,
+  "iterations": 3,
+  "score": 82.8,
+  "fallback": false,
+  "mask_sha": "252ba54d3b09fc8d4c8d84e98c8a2a5d756a29368e808067a6d75c1a4c55a2a4",
+  "counts": [
+   27321,
+   797636,
+   403843
+  ],
+  "bounds": [
+   12,
+   161
+  ]
+ },
+ {
+  "filename": "extended/p4235.npy",
+  "index": 155,
+  "input_sha": "132532d4a7697549445b03b0051a28fabc64a97862f1d9d4b6e62203e8140c2a",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "a98aeabb15ab209b1b360b65ec84f19367a85ba9aa1ce554aac46f0df54ffaaf",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.36,
+  "fallback": false,
+  "mask_sha": "8ff00c0eb2749b62f09408f50aeee9fbe17871cc940470bcbdf597e647590225",
+  "counts": [
+   29747,
+   767861,
+   431192
+  ],
+  "bounds": [
+   17,
+   157
+  ]
+ },
+ {
+  "filename": "extended/p4241.npy",
+  "index": 156,
+  "input_sha": "20b1e44227710d6fcadedcd6c2a667e328aa971aa3a3253a7f7f7028e7da595e",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "beab7ffba7241a5a1d0fe09b8cd2c590ccbb2e63f22818cb2d7dd27639127b9a",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.77,
+  "fallback": false,
+  "mask_sha": "7e079fb7bcb9446212116feb14e0e1f8642c12b3e03c16ea004e0efd3c9fe460",
+  "counts": [
+   25023,
+   796713,
+   407064
+  ],
+  "bounds": [
+   11,
+   163
+  ]
+ },
+ {
+  "filename": "extended/p4243.npy",
+  "index": 157,
+  "input_sha": "7dfe6241337feffa5248c1ba36740a08760d3f42a699f6ebbe42d9e2e5bbddea",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "793473da275511b2300de9aa220e92c76efe92c97ea9631dc6d78ff56d0f8d08",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 81.85,
+  "fallback": false,
+  "mask_sha": "ab095d2cff46925197061453515c754d6444e009dedb69c6ddf150963cc6825f",
+  "counts": [
+   24802,
+   820439,
+   383559
+  ],
+  "bounds": [
+   11,
+   143
+  ]
+ },
+ {
+  "filename": "extended/p4249.npy",
+  "index": 158,
+  "input_sha": "fa760fe2304d5e0deb641070e90b58edfd1cbf55fdeb618a9f84e78cd843cbc2",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "085824d7390bafb408055c447732d81660f1d54c446e7e726b5feb27b1d9cc14",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.81,
+  "fallback": false,
+  "mask_sha": "be84e2329891e000f4eb694a186e16d19078731fa420096a7c44e45b06e0ec39",
+  "counts": [
+   22699,
+   832324,
+   373777
+  ],
+  "bounds": [
+   10,
+   154
+  ]
+ },
+ {
+  "filename": "extended/p4251.npy",
+  "index": 159,
+  "input_sha": "7cfe2b3e7c451cd270e6e1410c80f6872eef27b8f410d3462603b598a70312d7",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "005c40f7b2546ba188cee1d659b76f207105fc99962ab3f1aeea4fa30e76d674",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.49,
+  "fallback": false,
+  "mask_sha": "d341532c68868e20c6d9ca0eafea4eda182333d9cf3ebfd2c78288c2c1e42519",
+  "counts": [
+   26600,
+   750366,
+   451834
+  ],
+  "bounds": [
+   12,
+   151
+  ]
+ },
+ {
+  "filename": "extended/p4257.npy",
+  "index": 160,
+  "input_sha": "df06ea1a82b0ad3117188763718f43bb50590d7c085e8af9800a030a8abaf62d",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "6bf38becd351ded47863efe87c83360abe98c382634088304d8ff5151ed4ac82",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.41,
+  "fallback": false,
+  "mask_sha": "dbd67022e725a94ba57873f8492f58e9d4e59d46b4ca68dc82b7d016f3ad669f",
+  "counts": [
+   23625,
+   759037,
+   446138
+  ],
+  "bounds": [
+   9,
+   152
+  ]
+ },
+ {
+  "filename": "extended/p4259.npy",
+  "index": 161,
+  "input_sha": "d9629a0fdf25489995a18661e01f78dba5487c96d4317e367f41eea1d8ab3073",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "917b0be90c758ead895d65f8893af9f11e17546bbada85ed43e7b61ae64f05a9",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.5,
+  "fallback": false,
+  "mask_sha": "da106a65909b6199465ca1e1c8c0ad1474479ec0fa5a15f23ca2c8f2a0b97a06",
+  "counts": [
+   30251,
+   847871,
+   350678
+  ],
+  "bounds": [
+   11,
+   159
+  ]
+ },
+ {
+  "filename": "extended/p4265.npy",
+  "index": 162,
+  "input_sha": "246f9a652df3fdab21238210085183223751d5722e077b08dad20479a70c9633",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "61d00149ea81c8aec8d126dd79359d714cded588a68ffe6f33c0e5f82cfb59ff",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.89,
+  "fallback": false,
+  "mask_sha": "a2264e04b543822635dd27180fde3a48feb808a1b4f3d454d4f834c1dd0f1b60",
+  "counts": [
+   23568,
+   829284,
+   375948
+  ],
+  "bounds": [
+   10,
+   161
+  ]
+ },
+ {
+  "filename": "extended/p4267.npy",
+  "index": 163,
+  "input_sha": "951182f690319c46489673beb662d712ac6bed8900282ce4dd7ec152581608bc",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "1bf72c0d0719758eed8c06ca8cf811db81c67c64220198e45208fc096753fbd7",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.66,
+  "fallback": false,
+  "mask_sha": "697f6ebb2244e04a6fd165e12cc4235e6116e74ca5437328244224b326428145",
+  "counts": [
+   40825,
+   816534,
+   371441
+  ],
+  "bounds": [
+   18,
+   163
+  ]
+ },
+ {
+  "filename": "extended/p4273.npy",
+  "index": 164,
+  "input_sha": "a16bd510ff19b4cbd1cfe0b51d933613d0ce21cf8987f8f878dc71c0c2ed126e",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "b64d523e38490ec6e86e07c6784d6b406c8df654812274bf3c039394df64c58c",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 84.41,
+  "fallback": false,
+  "mask_sha": "b184772aaf0eb62e1234e8906ac9e6008554d639ca5324f324787797b9c1fe3d",
+  "counts": [
+   40093,
+   847976,
+   340731
+  ],
+  "bounds": [
+   17,
+   173
+  ]
+ },
+ {
+  "filename": "extended/p4383.npy",
+  "index": 165,
+  "input_sha": "20def191b6dfda5893048505f7ad56575e32f8af9051b1f42fba04387185e9ad",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "f75b1299a87f693d29cd2b6bf60c0d9c5712cd37cc0af444f1bb7ad4ba0f306c",
+  "strength": 30,
+  "sharpen": 0.2,
+  "iterations": null,
+  "score": 76.87,
+  "fallback": false,
+  "mask_sha": "2ff9c89d5d059934647424c5a54ef0e370bf5ba8c9f8621e9c977c9bd7aecc67",
+  "counts": [
+   99370,
+   746201,
+   383229
+  ],
+  "bounds": [
+   114,
+   192
+  ]
+ },
+ {
+  "filename": "extended/p4389.npy",
+  "index": 166,
+  "input_sha": "5a3b2aa96d710fecc7644450779e601f2f8afb7536084ba371bc2404406965b1",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "f6fba7ee5eee1838adbfbc1850487ce42877dfe174e1be53ad40c4b1f9c6fca8",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 77.93,
+  "fallback": false,
+  "mask_sha": "048855f2d2093827221bca8a6f687f12a7df4c4a0c686d9f1647d752134d10c4",
+  "counts": [
+   22458,
+   931752,
+   274590
+  ],
+  "bounds": [
+   49,
+   203
+  ]
+ },
+ {
+  "filename": "extended/p4391.npy",
+  "index": 167,
+  "input_sha": "968c5f4d8421d4885e08f01c2e8c7916badad2600bf3a2918086c89822c1c9e4",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "23f87982177a6ee8d7ff3717d44189058188f0f0bd72193553a4ed9be347d222",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 78.33,
+  "fallback": false,
+  "mask_sha": "665e10213b13675b5c15a034b80b7cb7b015e0e7d79cda5e4581d5434e7edd23",
+  "counts": [
+   26021,
+   972889,
+   229890
+  ],
+  "bounds": [
+   44,
+   204
+  ]
+ },
+ {
+  "filename": "extended/p4545.npy",
+  "index": 168,
+  "input_sha": "9b8b8b3166a16ada22bbcea1ff7b9c8f21e2b2e6f0c2fc632cdda050fa41c782",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "9583f854c4e71020210f95078b3df85943de2e56e836ef366468f64dd60a34a5",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 77.9,
+  "fallback": false,
+  "mask_sha": "702e66fa5aece1d6f975d7f642a199da3b87eba152591a068d2bd54f824bf0cf",
+  "counts": [
+   168384,
+   679404,
+   381012
+  ],
+  "bounds": [
+   118,
+   188
+  ]
+ },
+ {
+  "filename": "extended/p4551.npy",
+  "index": 169,
+  "input_sha": "9223eb1a0aadb36a65addcd8875c1c1b9cf975692136f3da3848cb4d50526118",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "b1bffafe77a431fc5cbdb328e75ce6b1bf4d9b2f9bb0971d46e204afd6538c9b",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 77.67,
+  "fallback": false,
+  "mask_sha": "64a6137428235a5e93e4f4c94a813ff96b52ac8117c935d27a293c3871258b46",
+  "counts": [
+   17980,
+   885708,
+   325112
+  ],
+  "bounds": [
+   39,
+   189
+  ]
+ },
+ {
+  "filename": "extended/p4583.npy",
+  "index": 170,
+  "input_sha": "8ef56872be7788920ca1dcd7e33ac096cc965b6c422b5559bd1c5a3bf3aa21f2",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "a6e175b9e2880e75c84512f72ea57b5b77a06f3c4d1b2c58e0c48dab921b0dca",
+  "strength": 30,
+  "sharpen": 0.0,
+  "iterations": null,
+  "score": 70.14,
+  "fallback": false,
+  "mask_sha": "f07b1a9095160d9ec7487539c5590e27881af1e336b705ed15857eefde949ce3",
+  "counts": [
+   22805,
+   885245,
+   320750
+  ],
+  "bounds": [
+   21,
+   200
+  ]
+ },
+ {
+  "filename": "extended/p4585.npy",
+  "index": 171,
+  "input_sha": "814d91381c658124a4f234945f5885c4fd311ce11a8001374c6f51d9ff40f898",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "4567a5ca2ac3b1ec79e1ed2677e68cf069f5824365fdae3cb83eb08ec46d8be3",
+  "strength": 0.25,
+  "sharpen": 0.4,
+  "iterations": 2,
+  "score": 84.44,
+  "fallback": false,
+  "mask_sha": "1fc325a654fff3905a83d4e5b8cf67b206491b61ecd966a0341063c5efb54ede",
+  "counts": [
+   8834,
+   834468,
+   385498
+  ],
+  "bounds": [
+   10,
+   131
+  ]
+ },
+ {
+  "filename": "extended/p4591.npy",
+  "index": 172,
+  "input_sha": "b61c3a505461c16ba097533444937c2153d9f98f71a6b5488cd19599193396c8",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "97630edddb6a2ad911b0b383f6761ec28933ebbb1ff0273436da5989cca49912",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 75.04,
+  "fallback": false,
+  "mask_sha": "3cd95e7db2df76e189bd9fb0e16e5b692b7b6a92e9005db489d6a33a28016b2f",
+  "counts": [
+   12724,
+   840747,
+   375329
+  ],
+  "bounds": [
+   14,
+   134
+  ]
+ },
+ {
+  "filename": "extended/p4593.npy",
+  "index": 173,
+  "input_sha": "eb0817e5c9dbe40fbe4140a5c17132acdc11a17824cb649ffba3108989227567",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "f0e8e75d564a45ab541662634a732352ddca330b6de4c044dce58bdc963b3f37",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 73.2,
+  "fallback": false,
+  "mask_sha": "52892c4277d3effdbe46b4892d9156c5b108f5f6b8cf00d1a8139be1d994f332",
+  "counts": [
+   9476,
+   852386,
+   366938
+  ],
+  "bounds": [
+   23,
+   168
+  ]
+ },
+ {
+  "filename": "extended/p14379.npy",
+  "index": 174,
+  "input_sha": "ac4e56e0da6450e0db49a977438ad970132920f6a15f026d98904d50f240db34",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "6c89c9b835c8777d6c1403f0a4d734751ae63d628f4c28015b157899ccc2d497",
+  "strength": 25,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.54,
+  "fallback": false,
+  "mask_sha": "29d8cba467049b7aa000e3fb0e2225219389942536e343a4d51c376050ef6052",
+  "counts": [
+   16491,
+   993677,
+   218632
+  ],
+  "bounds": [
+   73,
+   160
+  ]
+ },
+ {
+  "filename": "extended/p14381.npy",
+  "index": 175,
+  "input_sha": "68718539dbe96b620a33a56b1678c37bd792522e74e848a9cab7c76d6f03f0fc",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "8a5c263f480f9484431e67463cb41f5fff923a46114433c47d7a49b51ef0bf24",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.35,
+  "fallback": false,
+  "mask_sha": "3a5418c403b55b92b069e38c135bcdbeb28f01defa34df9515ba7bf4d1bf2e44",
+  "counts": [
+   13618,
+   977597,
+   237585
+  ],
+  "bounds": [
+   72,
+   154
+  ]
+ },
+ {
+  "filename": "extended/p14383.npy",
+  "index": 176,
+  "input_sha": "91c56c3cb02c00faa1619bc4891ec1b8dd3bee47043acab26f2f5df2dd4a79c3",
+  "method": "소재 특화",
+  "off": 7,
+  "z_sha": "06f4751fb90b3e544d4b8296d3d650aae894be5d412e7dc34968258ba558d065",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.36,
+  "fallback": false,
+  "mask_sha": "a884283eea664f95598105f81bb3f1ea6823b09cf32ad85ae71a20ab30e96df5",
+  "counts": [
+   17807,
+   1005851,
+   205142
+  ],
+  "bounds": [
+   57,
+   146
+  ]
+ },
+ {
+  "filename": "extended/p14392.npy",
+  "index": 177,
+  "input_sha": "241916b94d35e091908afe856ec93db31d5a91a428ac4a3552d3cd346ec5e73d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "518c21e511574d8824926625ecbb36d37122687d75a9076b64e2b6f84d0fcb2b",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.84,
+  "fallback": false,
+  "mask_sha": "1e73f70979aa99abc5c888c29dc06ee5ff9e639fbbb180bddfc16fea6c0c91a6",
+  "counts": [
+   19711,
+   951625,
+   257464
+  ],
+  "bounds": [
+   108,
+   171
+  ]
+ },
+ {
+  "filename": "extended/p14393.npy",
+  "index": 178,
+  "input_sha": "abb1adccdf8bac48a02625fcca39110ebca7778f34d9c944795ac2a66b33ce94",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "cbb5cb4c3f810ea22203c2473dd089f138f86bcea2890715272e0e5acb35d79d",
+  "strength": 20,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 84.31,
+  "fallback": false,
+  "mask_sha": "000cfcbba87fd5e604a4f32b4458c73797e6c21bb362886fb1586d0045f26d94",
+  "counts": [
+   15291,
+   963123,
+   250386
+  ],
+  "bounds": [
+   107,
+   168
+  ]
+ },
+ {
+  "filename": "extended/p14397.npy",
+  "index": 179,
+  "input_sha": "817c0f7b09a9dd82161adf545e59cc4bd55a787befaf078f683ab4784dfe5eb2",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "aa4bd45509027189486d1a6e72c09ffe2ae4b7fff32f6864a1e7ada2ff2e6e41",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 91.09,
+  "fallback": false,
+  "mask_sha": "fabd4ba6cbafde0118ce2bf7ff521602009d7e09c16c5496586e40c6d4af86ee",
+  "counts": [
+   655,
+   952296,
+   275849
+  ],
+  "bounds": [
+   32,
+   209
+  ]
+ },
+ {
+  "filename": "extended/p14399.npy",
+  "index": 180,
+  "input_sha": "7dccc7bc5b82ed02253e8fb1156209fdc20c3e8b16e6a7356ac4a6416c497d6b",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "dea2b144acc99e73d554af49bef65fb409390659d96116e6c4c283b50f120526",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "d6b61eae50989a3dafe396da794782336f9a0a0887fe4d0b822683c921bab405",
+  "counts": [
+   1927,
+   1013034,
+   213839
+  ],
+  "bounds": [
+   24,
+   224
+  ]
+ },
+ {
+  "filename": "extended/p14401.npy",
+  "index": 181,
+  "input_sha": "3580b497ba0db2a53e60885d88087e6b2985e30d57eeece18a59eb3d095a451f",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "9a66903cbd3db2bf31057e1d85a9fb6bf9c139568ce39b211cad8e9c6386ea17",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.68,
+  "fallback": false,
+  "mask_sha": "d7ebfe21ae1b8fbda96ca037e8dd21abad4499cb92999f95477f4843b909a093",
+  "counts": [
+   6981,
+   1038750,
+   183069
+  ],
+  "bounds": [
+   28,
+   206
+  ]
+ },
+ {
+  "filename": "extended/p14403.npy",
+  "index": 182,
+  "input_sha": "0941143557ac796b3186be3d22fbe604217fe57ab5678ebb578826f2aee64657",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "4fc3add4cf5dbe9feea86f7e9861d4c2e6ceb63c23ac0a66ba7738c85b8245f2",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.48,
+  "fallback": false,
+  "mask_sha": "558ec8a20fdf7507678673313164d3d2b4649e20c5ea09b9259c24ba203b0181",
+  "counts": [
+   6113,
+   1007821,
+   214866
+  ],
+  "bounds": [
+   26,
+   161
+  ]
+ },
+ {
+  "filename": "extended/p14404.npy",
+  "index": 183,
+  "input_sha": "0fdeeacf32b7fc5006973b1bc6eea53f4b7c6d981e6fbb8998cb6d0e35af742d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "2aa9b09473aaa117ab5eecb0cdac5ea6b138c3591aaf80dcb6316a5819c41fb7",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.49,
+  "fallback": false,
+  "mask_sha": "40e1df817a0249e60a86f9a448c6b4cdcd9290117874dc72d157e51b20a23fff",
+  "counts": [
+   3627,
+   1013995,
+   211178
+  ],
+  "bounds": [
+   23,
+   154
+  ]
+ },
+ {
+  "filename": "extended/p14405.npy",
+  "index": 184,
+  "input_sha": "6098dad689e202f040a16acea4b04e7b3e3f4cf58463918c99e775e42e0cf048",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "dae78fd39603d23f65cdcce3eb61aaed485ac8fb1480fe09116609589ffb527e",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.68,
+  "fallback": false,
+  "mask_sha": "0571901b33ebbc1f49889147ff3c5186f87f40e510feff1f7848a6041294e642",
+  "counts": [
+   2845,
+   1022025,
+   203930
+  ],
+  "bounds": [
+   20,
+   162
+  ]
+ },
+ {
+  "filename": "extended/p14406.npy",
+  "index": 185,
+  "input_sha": "ddc3fac1ddeab9e1aec09ef478ac9a043757b1a1184292b93a44fddf48b1024e",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "4b42aa592c71e4ba2bdeeedda6e97aaf2d5c63293b0d795647be73ef7e51a2aa",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.48,
+  "fallback": false,
+  "mask_sha": "77114a27bf8c99507ee2c4432e953ca9b23da7bbf4b28baa0c80f4f583ab0a69",
+  "counts": [
+   4243,
+   1011879,
+   212678
+  ],
+  "bounds": [
+   22,
+   149
+  ]
+ },
+ {
+  "filename": "extended/p14407.npy",
+  "index": 186,
+  "input_sha": "88f87f917b938bc5ac2598e7f766dd35306bc2a3b2d14de17cbac02d7090b74f",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "9b1a4b3f73dee2cfe3e6a783d00208de843c42f3e05cb3b56404506c75f0b33b",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.2,
+  "fallback": false,
+  "mask_sha": "2a829b9c20b015d84519eac2680f7e09fa94ae47a7e4a0c9960a63af10ed75aa",
+  "counts": [
+   5087,
+   1032657,
+   191056
+  ],
+  "bounds": [
+   21,
+   157
+  ]
+ },
+ {
+  "filename": "extended/p14408.npy",
+  "index": 187,
+  "input_sha": "1dbb45060c21c4639335b34c72748c0d614ec32494e7196fb6c0bf5210c905e0",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "7a2fd06b6e6d2689c98c4fba18416d72ef3559d4c895660d9c9dd09a22b5ba43",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.0,
+  "fallback": false,
+  "mask_sha": "a8efb4deeabdfc94d58334f79d306073de3301029732468c6de34907496ac4a3",
+  "counts": [
+   7984,
+   1010286,
+   210530
+  ],
+  "bounds": [
+   21,
+   142
+  ]
+ },
+ {
+  "filename": "extended/p14409.npy",
+  "index": 188,
+  "input_sha": "2be6cbeb519fc10d91a2274495bed5425b7251d9238fe8120185f22840fdf81a",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "8d5bed02327a9680200f9a6e2538a75acd16049368e1f988e8dec3620484a600",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.64,
+  "fallback": false,
+  "mask_sha": "b4fa55eea9df2e1e80096d0c5bf565264de0da5bfd8f6af4db5f0ec195896c49",
+  "counts": [
+   15848,
+   974419,
+   238533
+  ],
+  "bounds": [
+   17,
+   143
+  ]
+ },
+ {
+  "filename": "extended/p14675.npy",
+  "index": 189,
+  "input_sha": "399e50f2873e5842e8c3202b86600bb6af25f8fcdac3815a90ffd83952cebb0e",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "bd0748af991dd89babc3b6f9b49c326399544ac8ac5ca482e66e88dfa190430e",
+  "strength": 20,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.85,
+  "fallback": false,
+  "mask_sha": "e957bac5c46c0848264efea30621baf80696e931f227039a563bdbb3a65bd336",
+  "counts": [
+   7934,
+   687189,
+   533677
+  ],
+  "bounds": [
+   37,
+   73
+  ]
+ },
+ {
+  "filename": "extended/p14677.npy",
+  "index": 190,
+  "input_sha": "7d187df6b85f61e281e73a5213ff0d872b02c771a26162707255697754d4d374",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "e921f3b3fa31286da74be6491a60cf543b4212d5975b2a5631db5927b2a79540",
+  "strength": 20,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.63,
+  "fallback": false,
+  "mask_sha": "8254cc83ea7816b87d8b72c9910c5fed37453207b86bf0a21d482a5e278dda6c",
+  "counts": [
+   19736,
+   691297,
+   517767
+  ],
+  "bounds": [
+   38,
+   72
+  ]
+ },
+ {
+  "filename": "extended/p14679.npy",
+  "index": 191,
+  "input_sha": "095e6446f724870f7d0cc1bc8360c612c6f3ffe71744328053384d92d78d67d0",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "f57b05d09cc1c03e99d180f12dea6a836b4c6ccff5d43241aa411b9745ab93b4",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.3,
+  "fallback": false,
+  "mask_sha": "d8f9758ece91a37fef3164c38c1652dc4d66f12836961756fffc001bd936f1d8",
+  "counts": [
+   14684,
+   676959,
+   537157
+  ],
+  "bounds": [
+   38,
+   72
+  ]
+ },
+ {
+  "filename": "extended/p14681.npy",
+  "index": 192,
+  "input_sha": "720a857dac3443bf6a732c80bb7016620e59a4252c19117e86aa4484a44cda73",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "2b7b8f4e089618f7706bd696f3991cfff3a662a36b80b0b1ad7d40b08f33c8a6",
+  "strength": 20,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.32,
+  "fallback": false,
+  "mask_sha": "1a4f9516221742aa2e9828d29be99410d9e4ba7d457f6afc29c9598838aa13a9",
+  "counts": [
+   7564,
+   693507,
+   527729
+  ],
+  "bounds": [
+   38,
+   71
+  ]
+ },
+ {
+  "filename": "extended/p14683.npy",
+  "index": 193,
+  "input_sha": "1a4b0ce0cffc54e47ffc8e319784af35a874e11a524a5a7a59354e1fde83da80",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "d53c3f595a2da002b730f96e78e5a41d47021ff82c7261bc2db8687938a5eca7",
+  "strength": 20,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.3,
+  "fallback": false,
+  "mask_sha": "b7a0c794cb9b3bd71311c6acce9f2e75aae578491f0f6c4282febcbae169595e",
+  "counts": [
+   9152,
+   695958,
+   523690
+  ],
+  "bounds": [
+   38,
+   70
+  ]
+ },
+ {
+  "filename": "extended/p14685.npy",
+  "index": 194,
+  "input_sha": "35ccc4e4578b2e34e7fe9f64ee6153cc0afc4ac8e51a361f1fcb1126ec26d827",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "2e8bd0f099e1fcdd3691cb06a8cd1339c0bc6297127dbaeb6bc45b259bf62433",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 81.81,
+  "fallback": false,
+  "mask_sha": "b2384b1bbda4c5654792d7db363a3faf74e3e81a986444c6aaf2d5d7c04b65b1",
+  "counts": [
+   7879,
+   725553,
+   495368
+  ],
+  "bounds": [
+   29,
+   71
+  ]
+ },
+ {
+  "filename": "extended/p14687.npy",
+  "index": 195,
+  "input_sha": "7c2037a6a17c269f4d3c783c7d75c5ef7e4c6b9bdc52f11064e5098a367ac812",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "416b0151fbe1b8b05a9f5075adfe29e2d0ed9f5b571ca2e4a45bd04af2fd47e8",
+  "strength": 20,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 80.76,
+  "fallback": false,
+  "mask_sha": "01166f03a88c059aff03388f6f9688b51a32a0c212654749ec9c4c0c156bc3b8",
+  "counts": [
+   17953,
+   703104,
+   507743
+  ],
+  "bounds": [
+   37,
+   68
+  ]
+ },
+ {
+  "filename": "extended/p14689.npy",
+  "index": 196,
+  "input_sha": "f7b87511c54e2b54623558869862fb9972e88f36669c8be956b717481783c083",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "1e16ba0968a8c900cec8519aeeea1879851b3153648bb106f0eac49dbb122a46",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 80.77,
+  "fallback": false,
+  "mask_sha": "8594ad20f01817104129b731da5309a55fdd168b28b559bf86175b51cb003fc0",
+  "counts": [
+   29530,
+   718985,
+   480285
+  ],
+  "bounds": [
+   40,
+   68
+  ]
+ },
+ {
+  "filename": "extended/p14700.npy",
+  "index": 197,
+  "input_sha": "4dbb917f2417f2e1cb2030d8fde0de91d254563c996e8908e76f432c41893794",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "48226039a6cedabbe983dab7f4d29d2b15b67db7d941655eb22f817aadd95aa2",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.14,
+  "fallback": false,
+  "mask_sha": "1b5bc7c79794de5ee2165a072d006df5578b2204c4cbe0175617c078ca68cced",
+  "counts": [
+   8801,
+   654035,
+   565964
+  ],
+  "bounds": [
+   105,
+   139
+  ]
+ },
+ {
+  "filename": "extended/p14701.npy",
+  "index": 198,
+  "input_sha": "ee9311ca85468a238032088b8db133b8d8ece93122dbb7a2e4fc978c64fb6119",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "f21a223a1c4edf7338e4a5f920a28a645b88de90434dd2c5659cb963f7e81b9b",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 80.61,
+  "fallback": false,
+  "mask_sha": "c0b55e27f13e553f82b6a82c71cf73cc5edf76ae3c047dd3547d522b336d94e5",
+  "counts": [
+   6487,
+   665080,
+   557233
+  ],
+  "bounds": [
+   118,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p14702.npy",
+  "index": 199,
+  "input_sha": "e4f1ddabcbb9895bc50058780c8b05493542c01251309964c6fa3d37bc8aa3ed",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "0bf542329168bb77a4184a8da2bea8b132bade9f9de9c986c95e74eabb2f4bfd",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 80.65,
+  "fallback": false,
+  "mask_sha": "ddd633db6b5964a6283b330e0709e19c003a057c12b282350577953305da9a24",
+  "counts": [
+   8873,
+   648389,
+   571538
+  ],
+  "bounds": [
+   119,
+   151
+  ]
+ },
+ {
+  "filename": "extended/p14703.npy",
+  "index": 200,
+  "input_sha": "0bad505a6a854a9c61fb01cd4bc05dd5120ddce10a7238449ff799e28d5dbc2d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "134b1cee6071b6299e92f725c4529ff6e812805f37499f277a78051ae05783fd",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 80.35,
+  "fallback": false,
+  "mask_sha": "8d4b23b335f76bf8d77314e16ec7c5af3676d00d28235a1904dbe2b96c325d24",
+  "counts": [
+   8197,
+   662757,
+   557846
+  ],
+  "bounds": [
+   129,
+   158
+  ]
+ },
+ {
+  "filename": "extended/p14704.npy",
+  "index": 201,
+  "input_sha": "d1538115c79986a8c0fdcd37ef471ac3dcf65686d6cdd00ab285e5272dc98a35",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "08ceef0ed7835b6c60cbfe16c7c2e5284f42535f4252eca7920e14e931355950",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.25,
+  "fallback": false,
+  "mask_sha": "9f1adea7da4ee766e5f226dd115a68a02847feb3eb6a7f835ca342bf3e4e459d",
+  "counts": [
+   6265,
+   671521,
+   551014
+  ],
+  "bounds": [
+   107,
+   141
+  ]
+ },
+ {
+  "filename": "extended/p14705.npy",
+  "index": 202,
+  "input_sha": "63aac125aa0fef3438fecd6febb320b6d0645121d106d47f6449f0aaaa812042",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "e14985f4f8a725970b27e60564d3a22bf8916c344935e744cc2ef0180dc98591",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 80.19,
+  "fallback": false,
+  "mask_sha": "0c68f5c0fa36a0773590df8f66fddbd239760876a15f050cc34de03c273d7f93",
+  "counts": [
+   5626,
+   666405,
+   556769
+  ],
+  "bounds": [
+   117,
+   149
+  ]
+ },
+ {
+  "filename": "extended/p14706.npy",
+  "index": 203,
+  "input_sha": "0bbe594ada8ee67cffeb58d5df10d3beb24e98c7f6322020452488a8c600cb9d",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "4c14d8bebc365e9106a4e7cfacc7b2acbc5cc06b26986544b095c4500f9b220c",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 80.56,
+  "fallback": false,
+  "mask_sha": "92c4e79c0f37c208a25c5db1decfb1edd1d0d095cd5dd182f6ab14e059864d60",
+  "counts": [
+   5695,
+   656219,
+   566886
+  ],
+  "bounds": [
+   119,
+   151
+  ]
+ },
+ {
+  "filename": "extended/p14707.npy",
+  "index": 204,
+  "input_sha": "df06fc02867564067d00bfd0b60e4aea28ccbc00398198195aeda6dc2331a844",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "f00cf3db0899a07631b0adb5aedbeaef3373ab457a397a59c58330fd6e07be34",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 79.22,
+  "fallback": false,
+  "mask_sha": "0304cd7b5a7dfdae700db69fb482fd8754d9e985d6d68604aa3ffd5bd5e796ea",
+  "counts": [
+   5849,
+   648890,
+   574061
+  ],
+  "bounds": [
+   127,
+   157
+  ]
+ },
+ {
+  "filename": "extended/p14708.npy",
+  "index": 205,
+  "input_sha": "a18943bf9a316b60aa5634f1d818bcf26ce3cef5dd093f3a53fc9e64cfec442d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "b6306063f43280f448083151c730feccbe3c5146d8135840ca5af96be47792b0",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.04,
+  "fallback": false,
+  "mask_sha": "1df33913c48a48cec85c13116ec8616b86ba1a413e56147174a5c825209657b2",
+  "counts": [
+   7398,
+   662133,
+   559269
+  ],
+  "bounds": [
+   108,
+   142
+  ]
+ },
+ {
+  "filename": "extended/p14709.npy",
+  "index": 206,
+  "input_sha": "09412008376e7e4a61f148a83cab35c270616352fd9bdeb3a001503e531f4e8d",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "72cb8365ea8acde54fdd8e32152bcdb3f633eaad83daf1a703bc0bf2d67e5465",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 80.29,
+  "fallback": false,
+  "mask_sha": "663c4f9aaa3632ee3d9f890243c30e2e608582358ae04344d6e88396534b1f32",
+  "counts": [
+   6138,
+   661845,
+   560817
+  ],
+  "bounds": [
+   115,
+   148
+  ]
+ },
+ {
+  "filename": "extended/p14710.npy",
+  "index": 207,
+  "input_sha": "b7b2dd236c175c4c35f812a899414ab58d17477cd81b7281d83cc50b7b6b297d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "b338a4f9736deec57fab629a5eefdf68c0b6af0e1c7b3f19103cd7d63bee1409",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 80.77,
+  "fallback": false,
+  "mask_sha": "94594bd066becf09a8715c297e29610e3a20d7d4ce78647f2cc2ac94182c1542",
+  "counts": [
+   6794,
+   672227,
+   549779
+  ],
+  "bounds": [
+   119,
+   150
+  ]
+ },
+ {
+  "filename": "extended/p14711.npy",
+  "index": 208,
+  "input_sha": "16a4fb8ee8a7c14190b176ce45af8f517d5ff5bcabc2f379c675f848e0d34e4a",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "949752782a185d612efdd426edc96113bdcbe984fd5acea55e9543bfa80be021",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 79.67,
+  "fallback": false,
+  "mask_sha": "089d387d1a35d323078cd20558fab7000c681148a1ee52def1a9df9bf7f16c14",
+  "counts": [
+   5316,
+   670228,
+   553256
+  ],
+  "bounds": [
+   126,
+   157
+  ]
+ },
+ {
+  "filename": "extended/p14721.npy",
+  "index": 209,
+  "input_sha": "5cb706bb59657a43865cad1d38ae05f751ddd7fa45bf6b56be4c617b2fe6fd3b",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "1924cc1c450b4567db13dd661b4382f2f880171d562216ae26b070fab27232a9",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.8,
+  "fallback": false,
+  "mask_sha": "0e3b5ee8d34c3374284710b64d9f5968741458d3a3c82815850e5e716a8cf048",
+  "counts": [
+   11961,
+   716199,
+   500640
+  ],
+  "bounds": [
+   110,
+   153
+  ]
+ },
+ {
+  "filename": "extended/p14723.npy",
+  "index": 210,
+  "input_sha": "6ec9b6f6c7948c2f5c7ec53ca72255a6b2326d512f1f255b828bf3a665023bbc",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "391331402c13172a409054a0e65ef73fbc27ddffd456081af35b57b64db4ac25",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.22,
+  "fallback": false,
+  "mask_sha": "639005c8b7e63347c54f0d6a52ce76cdb19161e715acca77eaea399e5ef61ca6",
+  "counts": [
+   8995,
+   687806,
+   531999
+  ],
+  "bounds": [
+   112,
+   154
+  ]
+ },
+ {
+  "filename": "extended/p14725.npy",
+  "index": 211,
+  "input_sha": "7df24b3edffba1737805594a0d81f87949a98153a27055975b5c81dadabd4009",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "a6e22c5ebf017c9c1613d95cd6996c0c94fd7fe5c5c7701b719e6f640f3aad82",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.86,
+  "fallback": false,
+  "mask_sha": "e3860afb5f98e22728f3e8864f9592f9b9eda382187d135fc2dc8c7a25ad14cd",
+  "counts": [
+   12249,
+   756916,
+   459635
+  ],
+  "bounds": [
+   115,
+   157
+  ]
+ },
+ {
+  "filename": "extended/p14727.npy",
+  "index": 212,
+  "input_sha": "78ce1b0568540073882a738d4b8652387662ab352d0145b2770fd72d5e985dd9",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "713885e059b3db22d8ebb8e67840b739a6bd6b828dc0bfc39155b7a7cf8d3a38",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.43,
+  "fallback": false,
+  "mask_sha": "3fb5da69fe9d7b58870f506df87afc28288c0e1b588a35a05d9bda2b9b6b6ab1",
+  "counts": [
+   19263,
+   730870,
+   478667
+  ],
+  "bounds": [
+   110,
+   152
+  ]
+ },
+ {
+  "filename": "extended/p14729.npy",
+  "index": 213,
+  "input_sha": "bb948574bb1dd0aee7797ea58f342ad7a4977506c46cf86047a45d3065710370",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "a36f86754db60105717d2c65c9fae329e32230d8ffe8cfdac80edd32d8da1a77",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.86,
+  "fallback": false,
+  "mask_sha": "3ca2717d12e9c885baa7d852d331da8cadc000726d720acd6892b49660f37c20",
+  "counts": [
+   4545,
+   675399,
+   548856
+  ],
+  "bounds": [
+   114,
+   153
+  ]
+ },
+ {
+  "filename": "extended/p14731.npy",
+  "index": 214,
+  "input_sha": "1740fcbfe8ff92ac2c17cde1b9353b4b8dcd27e4e0586c57e8adbcafec324dde",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "dae927c22c8fea7b8c99e80561326a74102b278689564c0d0803b3b9c43e0f56",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.85,
+  "fallback": false,
+  "mask_sha": "08cb9018d432874c53f9a890c2ded8ac888a131bc222dc31bdd6cb89fab3fe97",
+  "counts": [
+   17015,
+   759164,
+   452621
+  ],
+  "bounds": [
+   116,
+   156
+  ]
+ },
+ {
+  "filename": "extended/p14733.npy",
+  "index": 215,
+  "input_sha": "059aa1348f9e6aa0111948800d8fc5c2da9807d18433012a43c0d996f99ca45c",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "cde9fcf5494c357a982a848b6d07a988e654e6541c0e2efbbe3298ea694ef08d",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.15,
+  "fallback": false,
+  "mask_sha": "7dd74af4124658000e37aa4fb7803f4764df709cd39f7b4d80f14b7a853a2ec7",
+  "counts": [
+   15136,
+   712099,
+   501565
+  ],
+  "bounds": [
+   113,
+   153
+  ]
+ },
+ {
+  "filename": "extended/p14735.npy",
+  "index": 216,
+  "input_sha": "5cbe0f606ed00f6f1880edab791c2ea8dbdcdfe307668ffa5f10f914c802252f",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "541fccb7fbf401c43b2b5b8ec71632923215ad46d8683847b1ab73448e0b2b9e",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.61,
+  "fallback": false,
+  "mask_sha": "313b5dab28d5edc8b26fa698b81bcb0982aad57784c3b21db437ea193c924c74",
+  "counts": [
+   5319,
+   687040,
+   536441
+  ],
+  "bounds": [
+   117,
+   155
+  ]
+ },
+ {
+  "filename": "extended/p14737.npy",
+  "index": 217,
+  "input_sha": "4ed4a2e4c504ae0af84e6a49fdcd882b50724e8a75168c287db95a78f867d987",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "8e62e0ef1b914655f161768fae32b1cfed6a902f2fea0ed6f68b63bb35a7af43",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.13,
+  "fallback": false,
+  "mask_sha": "6b893713b15111a2cff666adc933c0bad10ae996adbb468b6ce3f23cbe282bf1",
+  "counts": [
+   9384,
+   685083,
+   534333
+  ],
+  "bounds": [
+   120,
+   158
+  ]
+ },
+ {
+  "filename": "extended/p14750.npy",
+  "index": 218,
+  "input_sha": "1c434134135bd51f0b59fcd486469234601b5c75cf367a0d48bf539abcc5fbeb",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "15f3463e73acd9d106f17d1901f3b7e52f87d4c863493fd3049c8722c6786093",
+  "strength": 0.15,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 81.87,
+  "fallback": false,
+  "mask_sha": "a414c9c0f5637b0490a0811fff7d78c733401d2e861e5f81ebf1650d54f02744",
+  "counts": [
+   9650,
+   701553,
+   517597
+  ],
+  "bounds": [
+   105,
+   143
+  ]
+ },
+ {
+  "filename": "extended/p14751.npy",
+  "index": 219,
+  "input_sha": "b3a8a788f64a25805787c2cd1601a9448b5e1bfab0c98f73660f29bb6cc11173",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "5fc3ed869afaac8330de653333d71e143a7e64daaf61368b2775ca90dab96dfe",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.82,
+  "fallback": false,
+  "mask_sha": "685a732879dd359c11e3770f447831b7d2d702a4a76f1367b79ce502241f6441",
+  "counts": [
+   6991,
+   683575,
+   538234
+  ],
+  "bounds": [
+   108,
+   145
+  ]
+ },
+ {
+  "filename": "extended/p14752.npy",
+  "index": 220,
+  "input_sha": "ff180233d1b39e255923d36a95b24f2d69e2b8bd228cf5b4eb992e20b191c4f6",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "4dc7ea0560f6b391d995ab6313536d1b2977bd4760ef66680d0deec5cae5d848",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.89,
+  "fallback": false,
+  "mask_sha": "c65137b56f2b85013bd6c9db72320acce808362d49d35b19753175a5f510f8fa",
+  "counts": [
+   5727,
+   690343,
+   532730
+  ],
+  "bounds": [
+   109,
+   145
+  ]
+ },
+ {
+  "filename": "extended/p14753.npy",
+  "index": 221,
+  "input_sha": "8506b1f33966d09fb4367a33cab58b10b496bc7d330b25bae67169ea5f3e5764",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "a6890b701b3b2dff2e3ee9822d1e7f2b34c6d6d92deedce397b66ac198570f05",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.15,
+  "fallback": false,
+  "mask_sha": "78e3c60e5890dfb777d0c3688bdd13d3ee787205936b8f8bbbe0d77d2624a657",
+  "counts": [
+   17702,
+   744958,
+   466140
+  ],
+  "bounds": [
+   110,
+   148
+  ]
+ },
+ {
+  "filename": "extended/p14755.npy",
+  "index": 222,
+  "input_sha": "cbb1d6d648683a6df8cd8fc338dda6f0d26541f0a4a7f6bd6ecff3718377b811",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "7548e35fd87896f7ff574602bbed8992ecd0fdfc77da444d873813f733e1b0eb",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "737b85e8b6328ad7fa8b50faf65a464d1ce7aa721141cf20de98af19a19d1ab6",
+  "counts": [
+   19109,
+   6165,
+   1203526
+  ],
+  "bounds": [
+   134,
+   141
+  ]
+ },
+ {
+  "filename": "extended/p14761.npy",
+  "index": 223,
+  "input_sha": "f107b6747a0e2c5a95c6d482f2437aedb46535e8e37e1658b9a69148b847f873",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "ea7800c21cdeda48dc23073e3f18caddf16a319fff466ea5be862c22d8028211",
+  "strength": 0.25,
+  "sharpen": 0.8,
+  "iterations": 3,
+  "score": 81.73,
+  "fallback": false,
+  "mask_sha": "29609363bdcbcce03b468e198dace2cbcca6379e6968b8f0b53206a472c48b90",
+  "counts": [
+   29623,
+   895295,
+   303882
+  ],
+  "bounds": [
+   137,
+   155
+  ]
+ },
+ {
+  "filename": "extended/p14763.npy",
+  "index": 224,
+  "input_sha": "dda976b7cfc8046fa09931fcda564e896bc8d5a6be992a0ce23679db087727b1",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "1200b53c9f159cc0e37c4173b02c243f4a23c341adc4aec6689843a86628210d",
+  "strength": 0.15,
+  "sharpen": 0.8,
+  "iterations": 1,
+  "score": 82.41,
+  "fallback": false,
+  "mask_sha": "d990ae9e5f746e869c7dfa6f4e8996492500d1c33df2b9e91a4ae96d94bd85af",
+  "counts": [
+   21115,
+   842600,
+   365085
+  ],
+  "bounds": [
+   137,
+   155
+  ]
+ },
+ {
+  "filename": "extended/p14765.npy",
+  "index": 225,
+  "input_sha": "3738a52f11416349a9b2c33384ea4667d8d69871ee48b578f608d2d3c241ccf3",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "ebf7e1ee092277b1dc07f2500309e502dcfd82ec1db16600155bd5a05d440dd5",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "0cede6b4d09a0880ca4fa619153b1dc3734bd85127ae4f163ede13a906e2fada",
+  "counts": [
+   48734,
+   1173429,
+   6637
+  ],
+  "bounds": [
+   138,
+   161
+  ]
+ },
+ {
+  "filename": "extended/p14773.npy",
+  "index": 226,
+  "input_sha": "a2722d3881ad7880ff0f8ddb6b35b275baf1028a47590bd3376a56893042faac",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "ccba742e119e9984b049197461581617ce9a1d8dacb6e0acb36ec3037fe250da",
+  "strength": 0.25,
+  "sharpen": 0.8,
+  "iterations": 3,
+  "score": 81.64,
+  "fallback": false,
+  "mask_sha": "437b9a0db27692b52cfaa9cc5c52a4c1eebec398e1a199a8fd3aea9422cfbbca",
+  "counts": [
+   34978,
+   884870,
+   308952
+  ],
+  "bounds": [
+   121,
+   138
+  ]
+ },
+ {
+  "filename": "extended/p14774.npy",
+  "index": 227,
+  "input_sha": "f7e9fe07bdc910e6076c9a9df97d5059016fd3db21ca3912e0b0535cada0f701",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "86808264feea340a90009e3438ee56862e483b3bd9e2e3e809bc1ee22b257d3d",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 2,
+  "score": 82.95,
+  "fallback": false,
+  "mask_sha": "b28ae98713b72f5b4203ee1150e20c889540e9893df5aee0b81312ec0415e288",
+  "counts": [
+   9520,
+   807486,
+   411794
+  ],
+  "bounds": [
+   120,
+   138
+  ]
+ },
+ {
+  "filename": "extended/p14775.npy",
+  "index": 228,
+  "input_sha": "b5e8f61b88a383f0b4bd26c570467bd5d08b2afb6592bfe1b3d9159c9695e272",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "3362cadca8c7d8dd065d0ce1c6845fe650225da3ee7a80455557fe15e5f0d785",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 2,
+  "score": 82.38,
+  "fallback": false,
+  "mask_sha": "d7c35b41a245fe1a38323a9ed4274a01e1d7ad638969d5d7c67f48ebf3a29821",
+  "counts": [
+   15910,
+   810922,
+   401968
+  ],
+  "bounds": [
+   120,
+   139
+  ]
+ },
+ {
+  "filename": "extended/p14776.npy",
+  "index": 229,
+  "input_sha": "68630ab80dd734c2bd44e497e78359742fd7417d695c925a4f1ef5de11d3949f",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "9c558d373337b92ccd598c15161c7e94d4439888f6de6c7bca8768046f6a9cbe",
+  "strength": 0.25,
+  "sharpen": 0.6,
+  "iterations": 2,
+  "score": 81.99,
+  "fallback": false,
+  "mask_sha": "9474bace7a845d41101a940e01bb793eab204ecffead62c2deee5807848eb6a3",
+  "counts": [
+   32093,
+   836851,
+   359856
+  ],
+  "bounds": [
+   122,
+   140
+  ]
+ },
+ {
+  "filename": "extended/p14779.npy",
+  "index": 230,
+  "input_sha": "86484209b3b9f9fad50bfd9f397818b676f401f0e2858a14392e059c9aef781c",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "ca96dcec50d7fbaea4fa19fd2eb0cf08d25e78a6461b273d9114c45ca2ed3003",
+  "strength": 25,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 86.72,
+  "fallback": false,
+  "mask_sha": "bba8522ff3015318ee24a0490252ee914080956745d45fec8a8fe78f5eb0232d",
+  "counts": [
+   13859,
+   711507,
+   503434
+  ],
+  "bounds": [
+   107,
+   152
+  ]
+ },
+ {
+  "filename": "extended/p14781.npy",
+  "index": 231,
+  "input_sha": "dad2bfaab31d4b1ff0bbbd0083176f87d85cc1a71d8548b929bd03a198e38360",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "cf4e2f248047426d6d22111e5fed61077c1271c7e70217154e7cb07ed2ba5b72",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 82.44,
+  "fallback": false,
+  "mask_sha": "e7e615b3dcfbe8eef30d1dcdeef52d61090168913cc54cf6df7050dfe82eab4d",
+  "counts": [
+   16630,
+   706237,
+   505933
+  ],
+  "bounds": [
+   103,
+   142
+  ]
+ },
+ {
+  "filename": "extended/p14783.npy",
+  "index": 232,
+  "input_sha": "400c236fcb2bcd743fcbd29039c6f24f9cc47eab945e5a0f93ab7a732f6bcfef",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "5633605fc17f67f42ef95dd0107a470176e671b4ed48b91a7be31a7bcefd070d",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.4,
+  "fallback": false,
+  "mask_sha": "209421b18354eeabf062ba6c5b885bdf7ead65715a3462bbfb74cd4bb163bfd3",
+  "counts": [
+   8229,
+   697674,
+   522897
+  ],
+  "bounds": [
+   107,
+   148
+  ]
+ },
+ {
+  "filename": "extended/p14785.npy",
+  "index": 233,
+  "input_sha": "72dd860e157844671c3b70663c756f4bd4907474ecd6e37953f5aa0ffaa7b39d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "0fd9df5884105224445aed16b3581c3be11a285c5769da3e0d37d29bec6bb1f5",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.9,
+  "fallback": false,
+  "mask_sha": "34b40100ab671bcf501c0ef1fd68bdf81c0584f35ba3b788c6a55e0d7bcb2c34",
+  "counts": [
+   13733,
+   694062,
+   521005
+  ],
+  "bounds": [
+   102,
+   140
+  ]
+ },
+ {
+  "filename": "extended/p14787.npy",
+  "index": 234,
+  "input_sha": "c741da4815e4c7bc50287c94b83d225c9af257db37cdb996da8ffe1598446d59",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "21a1a0306bc06b88e9c9126391049af20d9c16f9829bcb0cfd10c0880b8dc6ba",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.43,
+  "fallback": false,
+  "mask_sha": "5bcbdaa049b43bec4e9e699388278bd49c749738b2e42e51d5cc0ebb650c2687",
+  "counts": [
+   19160,
+   735032,
+   474608
+  ],
+  "bounds": [
+   110,
+   149
+  ]
+ },
+ {
+  "filename": "extended/p14789.npy",
+  "index": 235,
+  "input_sha": "f86147504e19d96c52df37fca0f3a5c0934a20c57752d143dd0cb7c7d862fa96",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "ff4deaf696c3148471bd4bfd525dd93a4dc12dd5c6839056f2fc23554e8f2ef3",
+  "strength": 20,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 82.26,
+  "fallback": false,
+  "mask_sha": "a61dc5976a0136018f2166407f927701ae23ad77bbe039764ea228b57d9c6aeb",
+  "counts": [
+   8624,
+   680837,
+   539339
+  ],
+  "bounds": [
+   103,
+   139
+  ]
+ },
+ {
+  "filename": "extended/p14799.npy",
+  "index": 236,
+  "input_sha": "91c3e35272b9909638618368f54e3a075a22b5ec319d1d3cf8afd4cae249f92c",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "2fe5ceebf0a758f3cbea2e007b10b332a70b79efe2f1a562354c155fe0811e59",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.39,
+  "fallback": false,
+  "mask_sha": "4ca66d4388c13076c58530b4e044927be21dacd5c612320c905109629a5fe816",
+  "counts": [
+   15847,
+   738979,
+   473974
+  ],
+  "bounds": [
+   100,
+   143
+  ]
+ },
+ {
+  "filename": "extended/p14800.npy",
+  "index": 237,
+  "input_sha": "d7ccb09d57279b364e6dace6f8c7ac7eb4a7e0c6e19005026dbae9f0ac4c0507",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "c35ca113bac58bb604cb9e683f238176751981369cb007b031c4139ddbb38ba1",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.0,
+  "fallback": false,
+  "mask_sha": "d09ce0d89e1b27644bcf7b5f90d51f21b14ed4f01c68f331769a978feee76db7",
+  "counts": [
+   13994,
+   718488,
+   496318
+  ],
+  "bounds": [
+   104,
+   146
+  ]
+ },
+ {
+  "filename": "extended/p14801.npy",
+  "index": 238,
+  "input_sha": "29ec70d35b921a059ceaeda3c30824eb760b1199872a100a4fb14afe621b02c8",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "9d15bb709ba0c54f122724b0ca8df23c39516522083ab0fed407245752b68b02",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 83.38,
+  "fallback": false,
+  "mask_sha": "5f6e30c7c7026ace9ab0f0976e8a87be9b584fdca697a5d059927896afae2742",
+  "counts": [
+   8700,
+   704956,
+   515144
+  ],
+  "bounds": [
+   98,
+   141
+  ]
+ },
+ {
+  "filename": "extended/p14802.npy",
+  "index": 239,
+  "input_sha": "4e02937752b5daefe6928307fc23da057ca73aa4cf4edeaf9cc43b1dc0fa602c",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "53198a4d61ef42867eed8391ee9fd739679e25ed26ed5c866b1e8aa155414384",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.76,
+  "fallback": false,
+  "mask_sha": "08faf6d4b8f11a8f5d9ccc27af9607490a23f6ffde14148b0bfe9ac0f6856104",
+  "counts": [
+   10246,
+   693174,
+   525380
+  ],
+  "bounds": [
+   100,
+   142
+  ]
+ },
+ {
+  "filename": "extended/p14803.npy",
+  "index": 240,
+  "input_sha": "563cd0669aa75d49335e7ddee94ca1a82f1a647c16b89e3d7ee99070f7ea2feb",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "921273d4d9c85bd7e83abdfdc1d2b21b7913d71d905e51e6ce4645d524182b1a",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 82.3,
+  "fallback": false,
+  "mask_sha": "8106f812d3a4579e82f0bd13378487cd9f2a6a56e858159cae4e338451241eb0",
+  "counts": [
+   8784,
+   694071,
+   525945
+  ],
+  "bounds": [
+   96,
+   136
+  ]
+ },
+ {
+  "filename": "extended/p14804.npy",
+  "index": 241,
+  "input_sha": "bc3c1a4e02ad094ee5d9b2531a63f0ea6e1ac9dd0471c833d34c7625e94777fc",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "b22308b96e227dde764711606f91dc7665d3ec0d47cc04110d161dde0aa48e76",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 3,
+  "score": 82.71,
+  "fallback": false,
+  "mask_sha": "428b0b3687366f985ff66d875db2b66b4c801871a54a6ecad2dc0cbb54cf3355",
+  "counts": [
+   8882,
+   703109,
+   516809
+  ],
+  "bounds": [
+   97,
+   139
+  ]
+ },
+ {
+  "filename": "extended/p14808.npy",
+  "index": 242,
+  "input_sha": "255c4f198352a474127c344518674eb50a19f86699997ecd6b246bdf200b267b",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "4f418096f155cd7ecdac04b72f212236a4280456fdc2743ce5f8f87eb65b6248",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "eb60d5a5b4f50a39f1bca983f6aa9c8baa2a85702e096425911523ce78380826",
+  "counts": [
+   22412,
+   6226,
+   1200162
+  ],
+  "bounds": [
+   125,
+   131
+  ]
+ },
+ {
+  "filename": "extended/p14810.npy",
+  "index": 243,
+  "input_sha": "8ae922e335a6332dfe3b7c57ba5ad31c0a9990e837d3edd4fc210436c94bff66",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "b417056d42a2d3c579543a51d37515887d0f4bd814f7f2e30dcac95b91fd9090",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "04ae2453fc7c6a3bc795e2933d9b61ab0dbdbc544bf49403de1ee5e9b24023c2",
+  "counts": [
+   68587,
+   20104,
+   1140109
+  ],
+  "bounds": [
+   125,
+   131
+  ]
+ },
+ {
+  "filename": "extended/p14812.npy",
+  "index": 244,
+  "input_sha": "6cf0bf8729a6ba15986886d6eccfd00161282294cbb202a718a6725cab0629ff",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "8c0a11f15f7cfc6bbfae80f405e023322c4e4aedc4cd4288d485d85f8fbbea98",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "d1bc1f28d59886886e3c506f559617ae0829995673a0436ae21d4b566e4a171b",
+  "counts": [
+   22306,
+   7718,
+   1198776
+  ],
+  "bounds": [
+   128,
+   135
+  ]
+ },
+ {
+  "filename": "extended/p14814.npy",
+  "index": 245,
+  "input_sha": "2af036a5c8838955cf635e2cb949b235915c9527aaec3e07eca2dd54553a3767",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "178b3bae91ecb67899dfca7bf7eb1b69be7069264175bf334c7d4cfb8b237884",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "8284ff030ebc434cfc3fb6b2adc911308d42103e1cdaec5f23e3643cdde833ed",
+  "counts": [
+   30246,
+   1195863,
+   2691
+  ],
+  "bounds": [
+   128,
+   151
+  ]
+ },
+ {
+  "filename": "extended/p14816.npy",
+  "index": 246,
+  "input_sha": "f9b3f87a5d7838a725758b654d6b378e46e7bea55c5fc7b3846de3f22b217cbe",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "af3ed661d5c33dde347d41acc22ee26a58fa4230ff7b2e12e016aaf8b68ac12d",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "7636860a55a5b8f4ae86adbf2a9dcfc3d8b94f20018f6ac605275fef02d7104f",
+  "counts": [
+   41743,
+   15316,
+   1171741
+  ],
+  "bounds": [
+   129,
+   136
+  ]
+ },
+ {
+  "filename": "extended/p14825.npy",
+  "index": 247,
+  "input_sha": "453623b6a20d7f0df227c8f31652f1455fe445b883d6cf1517ffdcb88d4f9c53",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "98556b0486fb6ac1fc2ce420ce9713189963365be49d1e829116ab11a6b93bc7",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "5f0274abe260fb29f5e2fff7bcea4a44a42a7d4f0e935032b535394de01ab6b1",
+  "counts": [
+   12314,
+   4453,
+   1212033
+  ],
+  "bounds": [
+   125,
+   131
+  ]
+ },
+ {
+  "filename": "extended/p14826.npy",
+  "index": 248,
+  "input_sha": "5868300382c49cb269635fcd120f98a5305c1bccc5279b2cfc407aea9f5c85d9",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "2ef822e987f1669184f4f5e246b8f614ac66dd98b37e6d48ff70532231757fb2",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "db7fc44a89fa3f799b2a500d2f4cf513e04ac825b6ee13686586a4dd358c60d5",
+  "counts": [
+   18085,
+   5483,
+   1205232
+  ],
+  "bounds": [
+   125,
+   131
+  ]
+ },
+ {
+  "filename": "extended/p14827.npy",
+  "index": 249,
+  "input_sha": "1d550abfd0229bdbe53dbfe6e382e66b774eefee9511cdbb546e8b107c4bb1bc",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "01ffe468f7535e0b60948360ab7dd4f6b4eaf8b24148c05f48c73f140a467168",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "b04be947ffc7f7be5bf15eba5627b738eac4f7afe0a4642ae4ee094e66d13237",
+  "counts": [
+   28056,
+   7617,
+   1193127
+  ],
+  "bounds": [
+   126,
+   131
+  ]
+ },
+ {
+  "filename": "extended/p14828.npy",
+  "index": 250,
+  "input_sha": "8cfef5e9e5e2e6cabf8bceff1806d45bd19dd219ee6046c4678adf904cac0eb5",
+  "method": "선택 보류 · NLM만 적용",
+  "off": 0,
+  "z_sha": "82e4bcdc76bafb7456a341f783e0db103b8037396576531cd1d1c26f52432f90",
+  "strength": null,
+  "sharpen": null,
+  "iterations": null,
+  "score": null,
+  "fallback": true,
+  "mask_sha": "eb85264d1b0051ed91cf18a63c76e017795c365f2b5a8e1c82e33b5f9f8317b0",
+  "counts": [
+   54220,
+   14830,
+   1159750
+  ],
+  "bounds": [
+   128,
+   133
+  ]
+ },
+ {
+  "filename": "holdout50/p49.npy",
+  "index": 251,
+  "input_sha": "b7e0270fc4cd3aecfc63bcb57ff1c18bbd9b946b287f70332242a100ae59d673",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "b65d24e91778bcfdbd86f95c9399db298317851a806261f93ebad0fcb76c3215",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 91.41,
+  "fallback": false,
+  "mask_sha": "920f5f9a2c7560dff690b2ae3e5505a7de7dbde77bc7a7ae026631cceb1b14ff",
+  "counts": [
+   1564,
+   708720,
+   518516
+  ],
+  "bounds": [
+   40,
+   163
+  ]
+ },
+ {
+  "filename": "holdout50/p50.npy",
+  "index": 252,
+  "input_sha": "7863e2b1da4b76f1af9604383bda2d6fd3f48daa8bbe2f8f524ff1bb7153fed0",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "fe6dbf1091d62d8f6b02d6320c93227db09e6676887a61e6b5c4d9471ab86359",
+  "strength": 25,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.98,
+  "fallback": false,
+  "mask_sha": "97b4df5d1d7e473f8ad04734aecef9f81eeaf71c02e69ee423491c03b0ab812e",
+  "counts": [
+   3879,
+   874486,
+   350435
+  ],
+  "bounds": [
+   20,
+   114
+  ]
+ },
+ {
+  "filename": "holdout50/p53.npy",
+  "index": 253,
+  "input_sha": "56bad94119ef2dd33f224a4020a4c3491f37ff61b63948101b36b913333bde35",
+  "method": "유사 패턴 평균",
+  "off": 0,
+  "z_sha": "792a09077042b69e42646d19eb30a202c5c80f7602c9ea8274704540c3175000",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.13,
+  "fallback": false,
+  "mask_sha": "0769bddebdbeb81655e98d816e0ab402d9376f27ed3bb826d4bb410196a4edeb",
+  "counts": [
+   5401,
+   834144,
+   389255
+  ],
+  "bounds": [
+   26,
+   144
+  ]
+ },
+ {
+  "filename": "holdout50/p54.npy",
+  "index": 254,
+  "input_sha": "2e41e1b63edce6c6ac8b1b829deddc9f08eafbe1d1f330f572cbfaf9d6ecd190",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "faaaa0bc19cad195a4e943b7f47169334badefe5608b0489126196cd67e43828",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.94,
+  "fallback": false,
+  "mask_sha": "fb85626537b5837d677417ee719c201a9c4e30bc75e32aa26b2ca82f089fc566",
+  "counts": [
+   27254,
+   915402,
+   286144
+  ],
+  "bounds": [
+   72,
+   197
+  ]
+ },
+ {
+  "filename": "holdout50/p65.npy",
+  "index": 255,
+  "input_sha": "f3d0ffe3139d3c11ec2ae5aa5874da98d942a822a907672c0eb0b6a6ae20bb7d",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "04d1d81174e287290ea5afada71acaca9514d97c3246220768815227ff92bf68",
+  "strength": 12,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 90.27,
+  "fallback": false,
+  "mask_sha": "608933c332c81e13a2f48c68cbda76cc75c6523c97297fff1462903859ade66d",
+  "counts": [
+   25006,
+   1011548,
+   192246
+  ],
+  "bounds": [
+   42,
+   193
+  ]
+ },
+ {
+  "filename": "holdout50/p71.npy",
+  "index": 256,
+  "input_sha": "c3504d44af602c04aefa18923bca6cb06fd0487eded9bb17799d380c13a5c5ac",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "4392b8d7139e50aa5bea26ea4160ccc6d1720516c6327f9e3cea13e2108aa913",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.78,
+  "fallback": false,
+  "mask_sha": "8fa5d32d18618818e2a800c763d3b20ff6633a013a2211ceac61d67ccccad931",
+  "counts": [
+   25185,
+   784853,
+   418762
+  ],
+  "bounds": [
+   74,
+   157
+  ]
+ },
+ {
+  "filename": "holdout50/p72.npy",
+  "index": 257,
+  "input_sha": "ed2e13d252d588d749ee5b9e1bb60d4b5dcfd8a0d44c31cf4b597a58efc20c2d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "ee9f62a7a549f1d4368cc106aeed2e45bfe220407ea9a312f4fbf5edab594a1e",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.15,
+  "fallback": false,
+  "mask_sha": "a3c4bf8ac300ed3ae41d7db47eb2ba85e07e8bfeb9e23e0bbef4609bff58ed32",
+  "counts": [
+   21946,
+   845836,
+   361018
+  ],
+  "bounds": [
+   55,
+   128
+  ]
+ },
+ {
+  "filename": "holdout50/p73.npy",
+  "index": 258,
+  "input_sha": "dd1330da70926960042fa1599d2759da28d9f07e71f2aad8897ac42781dfb38d",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "779a0c3a6888d24cdd7ed8d4a9b1177a10bdcff86db1d3106cb3138a4da19187",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.53,
+  "fallback": false,
+  "mask_sha": "e791edaf7e30ad8b790ce7f4731c187104c616e409ed51006606ae5655198bca",
+  "counts": [
+   39363,
+   798903,
+   390534
+  ],
+  "bounds": [
+   18,
+   90
+  ]
+ },
+ {
+  "filename": "holdout50/p74.npy",
+  "index": 259,
+  "input_sha": "94a84efff2dabcceac700d584082f10d1f96e11af08461fc35c0c9db51e4f73f",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "77f7d504ea09ece88256462bdda2d7ef478f28c30f7c3b8fcf89f574094133fb",
+  "strength": 25,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 87.26,
+  "fallback": false,
+  "mask_sha": "9a805abb4e10137b9c5be19adc20a913d41ad508b48991a3c5c198f76b2f7d23",
+  "counts": [
+   17890,
+   787603,
+   423307
+  ],
+  "bounds": [
+   68,
+   150
+  ]
+ },
+ {
+  "filename": "holdout50/p75.npy",
+  "index": 260,
+  "input_sha": "7259e60aba31aeb537318836b85c160696e4caff36aab021291eedb6aa50cd23",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "b7804d129093f8f6dc59f43686bba1e837a36908e15b737942c1f67341074512",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.62,
+  "fallback": false,
+  "mask_sha": "81b97b6b6a45a5da511be8db658d77e9c8d19f9afd962cca4e85b7492511496d",
+  "counts": [
+   19092,
+   794845,
+   414863
+  ],
+  "bounds": [
+   60,
+   196
+  ]
+ },
+ {
+  "filename": "holdout50/p76.npy",
+  "index": 261,
+  "input_sha": "1f04ace594e89c700936f6640f4445a6293ec7f9bd555a6b7fcd2d39f3f1f2a4",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "dab86915f63222a4bf45b324cc278666005208e7d41bb4a6f337cba26f60dbb7",
+  "strength": 12,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.83,
+  "fallback": false,
+  "mask_sha": "d1d217e4484b719ffbd6e0db6ccd1d9c07f116bff7999ed4e0b3d47cb4fe06c3",
+  "counts": [
+   28607,
+   776972,
+   423221
+  ],
+  "bounds": [
+   58,
+   177
+  ]
+ },
+ {
+  "filename": "holdout50/p130.npy",
+  "index": 262,
+  "input_sha": "4397816bddf9deca751d384bbd8786d3d1581abde391bd3625b70b13b0da53f8",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "dd10a946a13903bad2188c78c54da9b6cbd61855e2678a5d117e2f45a5f3080e",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 87.23,
+  "fallback": false,
+  "mask_sha": "ed20d4f724e0be94281eb941504772a8da42172a62476e6c243639e5b0307124",
+  "counts": [
+   20894,
+   890682,
+   317224
+  ],
+  "bounds": [
+   103,
+   157
+  ]
+ },
+ {
+  "filename": "holdout50/p131.npy",
+  "index": 263,
+  "input_sha": "0d2f17686429fb7843a5a776cc107770f9fab4e62a631fbda356518aba322be5",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "eb1900ee8e990ea48c946bf9d610abab1068385c12ee92394660b305aa59c045",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.96,
+  "fallback": false,
+  "mask_sha": "7b03d6828d6c5b064cbd77b4b04fa0c4fbb85ba1008a9da4e1a5baa88535c6cc",
+  "counts": [
+   4972,
+   958389,
+   265439
+  ],
+  "bounds": [
+   41,
+   175
+  ]
+ },
+ {
+  "filename": "holdout50/p132.npy",
+  "index": 264,
+  "input_sha": "731b50016a3c63f5afa90aaebbd568280384f382c504a0caa3a7e3398bd218af",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "70177be22def6a069721e421ae64b175332a15cbaef180d0eaeabde301459c6c",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.79,
+  "fallback": false,
+  "mask_sha": "23b0282d731743c775c40176381552fe464fef2da76c44b15bf41b03157d4c8e",
+  "counts": [
+   15005,
+   877695,
+   336100
+  ],
+  "bounds": [
+   48,
+   144
+  ]
+ },
+ {
+  "filename": "holdout50/p133.npy",
+  "index": 265,
+  "input_sha": "ca8c52397ad72dcc408703a7b23aaa56834f627faa83454fb6508d6a8af3242a",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "b1cb5c150c935c93c9e3d94bbb88b3ea3199a5a1f2e6c6238e124760051e7e08",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.67,
+  "fallback": false,
+  "mask_sha": "39f028dc7d65d0321c9d0e645b2baf310c7e0b046e5f1d18ce00fa21a2109f8a",
+  "counts": [
+   5168,
+   935837,
+   287795
+  ],
+  "bounds": [
+   63,
+   166
+  ]
+ },
+ {
+  "filename": "holdout50/p140.npy",
+  "index": 266,
+  "input_sha": "3f33127a2184f9eff83b121103cc11ae32ccf94db66ea616a4ac26f29e0de45e",
+  "method": "소재 특화",
+  "off": 19,
+  "z_sha": "f8c330df99978845ae818e0120a16752d23432c9b851294523ea602d545d6a8b",
+  "strength": 10,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 85.08,
+  "fallback": false,
+  "mask_sha": "44222334c9ce7eaa1f850f2aa0d60afeb14d2893acc3afd5f472b80d6dbf5d3f",
+  "counts": [
+   19551,
+   867830,
+   341419
+  ],
+  "bounds": [
+   61,
+   138
+  ]
+ },
+ {
+  "filename": "holdout50/p141.npy",
+  "index": 267,
+  "input_sha": "3adcc23620c5492b6645bb44b3aa02f50f02d25728408b5e3026367af3743038",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "91653bdb64abc1ad7e48dc177422a94a00e7476242213f6e02daaf12ea5f1512",
+  "strength": 25,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.27,
+  "fallback": false,
+  "mask_sha": "08b77097f17434e28fb5ac2bd0233c9599e474e8b6d7e8cabce310b695ce9f95",
+  "counts": [
+   12813,
+   785101,
+   430886
+  ],
+  "bounds": [
+   46,
+   113
+  ]
+ },
+ {
+  "filename": "holdout50/p142.npy",
+  "index": 268,
+  "input_sha": "b253f122317d254a865b7d54c451d7961d9874e7f4a05712e3abac6a4bee2c0d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "ba3e2a33708aa550ae8a5250d8c99def179e4b170d060caf144a832a209d1ba0",
+  "strength": 25,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.75,
+  "fallback": false,
+  "mask_sha": "e2de8f8ff872882a6d08d931125b1423bbde554ddaf20ac509f7d4053298b2a2",
+  "counts": [
+   13673,
+   831783,
+   383344
+  ],
+  "bounds": [
+   70,
+   139
+  ]
+ },
+ {
+  "filename": "holdout50/p143.npy",
+  "index": 269,
+  "input_sha": "cbcf7cdc8b40b84cca72eea30a04ce528d7cd2c0f3c496eeef1fd416e39e0b1d",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "a669e07cf4c0ff403265aa6cf3556d6f819d924e93822cc4ebd2754750fa4622",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.24,
+  "fallback": false,
+  "mask_sha": "a5826111e91acb277e5bc44527f9b7917e233c69912813af895d30ed16266668",
+  "counts": [
+   16099,
+   816202,
+   396499
+  ],
+  "bounds": [
+   79,
+   161
+  ]
+ },
+ {
+  "filename": "holdout50/p144.npy",
+  "index": 270,
+  "input_sha": "b4db9ea5e1f3bd5ca7242b03e3b4e6bdc9546c73a18dc303f1c53e105eab68cd",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "37aa624d37e85c045977bbd5be4633ddcca1fa69966e7325e715ec54c91184b6",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.84,
+  "fallback": false,
+  "mask_sha": "bc01e66105a305d7a620713d62dcbcc4217b68f3a54705a42042ab1f4ffcf568",
+  "counts": [
+   7779,
+   941441,
+   279580
+  ],
+  "bounds": [
+   30,
+   157
+  ]
+ },
+ {
+  "filename": "holdout50/p145.npy",
+  "index": 271,
+  "input_sha": "6f796c35b9829739d530ef7b998adcaa7eeac5bf1f16bae86b61fddef28b6fe7",
+  "method": "유사 패턴 평균",
+  "off": 0,
+  "z_sha": "759f460be0e6778b1cdce19f8b4a91815f36502a27aea2b42a0bdcc77f65692d",
+  "strength": 10,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.69,
+  "fallback": false,
+  "mask_sha": "3a6f5a0388b33e67d6424f0fc69b4c4d07c4af2bc17831a67327d74630567032",
+  "counts": [
+   13689,
+   974938,
+   240173
+  ],
+  "bounds": [
+   40,
+   133
+  ]
+ },
+ {
+  "filename": "holdout50/p162.npy",
+  "index": 272,
+  "input_sha": "79157079409ba74565f4fbdbcf59c6ca4655e100a738dfc6b936472413d3075c",
+  "method": "유사 패턴 평균",
+  "off": 0,
+  "z_sha": "504a91735f97a02e0eb398ffc78a3e99af05dace593863fa235741fe38d92deb",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.21,
+  "fallback": false,
+  "mask_sha": "f145ab6423393710d688c05e0f5e66a7cb7ef7096b9b219c5dc7f3511c512303",
+  "counts": [
+   5296,
+   853456,
+   370048
+  ],
+  "bounds": [
+   13,
+   164
+  ]
+ },
+ {
+  "filename": "holdout50/p165.npy",
+  "index": 273,
+  "input_sha": "78dee204448782bbd8655e6b2df9dcd5d3689f545d04bde0683e26521e4de86d",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "fd1bda00bfbd034b045daae187ec48f2918348b70bfb9199cedbaa72da3f498f",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.29,
+  "fallback": false,
+  "mask_sha": "0e1991e3c5921fdc462485dfd0e74b9fae4fec18ee367e4cc517980f5eff2c78",
+  "counts": [
+   3653,
+   868779,
+   356368
+  ],
+  "bounds": [
+   9,
+   110
+  ]
+ },
+ {
+  "filename": "holdout50/p166.npy",
+  "index": 274,
+  "input_sha": "3de5dbab5669a5ccf20cd8608b0d527b7eace07f7cf5defe034dedf8011e8d4f",
+  "method": "유사 패턴 평균",
+  "off": 0,
+  "z_sha": "56eded6d2c907ce61ceb41d318e6fc18d10cbb2a016adcac76747b124e20ac55",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.53,
+  "fallback": false,
+  "mask_sha": "3bafa1fead0b951f72bb193653de158ba7fd1b28cf1e59130152bd35a960e7e8",
+  "counts": [
+   30248,
+   910780,
+   287772
+  ],
+  "bounds": [
+   36,
+   157
+  ]
+ },
+ {
+  "filename": "holdout50/p169.npy",
+  "index": 275,
+  "input_sha": "fe0b0a0277186b21b680fc3a36838f053c95ccd20262df86f15562cf450be591",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "d574f18523db32cce03dab949ec0b5805e5570be20a785a85d566d3331f1ba3c",
+  "strength": 25,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.75,
+  "fallback": false,
+  "mask_sha": "977133f52a67ef252bd99252141242b85221114242ab093bdddd2fc749622a80",
+  "counts": [
+   27823,
+   911113,
+   289864
+  ],
+  "bounds": [
+   68,
+   206
+  ]
+ },
+ {
+  "filename": "holdout50/p171.npy",
+  "index": 276,
+  "input_sha": "1d65df8b70124071e6959dd36b11db563c0f74f6f1dad46ee1592137936ad167",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "0e0c85e0025f35c49e7ec18d6371e8beb9638e83f03cfa459334923d4427e8c0",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 91.81,
+  "fallback": false,
+  "mask_sha": "62010ace040b009850317537c1bd38b89555b146d3b07fef08f942a4b7449a80",
+  "counts": [
+   1580,
+   777842,
+   449378
+  ],
+  "bounds": [
+   55,
+   158
+  ]
+ },
+ {
+  "filename": "holdout50/p174.npy",
+  "index": 277,
+  "input_sha": "f911d03571baf10ef3c76644c08120e7c2bd6c31807c5592e3fcab865c2898be",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "a702856a228bf3482c65dd4b42187e795611bde14ac0d1cc594b9e8a1957506f",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.68,
+  "fallback": false,
+  "mask_sha": "9506bd126a740cfb48f5b9129723d530e86b91c0c978705d5f0466c9673770dc",
+  "counts": [
+   15333,
+   809095,
+   404372
+  ],
+  "bounds": [
+   31,
+   132
+  ]
+ },
+ {
+  "filename": "holdout50/p176.npy",
+  "index": 278,
+  "input_sha": "46f7ed47481071b073a3d09242d07e9b1922dd2b9b790474e8e88f4effa12e16",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "b008ed6651a4e8a2ecec70385edd6e82752c2af3ddbb9ccdfbc3b0fba8b62c23",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.99,
+  "fallback": false,
+  "mask_sha": "66572d62d67e3121613e6b899ee282ba99d629f4eb2329319b832b072b163ea1",
+  "counts": [
+   7409,
+   847318,
+   374073
+  ],
+  "bounds": [
+   36,
+   144
+  ]
+ },
+ {
+  "filename": "holdout50/p180.npy",
+  "index": 279,
+  "input_sha": "5b78195296fcbfb2d3bd99a2363f491c19b6234586c40a4a5c8e0b84a68e71c2",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "bf477dfd7080c8c483f1cbf4b96c0b51f6c09237f4e942da68076296dd9de5b8",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.18,
+  "fallback": false,
+  "mask_sha": "f27cdb6984e0585806092dae562f49691788766a2dd166ad2c5192bf222990b4",
+  "counts": [
+   29765,
+   1010323,
+   188712
+  ],
+  "bounds": [
+   67,
+   172
+  ]
+ },
+ {
+  "filename": "holdout50/p181.npy",
+  "index": 280,
+  "input_sha": "68c25c9dfe69f820e7bda4eb5fead10644ce0018dfa28fd2073065d524b79591",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "e5eefb8ef8458cb72edb8e86e65ee4985cbd7c6bf7218d188ea77ac056f699f3",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.45,
+  "fallback": false,
+  "mask_sha": "cc5772d6cb7ce3a826fa428cb979c4bb12ac4a69387e5f65c04223e7103dcc74",
+  "counts": [
+   29002,
+   1015253,
+   184545
+  ],
+  "bounds": [
+   57,
+   183
+  ]
+ },
+ {
+  "filename": "holdout50/p186.npy",
+  "index": 281,
+  "input_sha": "5afefc7f7cc5d1060271b0c9b678afa4b605182faf4b7996dbcf84d980966bdc",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "0268b0e9f4dc1eb48cfb34d27163b486f719edf28b74144e82d02c5a8490beb8",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.51,
+  "fallback": false,
+  "mask_sha": "f1cf97de58e601a46b4ca4de4b84a71becc64e9e111578859b05f639995700d8",
+  "counts": [
+   21304,
+   883602,
+   323894
+  ],
+  "bounds": [
+   32,
+   155
+  ]
+ },
+ {
+  "filename": "holdout50/p188.npy",
+  "index": 282,
+  "input_sha": "b7b29d683fb1d495c04175232d52048c5a08e373d7929b933154ead957f1c7b1",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "dade19fa52ac8221753cef05dd2793ac216e856a15129567fcb5893f1192b12a",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.71,
+  "fallback": false,
+  "mask_sha": "f7ed65cff73ae8da1b12f069baa6796f9b44e5bb4d96807c532508901787a5b1",
+  "counts": [
+   25652,
+   912140,
+   291008
+  ],
+  "bounds": [
+   47,
+   152
+  ]
+ },
+ {
+  "filename": "holdout50/p190.npy",
+  "index": 283,
+  "input_sha": "d3ec7a93c7d335f39be09e771cdbe826b5bd99d02c3291ddfe086477c988af38",
+  "method": "유사 패턴 평균",
+  "off": 0,
+  "z_sha": "0a0ae3f9865b0c5dbafdc82843ac62f1be46fd7c06f5fafc65cc882d64579556",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 88.26,
+  "fallback": false,
+  "mask_sha": "b7f514cd448f28b60c508ea36296ef2693bfedfccd813f564f678151052421ed",
+  "counts": [
+   1697,
+   767574,
+   459529
+  ],
+  "bounds": [
+   39,
+   149
+  ]
+ },
+ {
+  "filename": "holdout50/p192.npy",
+  "index": 284,
+  "input_sha": "e16f9b703f81c3c89742ab89e131f669e3014b5bedf2de0190ac0a3343421e09",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "f1127aea53e1692ea49d57587cf2ac5cca36f84d019bc2130a395099b24220a1",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.91,
+  "fallback": false,
+  "mask_sha": "231a428433c64944e29ae6adc33aed21e86acb4c351658556b38fb79eaeccaa1",
+  "counts": [
+   9569,
+   878633,
+   340598
+  ],
+  "bounds": [
+   49,
+   154
+  ]
+ },
+ {
+  "filename": "holdout50/p194.npy",
+  "index": 285,
+  "input_sha": "f7914e81c759552e0789b3e8e7ad76bcb70e0c49a232342a0b597e95f676dcb8",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "76d60a43ce7eb9a16c0d9b13c9672b2e99922ecbcd7ee7bc8af2b9ea48ffee1d",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.4,
+  "fallback": false,
+  "mask_sha": "ed1c2c47b761fe39d568461d5efd91b179edf2a8c6fd3623d96f40f47f740a90",
+  "counts": [
+   26739,
+   916541,
+   285520
+  ],
+  "bounds": [
+   47,
+   153
+  ]
+ },
+ {
+  "filename": "holdout50/p196.npy",
+  "index": 286,
+  "input_sha": "93139b5d4c46a9915e75c27abecfb7b9eb02b23b81784f4e48cd534db8a9ecba",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "f940939f3e8fa85ae4b61e4c478bcc40f7027c8465e4d645ee1b2f4499b49c93",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.83,
+  "fallback": false,
+  "mask_sha": "ad8eec0c2763ab428b8db78228d5f5060e7bc132fd525a88a39a3ab478f9dd64",
+  "counts": [
+   10331,
+   905395,
+   313074
+  ],
+  "bounds": [
+   51,
+   168
+  ]
+ },
+ {
+  "filename": "holdout50/p198.npy",
+  "index": 287,
+  "input_sha": "85885e39230f050f47a2cbabdf3a1862d2e51f7a6189bae37b3472c920ea894a",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "669161fc69147dc66661044b76d498004df300c33ac6df039288350a1ee86b73",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 87.43,
+  "fallback": false,
+  "mask_sha": "5acea8308885f2323e8009fad8f112e5d36e33ce629c1f387ecff116f8ed1be3",
+  "counts": [
+   22861,
+   867302,
+   338637
+  ],
+  "bounds": [
+   101,
+   157
+  ]
+ },
+ {
+  "filename": "holdout50/p199.npy",
+  "index": 288,
+  "input_sha": "9e4974816e779bb3f632a13549a86ce15c1f7037c1ef1845368660c86caff5ee",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "b2ec8b9805e31b166b15b6a9a2541c73a1b5a51fae3d4cb49df889bfe16cd2f9",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.14,
+  "fallback": false,
+  "mask_sha": "010af1a17b6d4803bc7bc0867a5e55a07ae9df5d344d9e06616a450abb656623",
+  "counts": [
+   3628,
+   943241,
+   281931
+  ],
+  "bounds": [
+   62,
+   163
+  ]
+ },
+ {
+  "filename": "holdout50/p201.npy",
+  "index": 289,
+  "input_sha": "2cee02065d0acae5999a34fde1d1eda276bcc3fbaa7d052a2df1f0344b6dc2a4",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "82458055f29ad27f28fc5e4b7fde9315a972feaa3a0221155ed8625b2f8e8bc5",
+  "strength": 12,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.62,
+  "fallback": false,
+  "mask_sha": "80362f4ba686c67dbb1bfe4eac628b4b69abb77f99f74b8222c7bfd8918f18a8",
+  "counts": [
+   13488,
+   896801,
+   318511
+  ],
+  "bounds": [
+   47,
+   142
+  ]
+ },
+ {
+  "filename": "holdout50/p208.npy",
+  "index": 290,
+  "input_sha": "efcf6ee2df9ec0fd1b9b2119a276f12a27192f74f50c66b288b58d58cd283caf",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "01709127bddd1e8bca6dd227b22771b500f0ebf4f0f77e807693509106386940",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 88.64,
+  "fallback": false,
+  "mask_sha": "a6322b50b0acccae244c2668b80b1d7600e737ba1bc1ab59e4ff358b54af650f",
+  "counts": [
+   34098,
+   750406,
+   444296
+  ],
+  "bounds": [
+   37,
+   168
+  ]
+ },
+ {
+  "filename": "holdout50/p211.npy",
+  "index": 291,
+  "input_sha": "94638d0d5f6f65775f83e7934f61017f6bc557f265dc12b5aa748d2c8c7555f1",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "cde978b6987d0d429c4683d10da26a34e93166cdaad2c121fd3999ade69f0ed1",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 90.1,
+  "fallback": false,
+  "mask_sha": "7bb750548486158767579ca87aa1a8ff456368859e0fb96d3d37d0504fbe704d",
+  "counts": [
+   10122,
+   1000325,
+   218353
+  ],
+  "bounds": [
+   39,
+   185
+  ]
+ },
+ {
+  "filename": "holdout50/p212.npy",
+  "index": 292,
+  "input_sha": "147b88ed2ea201d3b3627537b0fdaa49e9db5d4ea850cbee6141ce92d1a1e52e",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "8f8a1a0966226455ee09fb10f2a0ab79e41d887c0231fea70b37665960988b76",
+  "strength": 30,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 88.97,
+  "fallback": false,
+  "mask_sha": "4eacd3c5bdf6bdc9515e2ea74a0dbd6008126f19dc2fabd483a17068a5e309dd",
+  "counts": [
+   7259,
+   955377,
+   266164
+  ],
+  "bounds": [
+   40,
+   174
+  ]
+ },
+ {
+  "filename": "holdout50/p214.npy",
+  "index": 293,
+  "input_sha": "69493ced69122aeac32c2d23fd34f23cedcd9ed57574867cdd585b7437c4b601",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "23eeca9e99c58e6066ba7f8de98e71d17d15c644e062b687b7696501f72e56f1",
+  "strength": 30,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.36,
+  "fallback": false,
+  "mask_sha": "b672880238f7582cd53aa87b06a83ace52a134c1a2aeb5b00a223879541fe5ac",
+  "counts": [
+   3581,
+   803976,
+   421243
+  ],
+  "bounds": [
+   38,
+   179
+  ]
+ },
+ {
+  "filename": "holdout50/p217.npy",
+  "index": 294,
+  "input_sha": "ff1575174937792ddea18fa9c291adad329d4b611244823165db6ddc79126807",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "1e50be6eb8c2dfc792130426dd022c34146fb6575e58fd1a79126e855b16568e",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 91.9,
+  "fallback": false,
+  "mask_sha": "b5f6c39746cca8cd98330aa005467bde4f0558dc6f87f4872a012bea266b5fa0",
+  "counts": [
+   6320,
+   805019,
+   417461
+  ],
+  "bounds": [
+   38,
+   159
+  ]
+ },
+ {
+  "filename": "holdout50/p221.npy",
+  "index": 295,
+  "input_sha": "280ce2dd6662dc80679e1345880001d1f9ca16a956976d328698ded1af435434",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "9bf43a538cb6a2a1b18257e37a0fceafe06d8967bcf11cf1c676aa4649341b04",
+  "strength": 25,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.19,
+  "fallback": false,
+  "mask_sha": "69c92eb9f90bf18c269de6d6109500e85708ce571c6f3aa2d013c077c9933fe7",
+  "counts": [
+   21279,
+   829042,
+   378479
+  ],
+  "bounds": [
+   48,
+   114
+  ]
+ },
+ {
+  "filename": "holdout50/p225.npy",
+  "index": 296,
+  "input_sha": "e52c299893118e0eb414f51528d82f79290c4ccc094a49da8fdee4adc9c23698",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "962489cb1830ed2999479b8353778c5ff42958427681e0b768308934646c17bb",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 89.67,
+  "fallback": false,
+  "mask_sha": "7ec06f8572b2c289197cdd4aa8f9ef878976d5171dda22b50fee6958045b69bc",
+  "counts": [
+   8112,
+   779188,
+   441500
+  ],
+  "bounds": [
+   69,
+   159
+  ]
+ },
+ {
+  "filename": "holdout50/p229.npy",
+  "index": 297,
+  "input_sha": "649658f6ea7152f1d5a7616ddc7b7426ed3b4269d608778e4adf49f2c383f451",
+  "method": "소재 특화",
+  "off": 1,
+  "z_sha": "86d813afcf2417605ff15734a4b3706871f7644d60737228899cf2559d10aa7d",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 90.63,
+  "fallback": false,
+  "mask_sha": "368e1e3c54bcf94136dbdecf2378adf4f3c370da46be07e126d1ec96747495d1",
+  "counts": [
+   14976,
+   972288,
+   241536
+  ],
+  "bounds": [
+   37,
+   129
+  ]
+ },
+ {
+  "filename": "holdout50/p232.npy",
+  "index": 298,
+  "input_sha": "8f6a0f985bc28fe4fa26ccb1d9ce8239cd8222810d10d6d86b1415299f1e2b1a",
+  "method": "소재 특화",
+  "off": 21,
+  "z_sha": "94f821be938c77f43c69a2f3a7cf1f8f109a417b7a038a454fab862b6eaadcca",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 85.33,
+  "fallback": false,
+  "mask_sha": "7cf156c1dd16a4cf972cc5d68808427fc731475be2cc3cada7b1b64e07f26af5",
+  "counts": [
+   13719,
+   851559,
+   363522
+  ],
+  "bounds": [
+   59,
+   138
+  ]
+ },
+ {
+  "filename": "holdout50/p235.npy",
+  "index": 299,
+  "input_sha": "ff58cba08cd04778a9ba2fefb457ea78f28cd0d6aefc875169a75202639b7250",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "5608ab22611ff52f1e17ef403df8032c0b21664feccf591dfd77a35dbc59b0f7",
+  "strength": 25,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 88.72,
+  "fallback": false,
+  "mask_sha": "08596b459a956045d39848d6634c2ce35c529cf06cfdc4e27ee8a451b2a90114",
+  "counts": [
+   21318,
+   847847,
+   359635
+  ],
+  "bounds": [
+   68,
+   138
+  ]
+ },
+ {
+  "filename": "holdout50/p236.npy",
+  "index": 300,
+  "input_sha": "decb86f8483346ded0c4f106506bb09b9632aa36e43db11f35cb97b9d872eeb7",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "f2cf08619d778100ed2daf67f017cef07890e6f8fc53f5fdd7318ba2a03bfb95",
+  "strength": 30,
+  "sharpen": 0.8,
+  "iterations": null,
+  "score": 88.53,
+  "fallback": false,
+  "mask_sha": "0b57df02612ca63ebf67dfdb3bb63a5d81911b1bfe4a852d1a6fa676cef12886",
+  "counts": [
+   32805,
+   816746,
+   379249
+  ],
+  "bounds": [
+   69,
+   139
+  ]
+ },
+ {
+  "filename": "review145/3.npy",
+  "index": 301,
+  "input_sha": "f7f3c36c6052c040b5eb6eb2b7e938dce1225ed110230ecc77c3ec16a5eefb2e",
+  "method": "유사 패턴 평균",
+  "off": 0,
+  "z_sha": "3cc6bfbfee2ceaf3fef21df613342627a6c259b8c2e21cdaf12fb5ea0cfa01f4",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 84.68,
+  "fallback": false,
+  "mask_sha": "0476bd81050506a5dd326e4022bd7dc4567c7c75f98e7338c754b741eba9f684",
+  "counts": [
+   18102,
+   1004190,
+   206508
+  ],
+  "bounds": [
+   41,
+   162
+  ]
+ },
+ {
+  "filename": "review145/4.npy",
+  "index": 302,
+  "input_sha": "98a22438ba4bf003cd93479d81a82a5953eafb9d7950d4f9c17663be80975d87",
+  "method": "유사 패턴 평균",
+  "off": 0,
+  "z_sha": "bbdbc8a48caf1520d87abaa9535e0d24f3bdd855f84bc48f5e00625c713008e5",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 84.05,
+  "fallback": false,
+  "mask_sha": "4e96681f80a93db284d142eede751c56cdea97b845565b17b7476c8fd790ce48",
+  "counts": [
+   15813,
+   1007329,
+   205658
+  ],
+  "bounds": [
+   36,
+   165
+  ]
+ },
+ {
+  "filename": "review145/11.npy",
+  "index": 303,
+  "input_sha": "53f39555f8bd9f4c4d00fb988f63de760d3bf68b5bc73f5e1365c9f68d5303b2",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "7ea33c5b9929aeeb060524962268ccaceb19a6ec35da1de7ea0db32349a1871b",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 83.56,
+  "fallback": false,
+  "mask_sha": "668d03ff65cfda2c96a46bf04d71748b06f1ee65e2e62daec39ab515ea655649",
+  "counts": [
+   1592,
+   930730,
+   296478
+  ],
+  "bounds": [
+   49,
+   98
+  ]
+ },
+ {
+  "filename": "review145/12.npy",
+  "index": 304,
+  "input_sha": "e0e58ff8bde0e9d1b9fdd0f284299688f626bcdd8c4ed35aae22927e858ef5a7",
+  "method": "양방향 필터",
+  "off": 0,
+  "z_sha": "8272403ec0fad16fbbffb1555b1949a86b8b340fed8d793cf9ce1c7aa92a3f23",
+  "strength": 25,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 81.45,
+  "fallback": false,
+  "mask_sha": "cb3ddc3ede31361fbf808be3d49c74f5fc67e5b1eff37b6f979556de46cd5c07",
+  "counts": [
+   406,
+   893283,
+   335111
+  ],
+  "bounds": [
+   43,
+   92
+  ]
+ },
+ {
+  "filename": "review145/0.npy",
+  "index": 305,
+  "input_sha": "65cbc7d1e9e930825f6bbbff88727f8b48b94b5475c7abcb94274d3ec828ab46",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "77fafbb3cd00cd546e76300b3e8e6a0a50903f722ac9a127ef14e324781e8f0a",
+  "strength": 12,
+  "sharpen": 0.6,
+  "iterations": null,
+  "score": 89.16,
+  "fallback": false,
+  "mask_sha": "b586a9d8d4260a4061f84377a6a14b49da127618b25048b2008cd21771d0d11a",
+  "counts": [
+   35316,
+   771230,
+   422254
+  ],
+  "bounds": [
+   73,
+   169
+  ]
+ },
+ {
+  "filename": "review145/1.npy",
+  "index": 306,
+  "input_sha": "8644a4f1fff506fd0730399684a73df951fc5673d21c196d0b2da60d65e1013d",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "c21d5b29a3a38342135c96cb27c4087c918f8bba8324f45e533ffdf4d5100b51",
+  "strength": 12,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 89.14,
+  "fallback": false,
+  "mask_sha": "22a8e424dd58833e3be155d1279f838beeb846f19c90e9a4f3b48ee68a5d6dd3",
+  "counts": [
+   28177,
+   866678,
+   333945
+  ],
+  "bounds": [
+   24,
+   111
+  ]
+ },
+ {
+  "filename": "review145/2.npy",
+  "index": 307,
+  "input_sha": "dc5277dbdb01d95d782d371202f4f444c9f1076c246e9402c97c88b9507600cd",
+  "method": "소재 특화",
+  "off": 0,
+  "z_sha": "ea0b603340437aedfbd4f98148d77ab26133887226c45d5088d37dcf653b8ac3",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 87.49,
+  "fallback": false,
+  "mask_sha": "e07aadde0d348440169ad03a261f2707a332be526c861eaeed3b4133779d2b48",
+  "counts": [
+   15626,
+   871369,
+   341805
+  ],
+  "bounds": [
+   16,
+   83
+  ]
+ },
+ {
+  "filename": "review145/5.npy",
+  "index": 308,
+  "input_sha": "39771d924177a918ca67d35b625cd6d4bfce26391eb1968a86980d9c0f4b21d9",
+  "method": "소재 특화",
+  "off": 26,
+  "z_sha": "cd9eef2000d88658efb1718cbd48ff34592576e368715cfd7cbc02c3939362c7",
+  "strength": 10,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 84.87,
+  "fallback": false,
+  "mask_sha": "598e6ed7c52a57547e3a0321f36b0de6fa6187266a768d0941377e53e7175cb7",
+  "counts": [
+   1978,
+   904492,
+   322330
+  ],
+  "bounds": [
+   39,
+   121
+  ]
+ },
+ {
+  "filename": "review145/6.npy",
+  "index": 309,
+  "input_sha": "0ecb059cd9edabc63f0854bd0f2e9b2007bd51fae4ad6b42f202289952f078dd",
+  "method": "소재 특화",
+  "off": 25,
+  "z_sha": "724afad913fc26d4023a750c86bef93d0f29d729ffac49144257d7429358abd2",
+  "strength": 8,
+  "sharpen": 1.0,
+  "iterations": null,
+  "score": 83.84,
+  "fallback": false,
+  "mask_sha": "8bb2edbd93d0954130386cf7f9d0b90ff139104e5b0f06f72c6413675e5191e8",
+  "counts": [
+   1653,
+   841940,
+   385207
+  ],
+  "bounds": [
+   32,
+   121
+  ]
+ },
+ {
+  "filename": "review145/7.npy",
+  "index": 310,
+  "input_sha": "6a4ef122a647869bb1fb89373c76c9805cbbf4acac969796edaa18d58725ef23",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "84f4f406fe7f3a3ef0295e7d28d7bd3deed08da6fa1af485d3b89a5e63878c86",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 1,
+  "score": 81.95,
+  "fallback": false,
+  "mask_sha": "bcac449f898beb1097440a27808c56f824dcfced188fbe673a087b7775fea72e",
+  "counts": [
+   43221,
+   870467,
+   315112
+  ],
+  "bounds": [
+   110,
+   143
+  ]
+ },
+ {
+  "filename": "review145/8.npy",
+  "index": 311,
+  "input_sha": "f436a7878f87971ace0bf2a7dea3ecea36926de85caf2b6a1c9eee0b448fa0d0",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "f8ce0a6010123092a2ae3823212d90222667204130142c26ac091fc5b4c0b33e",
+  "strength": 0.25,
+  "sharpen": 1.0,
+  "iterations": 1,
+  "score": 81.77,
+  "fallback": false,
+  "mask_sha": "76d05eb7e0d0498eaf282e22b95370cf5ae08c89dd7a9708ab8ef4d2205f8352",
+  "counts": [
+   38731,
+   843077,
+   346992
+  ],
+  "bounds": [
+   109,
+   142
+  ]
+ },
+ {
+  "filename": "review145/9.npy",
+  "index": 312,
+  "input_sha": "8b8999aa95ab466ce312eeb40b219664733256ca360ad9b8d569528c4314863a",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "4c6e75222fae37f7c9f7abee1d0f8baf2fa1e2af76153ed98ec8fdfacdd5074b",
+  "strength": 0.25,
+  "sharpen": 0.4,
+  "iterations": 2,
+  "score": 82.0,
+  "fallback": false,
+  "mask_sha": "6ad8ae97bfb4f2619ab786e004b8f665fc02165f6262bbb218177132439ec10d",
+  "counts": [
+   52352,
+   862836,
+   313612
+  ],
+  "bounds": [
+   109,
+   143
+  ]
+ },
+ {
+  "filename": "review145/10.npy",
+  "index": 313,
+  "input_sha": "8d4ce26b516c07282bd2c88d3074261ddcd4665bb3f0e238c536f3f7ed34ccd8",
+  "method": "가이드 필터",
+  "off": 0,
+  "z_sha": "0d27bdefe8037c6abdefa24633c984df61f40e0db676dbf640fc9157cad794f9",
+  "strength": 0.25,
+  "sharpen": 0.0,
+  "iterations": 2,
+  "score": 82.79,
+  "fallback": false,
+  "mask_sha": "3a11f92dd50c2b9db238ec8f553dae5e893e3d0ae3771f9005a28967f9594d50",
+  "counts": [
+   113171,
+   792702,
+   322927
+  ],
+  "bounds": [
+   109,
+   143
+  ]
+ }
+]

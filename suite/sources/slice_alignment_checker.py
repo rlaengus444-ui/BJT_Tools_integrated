@@ -12,7 +12,7 @@ CLI: python slice_alignment_checker.py --zip mixed.zip --dpi 400 --switch-layer 
 
 NumPy/Pillow/OpenCV가 없으면 이 파일 옆 .slice_alignment_dependencies에 설치합니다.
 첫 설치에는 인터넷이 필요합니다. --no-install로 자동 설치를 끌 수 있습니다.
-Python 3.10~3.13 64비트를 권장합니다. PNG/BMP/TIF/JPG 지원, CTB 직접 해석 미지원.
+Python 3.10~3.13 64비트를 권장합니다. PNG/BMP/JPG 지원, CTB 직접 해석 미지원.
 원본 이미지는 변경하지 않고 입력 파일 옆 slice_alignment_reports에 보고서를 저장합니다.
 """
 from __future__ import annotations
@@ -698,9 +698,10 @@ import weakref
 
 import numpy as np
 from PIL import Image, ImageDraw
+from layer_formats import MAX_LAYER_PIXELS
 
 
-IMAGE_EXTENSIONS = {".png", ".bmp", ".tif", ".tiff", ".jpg", ".jpeg"}
+IMAGE_EXTENSIONS = {".png", ".bmp", ".jpg", ".jpeg", ".jpe"}
 STATUS_LABELS = {
     "MISALIGNED": "위치 어긋남 감지",
     "WITHIN_TOLERANCE": "검사한 기존 형상은 허용 범위 이내",
@@ -753,6 +754,9 @@ class LayerSource:
             if not path:
                 raise ValueError("전체 슬라이싱 이미지를 선택하세요.")
             selected = [Path(p).expanduser().resolve() for p in path]
+            selected = [p for p in selected if p.suffix.casefold() not in {".tif", ".tiff"}]
+            if not selected:
+                raise ValueError("검사할 PNG, BMP, JPEG 파일을 선택하세요.")
             if len({os.path.normcase(str(p)) for p in selected}) != len(selected):
                 raise ValueError("같은 이미지를 중복 선택했습니다.")
             for p in selected:
@@ -785,7 +789,7 @@ class LayerSource:
         names = sorted(names, key=natural_key)
         if not names:
             self.close()
-            raise ValueError("지원하는 슬라이싱 이미지가 없습니다. PNG/BMP/TIF/JPG 폴더 또는 ZIP이 필요합니다.")
+            raise ValueError("지원하는 슬라이싱 이미지가 없습니다. PNG/BMP/JPG 폴더 또는 ZIP이 필요합니다.")
         try:
             if numbering == "auto":
                 numbered = []
@@ -857,7 +861,9 @@ class LayerSource:
         if cache_key is not None and cache_key in self._decoded_cache:
             self._decoded_cache.move_to_end(cache_key)
             return self._decoded_cache[cache_key].copy()
-        with Image.open(stream) as im:
+        with Image.open(stream, formats=("PNG", "JPEG", "BMP")) as im:
+            if im.width * im.height > MAX_LAYER_PIXELS:
+                raise ValueError(f"위치 검사 해상도 제한 초과: {im.width} × {im.height}")
             if getattr(im, "n_frames", 1) > 1:
                 raise ValueError(f"다중 페이지 이미지는 한 층씩 내보내야 합니다: {name}")
             # Do not rotate by EXIF or crop/rescale: fixed bed coordinates matter.
@@ -2240,7 +2246,7 @@ class SimpleAlignmentApp:
 
     def _select_images(self):
         paths=filedialog.askopenfilenames(title="첫 층부터 마지막 층까지 전체 선택 (Ctrl+A)",
-                filetypes=[("슬라이싱 이미지","*.png *.bmp *.tif *.tiff *.jpg *.jpeg")])
+                filetypes=[("슬라이싱 이미지","*.png *.bmp *.jpg *.jpeg *.jpe")])
         if paths:
             self.source=list(paths)
             self.input_summary.set(f"이미지 {len(paths)}개 선택 · {Path(paths[0]).parent}")
@@ -2265,7 +2271,7 @@ class SimpleAlignmentApp:
         return dict(source=self.source,dpi=dpi,switch_layer=layer,full_scan=False)
 
     def _start(self):
-        if self.worker and self.worker.is_alive():
+        if getattr(self, 'running', False) or (self.worker and self.worker.is_alive()):
             return
         try:
             options=self._options()
@@ -2287,14 +2293,24 @@ class SimpleAlignmentApp:
         def work():
             try:
                 check = run_full_check if full_scan else run_boundary_check
-                result=check(**options,progress_callback=lambda msg:self.events.put(("log",msg)),cancel_event=self.cancel_event)
+                from slice_file_safety import reserve_folders, input_folders
+                paths = options['source']
+                folders = input_folders([paths] if isinstance(paths, (str, Path)) else paths)
+                with reserve_folders("위치 상세", read=folders):
+                    result=check(**options,progress_callback=lambda msg:self.events.put(("log",msg)),cancel_event=self.cancel_event)
                 self.events.put(("done",result))
             except Exception as exc:
                 self.events.put(("error",(str(exc),traceback.format_exc())))
         self.worker=threading.Thread(target=work,name="slice-alignment-check",daemon=True)
-        self.worker.start()
+        self.running = True
+        try:
+            self.worker.start()
+        except (RuntimeError, OSError) as exc:
+            self.events.put(("error", (str(exc), traceback.format_exc())))
+        getattr(self, "_task_event", lambda *_: None)("시작", "위치 검사")
 
     def _finish(self):
+        self.running = False
         self.progress.stop()
         for widget in (self.run_button,self.zip_button,self.images_button,self.dpi_entry,*self.mode_buttons):
             widget.configure(state="normal")
@@ -2323,6 +2339,7 @@ class SimpleAlignmentApp:
                     label = self.summary.get("label", self.summary.get("status", "완료"))
                     count = self.summary.get("count", "")
                     self.status.set(f"검사 완료 · {label} · 비교 {count}쌍")
+                    getattr(self, "_task_event", lambda *_: None)("확인 필요" if self.summary.get("full_scan_status", self.summary.get("boundary_status")) != "no_signal" else "완료", label)
                     self._append(self.summary.get("summary", ""))
                     self._append(f"결과 폴더: {self.summary.get('result_dir', '')}")
                     self._append("보고서에서 판정 근거와 겹쳐 보기 이미지를 확인하세요.")
@@ -2333,6 +2350,7 @@ class SimpleAlignmentApp:
                 elif kind == "error":
                     self._finish()
                     msg, trace = payload
+                    getattr(self, "_task_event", lambda *_: None)("중단" if self.cancel_event.is_set() else "오류", str(msg))
                     if self.cancel_event.is_set():
                         self.status.set("검사를 중지했습니다. 완료된 보고서가 생성되지 않았습니다.")
                         self._append(str(msg))
@@ -2368,7 +2386,7 @@ class SimpleAlignmentApp:
             messagebox.showerror("결과 폴더", str(exc))
 
     def _close(self) -> None:
-        if self.worker and self.worker.is_alive():
+        if getattr(self, 'running', False) or (self.worker and self.worker.is_alive()):
             if not messagebox.askyesno("검사 진행 중", "검사를 중지하고 프로그램을 종료할까요?"):
                 return
             self.cancel_event.set()

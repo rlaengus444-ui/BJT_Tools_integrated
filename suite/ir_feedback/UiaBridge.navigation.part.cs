@@ -4,8 +4,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 /// <summary>
-/// Queues only an audited child BUTTON click. Does not focus a window, inject
-/// code, send keyboard input, or synchronously re-enter the target UI thread.
+/// Dispatches only an audited child BUTTON click. Does not focus a window,
+/// inject code or send keyboard input. M2 waits for the same click to return.
 /// The caller must verify the resulting page before continuing.
 /// </summary>
 public static class BinderJetQueuedNavigation
@@ -73,25 +73,43 @@ public static class BinderJetQueuedNavigation
         return thread != 0 && process == (uint)expectedProcess;
     }
 
-    public static void Click(IntPtr root, IntPtr button, int expectedPid)
+    private static void ValidateClickIdentity(IntPtr root, IntPtr button, int expectedPid)
     {
         if (!HasIdentity(root, expectedPid) || !HasIdentity(button, expectedPid) || !IsChild(root, button))
             throw new InvalidOperationException("The audited navigation button/window identity changed.");
+    }
+
+    public static void Click(IntPtr root, IntPtr button, int expectedPid,
+        BinderJetWaitPolicy waitPolicy = BinderJetWaitPolicy.Bounded)
+    {
+        ValidateClickIdentity(root, button, expectedPid);
         if (!IsWindowVisible(root) || !IsWindowVisible(button) || !IsWindowEnabled(root) || !IsWindowEnabled(button))
             throw new InvalidOperationException("The audited navigation button is not visible and enabled.");
         var className = new StringBuilder(256);
         if (GetClassName(button, className, className.Capacity) == 0 ||
             className.ToString().IndexOf("BUTTON", StringComparison.OrdinalIgnoreCase) < 0)
             throw new InvalidOperationException("The navigation handle is not a verified native BUTTON.");
-        if (!PostMessage(button, ButtonClick, IntPtr.Zero, IntPtr.Zero))
+        if (waitPolicy == BinderJetWaitPolicy.WaitForResponse)
+        {
+            BinderJetSynchronousMessage.Send(button, ButtonClick, IntPtr.Zero, IntPtr.Zero);
+            ValidateClickIdentity(root, button, expectedPid);
+        }
+        else if (!PostMessage(button, ButtonClick, IntPtr.Zero, IntPtr.Zero))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "The navigation click could not be queued.");
     }
 
-    public static bool Responsive(IntPtr root, int expectedPid, int timeoutMs)
+    public static bool Responsive(IntPtr root, int expectedPid, int timeoutMs,
+        BinderJetWaitPolicy waitPolicy = BinderJetWaitPolicy.Bounded)
     {
         if (timeoutMs < 1 || timeoutMs > 1000)
             throw new ArgumentOutOfRangeException("timeoutMs", "Use a bounded timeout of 1..1000 ms.");
         if (!HasIdentity(root, expectedPid)) return false;
+        if (waitPolicy == BinderJetWaitPolicy.WaitForResponse)
+        {
+            try { BinderJetSynchronousMessage.Send(root, NullMessage, IntPtr.Zero, IntPtr.Zero); }
+            catch (Win32Exception) { return false; }
+            return HasIdentity(root, expectedPid);
+        }
         UIntPtr result;
         return SendMessageTimeout(root, NullMessage, IntPtr.Zero, IntPtr.Zero,
             AbortIfHung | BlockReentrancy | ErrorOnExit, (uint)timeoutMs, out result) != IntPtr.Zero;

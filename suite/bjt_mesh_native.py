@@ -1,7 +1,8 @@
-"""Optional, versioned zero-copy Rust edge-verification backend.
+"""Optional, versioned Rust mesh and grayscale overlay backends.
 
 Only the sibling native directory is searched. Missing/unsupported binaries are
-optional in auto mode; a failure after invoking native code always raises.
+optional in auto mode. Mesh verification errors propagate. Overlay failures
+discard the private accumulator and let NumPy retry from the original inputs.
 """
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ import sys
 import numpy as np
 
 ABI_VERSION = 1
+OVERLAY_ABI_VERSION = 1
+EDGE_ROWS_ABI_VERSION = 1
 EDGE_DTYPE = np.dtype([(f"p{i}", "<u4") for i in range(6)] + [("direction", "<i4"), ("contact", "<i4")])
 STL_DTYPE = np.dtype([("normal", "<f4", (3,)), ("a", "<f4", (3,)), ("b", "<f4", (3,)),
                       ("c", "<f4", (3,)), ("attr", "<u2")])
@@ -73,6 +76,94 @@ class NativeBackend:
                 self._pack_grid = pack
         except AttributeError:
             pass
+        self._overlay = None
+        try:
+            version = self._library.bjt_overlay_abi_version
+            version.argtypes = []
+            version.restype = ctypes.c_uint32
+            if version() == OVERLAY_ABI_VERSION:
+                overlay = self._library.bjt_overlay_reduce_u8
+                overlay.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t,
+                                    ctypes.c_uint32, ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint8]
+                overlay.restype = ctypes.c_int32
+                self._overlay = overlay
+        except (AttributeError, OSError, ctypes.ArgumentError):
+            pass
+        self._edge_rows = None
+        try:
+            version = self._library.bjt_mesh_edge_rows_abi_version
+            version.argtypes = []
+            version.restype = ctypes.c_uint32
+            if version() == EDGE_ROWS_ABI_VERSION:
+                build = self._library.bjt_mesh_build_edge_rows
+                build.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t,
+                                  ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32]
+                build.restype = ctypes.c_int32
+                self._edge_rows = build
+        except (AttributeError, OSError, ctypes.ArgumentError):
+            pass
+
+    @property
+    def can_build_edge_rows(self):
+        return self._edge_rows is not None
+
+    def build_edge_rows(self, bits, rows, buckets, mask):
+        """Fill both private arrays, or return False for a full Python rewrite.
+
+        bits is the contiguous uint32 view of the caller's normalized float32
+        vertices. Keep its owner immutable, and both outputs exclusively owned
+        and unobserved, until this call (including any retry) has finished.
+        """
+        if (not self.can_build_edge_rows or type(mask) is not int or not 0 <= mask <= 255
+                or type(bits) is not np.ndarray or bits.dtype != np.dtype("<u4") or bits.ndim != 3
+                or bits.shape[1:] != (3, 3) or not bits.flags.c_contiguous or not bits.flags.aligned
+                or not 0 < len(bits) <= sys.maxsize // (3 * EDGE_DTYPE.itemsize)):
+            return False
+        for output, dtype, alignment in ((rows, EDGE_DTYPE, 4), (buckets, np.dtype("<u2"), 2)):
+            if (type(output) is not np.ndarray or output.dtype != dtype or output.shape != (3 * len(bits),)
+                    or not (output.flags.owndata and output.flags.c_contiguous and output.flags.writeable)
+                    or output.ctypes.data % alignment):
+                return False
+        try:
+            return self._edge_rows(int(bits.ctypes.data), len(bits), int(rows.ctypes.data), len(rows),
+                                   int(buckets.ctypes.data), len(buckets), mask) == 0
+        except (OSError, ctypes.ArgumentError, OverflowError):
+            return False
+
+    @property
+    def can_overlay(self):
+        return self._overlay is not None
+
+    def overlay_u8(self, arrays, operation, threshold, background, material):
+        """Fold private, unchanging 2D source planes using one owned output.
+
+        No caller may write or resize a plane or any alias during the call.
+        Return None for unsupported inputs or a declined native operation.
+        """
+        if not self.can_overlay or type(arrays) not in (list, tuple) or len(arrays) < 2:
+            return None
+        planes = tuple(arrays)
+        if any(type(a) is not np.ndarray or a.dtype != np.uint8 or a.ndim != 2 or
+               not a.flags.c_contiguous or not a.size or a.shape != planes[0].shape for a in planes):
+            return None
+        modes = {"max": 0, "min": 1, "add": 2, "white": 3, "black": 4}
+        if operation not in modes or any(type(v) is not int or not 0 <= v <= 255
+                                         for v in (threshold, background, material)):
+            return None
+        final = modes[operation]
+        # OR(a >= t) == max(a) >= t. Black material uses min and <=.
+        fold = 0 if final == 3 else 1 if final == 4 else final
+        try:
+            output = planes[0].copy(order="C")
+            address = int(output.ctypes.data)
+            for index, plane in enumerate(planes[1:], 1):
+                mode = final if index == len(planes) - 1 else fold
+                if self._overlay(int(plane.ctypes.data), plane.nbytes, address, output.nbytes,
+                                 mode, threshold, background, material):
+                    return None
+            return output
+        except (OSError, ctypes.ArgumentError, MemoryError, OverflowError):
+            return None
 
     @property
     def can_pack_grid(self):
@@ -167,4 +258,6 @@ def backend_status():
     native, reason, path = _load_backend()
     return {"available": native is not None, "reason": reason,
             "path": str(path) if path is not None else None, "abi_version": ABI_VERSION if native else None,
-            "can_pack_grid": bool(native and native.can_pack_grid)}
+            "can_pack_grid": bool(native and native.can_pack_grid),
+            "can_build_edge_rows": bool(native and native.can_build_edge_rows),
+            "can_overlay": bool(native and native.can_overlay)}

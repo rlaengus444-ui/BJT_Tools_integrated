@@ -90,7 +90,7 @@ def require_ir_check(report):
                'recommendation_cell': 'D13', 'target_cell': 'B5', 'layer_cell': 'A13',
                'slice_start_cell': 'BL13'}
     if (assets.get('workbook_sha256') != workbook_sha256 or assets.get('workbook_bytes') != 11523470
-            or assets.get('bridge_sha256') != '939c65d211ff9d144e956eb7b2bae26c4cfab80437c2f0a6c60efa70f4c1b215'
+            or assets.get('bridge_sha256') != 'bbf01aea6655a29f508a6060b094f403cf791c6ad7dd1a6df692522072b804ab'
             or assets.get('mapping') != mapping):
         raise RuntimeError('Authentic recovery workbook, bridge and cell mapping are required')
     metadata = checks['production_parser_accepts_pinned_original'].get('metadata', {})
@@ -111,11 +111,36 @@ def require_recoater_check(report):
     phases = {phase.get('phase'): phase.get('report', {}).get('checks', {})
               for phase in report.get('checks', [])}
     checks = phases.get('save', {}).get('recoater_simulation', {})
-    restored = phases.get('restore', {}).get('fresh_process_all_14_inputs_restored', {})
+    restored = phases.get('restore', {}).get('fresh_process_inputs_restored', {})
     if (any(checks.get(key) is not True for key in
             ('passed', 'chart_seek', 'animation_advanced', 'suite_stop', 'tab_pause'))
             or restored.get('passed') is not True or 'recoater' not in restored.get('tools', [])):
         raise RuntimeError('Frozen recoater controls and input restoration evidence is required')
+
+
+def require_vld4_check(report):
+    phases = {phase.get('phase'): phase.get('report', {}).get('checks', {})
+              for phase in report.get('checks', [])}
+    checks = phases.get('save', {}).get('vld4_scan_and_exports', {})
+    restored = phases.get('restore', {}).get('fresh_process_inputs_restored', {})
+    if (any(checks.get(key) is not True for key in
+            ('passed', 'native_drop_callback', 'tilted_and_oblique_dimensions', 'original_scan_coordinates',
+             'stl_export_only_for_vld4'))
+            or checks.get('csv_rows') != 2 or checks.get('stl_facets') != 21 or checks.get('ascii_stl_facets') != 21
+            or checks.get('step_inch_dimensions_mm') != [25.4, 12.7, 6.35]
+            or restored.get('passed') is not True or 'vld4' not in restored.get('tools', [])):
+        raise RuntimeError('Frozen VLD4 scan, measurements, exports and input restoration evidence is required')
+
+
+def require_sem_check(report):
+    phases = {phase.get('phase'): phase.get('report', {}).get('checks', {})
+              for phase in report.get('checks', [])}
+    sem = phases.get('save', {}).get('sem_analysis', {})
+    restored = phases.get('restore', {}).get('fresh_process_inputs_restored', {})
+    if (not all(sem.get(key) is True for key in
+                ('passed', 'native_drop', 'roi_16bit', 'xlsx_images', 'batch_statistics'))
+            or restored.get('passed') is not True or 'sem' not in restored.get('tools', [])):
+        raise RuntimeError('Frozen SEM analysis, Excel export and preference restoration are required')
 
 
 def main():
@@ -142,9 +167,11 @@ def main():
             raise RuntimeError('Frozen verification did not pass: ' + name)
         reports[name] = report
     expected_tools = len(json.loads((source / 'source_manifest.json').read_text(encoding='utf-8'))['tools'])
-    if expected_tools != 14 or reports['smoke-exe'].get('tool_count') != expected_tools:
-        raise RuntimeError('Expected all 14 registered tools, including the recoater simulator')
+    if expected_tools != 16 or reports['smoke-exe'].get('tool_count') != expected_tools:
+        raise RuntimeError('Expected all 16 registered tools, including SEM analysis')
     require_recoater_check(reports['features-exe'])
+    require_vld4_check(reports['features-exe'])
+    require_sem_check(reports['features-exe'])
     require_packing_check(reports['features-exe'])
     for name in ('ir-feedback-exe', 'ir-feedback-cli-exe'):
         require_ir_check(reports[name])
@@ -201,19 +228,30 @@ def main():
     product_roots = {build.resolve(), (build / '_internal').resolve()}
     def product_ignore(directory, names):
         ignored = set(cache_ignore(directory, names))
+        ignored.update(name for name in names if name.casefold() in {'.sem-env', '.venv'})
         if Path(directory).resolve() in product_roots:
             ignored.update(set(names).intersection(qa_report_names))
         return ignored
     # Verification remains a release gate above, but its reports are not runtime assets.
     # Filter reused build trees as well as fresh stages; never remove vendor data/fixtures.
     shutil.copytree(build, output, ignore=product_ignore)
+    shutil.copy2(HERE.parent / 'sem-requirements.txt', output / 'sem-requirements.txt')
     (output / '사용_안내.txt').write_text(f'''BJT 통합프로그램 {version} · Windows 10/11 64비트
 
 ZIP을 모두 풀고 BJT_통합프로그램.exe를 실행하세요.
-Python과 .NET 설치가 필요하지 않습니다. _internal 폴더를 함께 보관하세요.
-14개 도구 중 치투 배치 검사에서 겹침·표면 접촉·최소 간격을 검사합니다.
+_internal 폴더를 함께 보관하세요. SEM 분석은 별도 Python 3.12 x64 환경이 필요합니다.
+기존 전용 환경의 python.exe 전체 경로를 BJT_SEM_PYTHON에 지정할 수 있습니다.
+새 환경을 구성할 때는 패키지 폴더에서 다음 순서로 실행합니다.
+py -3.12 -m venv .sem-env
+.sem-env/Scripts/python.exe -m pip install -r sem-requirements.txt
+.sem-env/Scripts/python.exe -m pip install --no-deps opencv-python==4.13.0.92
+{expected_tools}개 도구 중 치투 배치 검사에서 겹침·표면 접촉·최소 간격을 검사합니다.
 리코터 시뮬레이터에서 두 롤러 앞 파우더의 단면과 높이 그래프를 확인할 수 있습니다.
+SEM 이미지 분석에서 이미지를 열고 경계와 분석 영역을 지정해 면적비를 확인하세요. 현재 결과와 누적 결과는 XLSX로 저장합니다.
+모델·격자·STL은 모서리와 단차에서 복셀 경계 간 최단거리를 기준으로 쉘 두께를 계산합니다.
+시편 측정기에서 VLD4·STEP·STL을 열고 +X·+Z 방향을 지정하세요. 측정값은 CSV로, VLD4 원본 스캔은 STL로 저장할 수 있습니다.
 IR 피드백 제어에는 이미지 회복제어 Excel 계산시트가 포함됩니다.
+슬라이싱 일반 PNG 및 비압축 BMP는 지원 범위에서 Rust로 픽셀을 복원하고 분석합니다. CPU와 이미지 크기에 따라 최대 6개 층을 함께 처리합니다.
 이미지 회복제어와 사용자 Excel 수식에는 설치된 Microsoft Excel 데스크톱이 필요합니다.
 IR 지원 장비는 M1·M2·S3입니다. 장비와 BJTController 창을 선택하고 연결을 누릅니다.
 M2는 바탕화면 Monitoring의 현재 런 CSV에서 T_recoating을 읽고 다음 층의 Heating output을 계산합니다.
@@ -224,7 +262,7 @@ M2의 계산값이 0.3% 미만이면 기존 출력 설정을 유지합니다. �
 도구별 사용설명서는 프로그램 안에서 열 수 있습니다.
 라이선스는 _internal/licenses에 있습니다.
 입력값은 종료 시 저장되며 다음 실행에서 복원됩니다.
-설정: LocalAppData/BJT_Tools/settings.json
+설정 파일은 LocalAppData/BJT_Tools/settings-1.15.json입니다.
 로그: LocalAppData/BJT_통합프로그램/{version}
 계산 캐시: LocalAppData/BJT/n{version.replace('.', '')}_<빌드해시>
 ''', encoding='utf-8-sig')

@@ -431,7 +431,11 @@ class ChituCheckerApp:
                 self.events.put(("error", f"{type(exc).__name__}: {exc}", revision))
         self.worker = threading.Thread(target=work, name="chitu-inspection-worker", daemon=True)
         self._refresh_actions()
-        self.worker.start()
+        try:
+            self.worker.start()
+        except (RuntimeError, OSError) as exc:
+            self.events.put(("error", str(exc), self._revision))
+        getattr(self, "_task_event", lambda *_: None)("시작", "오브젝트 검사")
 
     def stop(self):
         if self.is_busy():
@@ -558,7 +562,11 @@ class ChituCheckerApp:
                 self.events.put(("error", f"{type(exc).__name__}: {exc}", self._revision))
         self.worker = threading.Thread(target=work, name="chitu-result-worker", daemon=True)
         self._refresh_actions()
-        self.worker.start()
+        try:
+            self.worker.start()
+        except (RuntimeError, OSError) as exc:
+            self.events.put(("error", str(exc), self._revision))
+        getattr(self, "_task_event", lambda *_: None)("시작", "검사 결과 저장")
 
     def _poll(self):
         self._poll_id = None
@@ -576,9 +584,11 @@ class ChituCheckerApp:
                     self.worker = None
                     if event[2] == self._revision:
                         self._show_report(event[1])
+                        getattr(self, "_task_event", lambda *_: None)("중단" if self.last_report.get("cancelled") else "완료" if self.last_report.get("complete") and self.last_report.get("status") == "clear" else "확인 필요", self.status_var.get())
                     else:
                         self.last_result = self.last_report = None
                         self.status_var.set("입력 조건이 바뀌었습니다. 다시 검사하세요.")
+                        getattr(self, "_task_event", lambda *_: None)("확인 필요", self.status_var.get())
                     self._refresh_actions()
                 elif event[0] == "saved":
                     self.running = False
@@ -597,11 +607,13 @@ class ChituCheckerApp:
                     else:
                         self.status_var.set("결과 저장 중단 · 기존 파일은 유지했습니다.")
                     self._refresh_actions()
+                    getattr(self, "_task_event", lambda *_: None)("완료" if event[3] else "중단", self.status_var.get())
                 elif event[0] == "error":
                     self.running = False
                     self.worker = None
                     self.status_var.set("작업 실패: " + event[1])
                     self.detail_var.set(event[1])
+                    getattr(self, "_task_event", lambda *_: None)("오류", self.status_var.get())
                     self._refresh_actions()
         except queue.Empty:
             pass

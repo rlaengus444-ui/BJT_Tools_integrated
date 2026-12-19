@@ -13,21 +13,65 @@ from PIL import Image
 import slice_compare_engine as engine
 
 
-def get_image_signature(path):
+def _replacement_pages(stream, options, cancel_event):
+    """Guard legacy replacement transactions only. Do not expose these as check results."""
+    import tifffile
+
+    stream.seek(0, 2)
+    length = stream.tell()
+    stream.seek(0)
+    frames = []
+
+    def visit(pages):
+        for page in pages:
+            engine._check_cancel(cancel_event)
+            if len(frames) >= options.max_frames:
+                raise ValueError('교체 파일의 페이지 수가 제한을 초과합니다.')
+            w, h, channels = int(page.imagewidth), int(page.imagelength), int(page.samplesperpixel)
+            engine._check_size(w, h, channels, options)
+            for offset, count in zip(page.dataoffsets, page.databytecounts):
+                if offset < 0 or count < 0 or offset + count > length:
+                    raise ValueError('교체 파일의 페이지 데이터가 잘렸습니다.')
+            samples = page.asarray()
+            if samples.size != w * h * channels:
+                raise ValueError('일반 2D 슬라이스 형식이 아닙니다.')
+            if page.colormap is not None and int(samples.max()) >= page.colormap.shape[1]:
+                raise ValueError('교체 파일의 팔레트 인덱스가 올바르지 않습니다.')
+            bits = page.bitspersample
+            depth = list(map(int, bits)) if isinstance(bits, tuple) else int(bits)
+            photo = getattr(page.photometric, 'name', str(page.photometric))
+            mode = {'MINISBLACK': 'LA' if channels == 2 else 'L', 'MINISWHITE': 'L (white=0)',
+                    'PALETTE': 'P', 'RGB': 'RGBA' if channels == 4 else 'RGB'}.get(photo, photo)
+            frames.append(dict(width=w, height=h, channels=channels, mode=mode, dtype=samples.dtype.name,
+                               bit_depth=depth, bits_per_pixel=sum(depth) if isinstance(depth, list) else depth * channels))
+            del samples
+            if page.subifds:
+                visit(page.pages)
+
+    with tifffile.TiffFile(stream) as document:
+        visit(document.pages)
+    if not frames:
+        raise ValueError('교체할 이미지 페이지가 없습니다.')
+    return frames
+
+
+def get_image_signature(path, *, options=None, cancel_event=None, replacement=True):
     """Decode for validity, returning only structure, never image content."""
     path = Path(path)
     try:
-        options = engine.CompareOptions()
+        options = options or engine.CompareOptions()
         with path.open('rb') as stream:
             head = stream.read(16)
             stream.seek(0)
             actual_format = engine._detect_format(head)
             if actual_format == 'PNG':
-                frames, _, _ = engine._decode_png(stream, options, None)
-            elif actual_format == 'TIFF':
-                frames, _, _ = engine._decode_tiff(stream, options, None)
+                frames, _, _ = engine._decode_png(stream, options, cancel_event)
+            elif actual_format == 'TIFF' and replacement:
+                frames = _replacement_pages(stream, options, cancel_event)
             elif actual_format == 'JPEG':
-                frames, _, _ = engine._decode_jpeg(stream, options, None)
+                frames, _, _ = engine._decode_jpeg(stream, options, cancel_event)
+            elif actual_format == 'BMP' and not replacement:
+                frames, _, _ = engine._decode_bmp(stream, options, cancel_event)
             elif head.startswith(b'BM'):
                 # Preserve BMP support of the original replacement tool.
                 with Image.open(stream) as image:
@@ -61,6 +105,8 @@ def get_image_signature(path):
                 'bands': bands, 'bits': first['bits_per_pixel'],
                 'bit_depth': first['bit_depth'], 'frame_count': len(structures),
                 'frame_signatures': structures}
+    except engine.ComparisonCancelled:
+        raise
     except Exception as exc:
         raise RuntimeError(f'이미지 정보를 읽을 수 없습니다: {path}\n{exc}') from exc
 

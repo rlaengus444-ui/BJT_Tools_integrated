@@ -1,3 +1,5 @@
+param([string]$RequestJson)
+
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = New-Object Text.UTF8Encoding($false)
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
@@ -52,6 +54,11 @@ function AssertLabelIdentity($root, $pidExpected, $window, [string]$id) {
     }
 }
 
+function ReadNativeLabel($root, $pidExpected, $window, [string]$id) {
+    if ($id) { AssertLabelIdentity $root $pidExpected $window $id }
+    return [BinderJetNativeProcess]::ReadText($root, $window, $pidExpected, $nativeWaitPolicy)
+}
+
 function VisibleGlobalLabels($root, $pidExpected, $controls, [string[]]$captions = @()) {
     foreach ($candidate in $controls) {
         if (-not $candidate.visible -or [string]$candidate.class_name -notmatch '(?i)STATIC') { continue }
@@ -73,7 +80,7 @@ function VisibleMachineLabel($root, $pidExpected, $controls, [string[]]$captions
 }
 
 function DiscoverNativeMachine($root, $pidExpected, [bool]$requireExact, [string[]]$captions = $machineCaptions) {
-    $controls = @([BinderJetNativeProcess]::Enumerate($root, $pidExpected))
+    $controls = @([BinderJetNativeProcess]::Enumerate($root, $pidExpected, $nativeWaitPolicy))
     $machines = @(foreach ($control in $controls) {
         if ($control.visible -and [string]$control.class_name -match '(?i)STATIC') {
             $value = ([string]$control.text).Trim().ToUpperInvariant()
@@ -83,7 +90,7 @@ function DiscoverNativeMachine($root, $pidExpected, [bool]$requireExact, [string
     if ($requireExact -or $machines -ccontains 'M2') {
         $label = VisibleMachineLabel $root $pidExpected $controls $captions
         if ($null -eq $label) { return 'unknown' }
-        $value = ([BinderJetNativeProcess]::ReadText($root, [IntPtr][long]$label.hwnd, $pidExpected)).Trim().ToUpperInvariant()
+        $value = ([BinderJetNativeProcess]::ReadText($root, [IntPtr][long]$label.hwnd, $pidExpected, $nativeWaitPolicy)).Trim().ToUpperInvariant()
         if ($value -cin $machineCaptions) { return $value }
         return 'unknown'
     }
@@ -102,8 +109,8 @@ function NativeMachine($root, $pidExpected, $handles, [bool]$requireExact = $fal
         return DiscoverNativeMachine $root $pidExpected $requireExact
     }
     if (-not (Owned $root $machineHandle $pidExpected)) { throw 'The cached machine label identity changed.' }
-    if ($requireExact) { AssertLabelIdentity $root $pidExpected $machineHandle 'labelMachineName' }
-    $machine = ([BinderJetNativeProcess]::ReadText($root, $machineHandle, $pidExpected)).Trim().ToUpperInvariant()
+    $id = if ($requireExact) { 'labelMachineName' }
+    $machine = (ReadNativeLabel $root $pidExpected $machineHandle $id).Trim().ToUpperInvariant()
     if ($machine -cnotin $machineCaptions) { throw 'The cached machine label no longer names a supported machine.' }
     return $machine
 }
@@ -122,12 +129,12 @@ function CheckMachine($root, $pidExpected, $handles, [bool]$requireExact) {
     return $machine
 }
 
-function AssertM2Image($pidExpected) {
+function AssertControllerImage($pidExpected) {
     $script:identityFailure = $true
     $image = [string](Get-Process -Id $pidExpected).Path
     if ([string]::IsNullOrWhiteSpace($image) -or
         -not [string]::Equals($image, [string]$request.image_path, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'The selected M2 executable path changed.'
+        throw "The selected $($request.machine) executable path changed."
     }
     $script:identityFailure = $false
 }
@@ -136,10 +143,10 @@ function AssertAutomatic($root, $pidExpected, $handles) {
     $script:controlWait = $true
     $stateHandle = HandleOf $handles 'state'
     if (-not (Owned $root $stateHandle $pidExpected)) { throw 'A verified task-state label is required before an IR edit or Save.' }
-    if ($request.machine -ceq 'M2') { AssertLabelIdentity $root $pidExpected $stateHandle 'labelTaskStatus' }
-    $state = ([BinderJetNativeProcess]::ReadText($root, $stateHandle, $pidExpected)).Trim()
+    $id = if ($request.machine -ceq 'M2') { 'labelTaskStatus' }
+    $state = (ReadNativeLabel $root $pidExpected $stateHandle $id).Trim()
     if ($state -notin @('AUTO','RUNNING')) { throw 'Automatic recipe updates require a fresh AUTO/RUNNING state.' }
-    if ([BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) { throw 'The user is editing a target field; automatic Save is suspended.' }
+    if ($nativeWaitPolicy -eq [BinderJetWaitPolicy]::Bounded -and [BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) { throw 'The user is editing a target field; automatic Save is suspended.' }
     $script:controlWait = $false
 }
 
@@ -160,13 +167,18 @@ function ReadSequenceInventory([scriptblock]$read, [bool]$retryVisibilityChange)
 function ClickNavigation($root, $pidExpected, $handles, [string]$name) {
     $key = if ($name -eq 'btnSequences') { 'sequences' } else { throw 'Unsupported navigation.' }
     $button = HandleOf $handles $key
+    $waitsForResponse = $nativeWaitPolicy -eq [BinderJetWaitPolicy]::WaitForResponse
     if ($button -eq [IntPtr]::Zero) {
-        $button = ReadSequenceInventory { [BinderJetNativeProcess]::FindNavigation($root, $pidExpected, $name) } ($request.machine -ceq 'M2')
+        $button = ReadSequenceInventory { [BinderJetNativeProcess]::FindNavigation($root, $pidExpected, $name, $nativeWaitPolicy) } $waitsForResponse
     }
-    if ([BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) { throw 'The user is editing a target field; automatic page navigation is suspended.' }
-    [BinderJetQueuedNavigation]::Click($root, $button, $pidExpected)
+    if (-not $waitsForResponse -and [BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) {
+        $script:controlWait = $true
+        throw 'The user is editing a target field; automatic page navigation is suspended.'
+    }
+    [BinderJetQueuedNavigation]::Click($root, $button, $pidExpected, $nativeWaitPolicy)
+    if ($waitsForResponse) { return }
     Start-Sleep -Milliseconds 100
-    if (-not [BinderJetQueuedNavigation]::Responsive($root, $pidExpected, 250)) { throw 'The target did not acknowledge queued page navigation.' }
+    if (-not [BinderJetQueuedNavigation]::Responsive($root, $pidExpected, 250, $nativeWaitPolicy)) { throw 'The target did not acknowledge queued page navigation.' }
 }
 
 function FreshLogHint([string]$machine) {
@@ -217,9 +229,34 @@ function SelectJobProofLog([string]$directory, [string]$machine) {
     return $selected
 }
 
-function AssertJobProof($proof, [int]$index) {
+function ReadJobProofRange([IO.FileStream]$stream, [long]$start, [int]$count) {
+    $bytes = New-Object byte[] $count
+    [void]$stream.Seek($start, [IO.SeekOrigin]::Begin)
+    $read = 0
+    while ($read -lt $count) {
+        $part = $stream.Read($bytes, $read, $count - $read)
+        if ($part -eq 0) { StopObservation 'Incomplete controller job log read.' }
+        $read += $part
+    }
+    return ,$bytes
+}
+
+function SameJobPrefix([byte[]]$first, [byte[]]$buffer) {
+    if ($buffer.Length -lt $first.Length) { return $false }
+    # ISO-8859-1 maps every byte to one distinct code unit. Ordinal comparison
+    # preserves NULs and arbitrary bytes without two multi-MiB Base64 strings.
+    $encoding = [Text.Encoding]::GetEncoding(28591)
+    for ($i = 0; $i -lt $first.Length; $i += 32768) {
+        $count = [Math]::Min(32768, $first.Length - $i)
+        if (-not [string]::Equals($encoding.GetString($first, $i, $count),
+                $encoding.GetString($buffer, $i, $count), [StringComparison]::Ordinal)) { return $false }
+    }
+    return $true
+}
+
+function AssertJobProof($proof, [int]$index, [switch]$AfterIrEdit) {
     # The Python reader binds its parsed job context to this exact consumed
-    # window. Re-read it and all new bytes here, inside both native apply gates.
+    # window. Verify it and the captured tail before changing the IR input.
     # No wall-clock or same-layer guess can authorize a different run.
     if ($null -eq $proof) { StopObservation 'Current job proof is unavailable; waiting for a verified run.' }
     $path = [string](ValueOf $proof 'path')
@@ -237,44 +274,43 @@ function AssertJobProof($proof, [int]$index) {
             -not [string]::Equals([IO.Path]::GetFullPath([IO.Path]::GetDirectoryName($path)), [IO.Path]::GetFullPath($directory), [StringComparison]::OrdinalIgnoreCase)) { throw 'Job proof is outside the selected controller log directory.' }
         $selected=SelectJobProofLog $directory ([string]$request.machine)
         if ($null -eq $selected -or -not [string]::Equals($selected.FullName, [IO.Path]::GetFullPath($path), [StringComparison]::OrdinalIgnoreCase)) { StopObservation 'The selected controller job log changed.' }
-        $length=$selected.Length; $mtime=$selected.LastWriteTimeUtc.Ticks
-        if ($length -lt $offset -or ($length - $offset) -gt 1048576) { StopObservation 'Controller job log was replaced or advanced beyond the verification bound.' }
-        $buffer = New-Object byte[] ([int]($length - $start))
-        $again = New-Object byte[] $buffer.Length
-        foreach ($bytes in @($buffer,$again)) {
-            # Reopen each pass: atomic replacement must not leave both checks
-            # on a retired handle. Reselect before and after every bounded read.
-            $current=SelectJobProofLog $directory ([string]$request.machine)
-            if ($null -eq $current -or $current.FullName -cne $selected.FullName -or
-                $current.Length -ne $length -or $current.LastWriteTimeUtc.Ticks -ne $mtime) { StopObservation 'Controller log selection changed during verification.' }
-            $stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-            try {
-                if ($stream.Length -ne $length) { StopObservation 'Controller job log length changed.' }
-                [void]$stream.Seek($start,[IO.SeekOrigin]::Begin)
-                $read=0
-                while ($read -lt $bytes.Length) {
-                    $part=$stream.Read($bytes,$read,$bytes.Length-$read)
-                    if ($part -eq 0) { StopObservation 'Incomplete controller job log read.' }; $read+=$part
-                }
-                if ($stream.Length -ne $length) { StopObservation 'Controller job log is being written.' }
-            } finally { $stream.Dispose(); $stream=$null }
-            $current=SelectJobProofLog $directory ([string]$request.machine)
-            if ($null -eq $current -or $current.FullName -cne $selected.FullName -or
-                $current.Length -ne $length -or $current.LastWriteTimeUtc.Ticks -ne $mtime) { StopObservation 'Controller log selection changed after verification.' }
+        $sharing = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+        $current = $selected
+        $first = $null
+        # Reopen the log to verify the common bytes and capture a fresh tail.
+        # Bytes appended after the second snapshot belong to the next observation.
+        for ($pass = 0; $pass -lt 2; $pass++) {
+            if ($pass -eq 1) {
+                $current = SelectJobProofLog $directory ([string]$request.machine)
+                if ($null -eq $current -or $current.FullName -cne $selected.FullName -or
+                    $current.CreationTimeUtc.Ticks -ne $selected.CreationTimeUtc.Ticks -or
+                    $current.Length -lt $length) { StopObservation 'Controller log selection changed during verification.' }
+            }
+            $selectedLength = $current.Length
+            $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $sharing)
+            if ($AfterIrEdit) { AssertSourceIdentity $stream $proof 'controller job log' }
+            $length = $stream.Length
+            if ($length -lt $selectedLength -or $length -lt $offset -or ($length - $offset) -gt 1048576) { StopObservation 'Controller job log was replaced or advanced beyond the verification bound.' }
+            $buffer = ReadJobProofRange $stream $start ([int]($length - $start))
+            if ($stream.Length -lt $length) { StopObservation 'Controller job log length changed.' }
+            $stream.Dispose(); $stream = $null
+            if ($pass -eq 0) { $first = $buffer }
         }
+        $prefixLength = [int]($offset - $start)
         $sha = [Security.Cryptography.SHA256]::Create()
-        $prefix = ([BitConverter]::ToString($sha.ComputeHash($buffer,0,[int]($offset - $start)))).Replace('-','').ToLowerInvariant()
-        if ($prefix -cne $expectedHash -or
-            [Convert]::ToBase64String($buffer) -cne [Convert]::ToBase64String($again)) { StopObservation 'Controller job evidence changed after calculation.' }
-        if ($buffer.Length -eq 0 -or $buffer[$buffer.Length-1] -ne 10) { StopObservation 'Incomplete controller job log tail.' }
-        $tail = [Text.Encoding]::UTF8.GetString($buffer,[int]($offset-$start),[int]($length-$offset))
+        $prefix = ([BitConverter]::ToString($sha.ComputeHash($buffer, 0, $prefixLength))).Replace('-','').ToLowerInvariant()
+        if ($prefix -cne $expectedHash -or -not (SameJobPrefix $first $buffer)) { StopObservation 'Controller job evidence changed after calculation.' }
+        if ($buffer[$buffer.Length - 1] -ne 10) { StopObservation 'Incomplete controller job log tail.' }
+        $tail = [Text.Encoding]::UTF8.GetString($buffer, $prefixLength, [int]($length - $offset))
         foreach ($line in ($tail -split "`n")) {
             if ($line -notmatch 'AUTO') { continue }
             if ($line.Contains('AutoPrint started!') -or $line.Contains('AutoPrint finished!') -or
                 $line.Contains('AutoPrint cancelled.') -or $line.Contains('Stopping printing as requested.')) { StopObservation 'Printing job changed after calculation; old decision discarded.' }
             if ($line -match '\bLayer:\s*(\d+)\s*->\s*Current Z\s*=') { $layer = [long]$matches[1] }
         }
-        if ($layer -lt $index -or $layer -gt ($index+1)) { StopObservation 'The production layer advanced beyond the completed CSV decision.' }
+        # A later layer in this same run cannot invalidate an already admitted edit.
+        $upper = if ($AfterIrEdit) { 1000000 } else { $index+1 }
+        if ($layer -lt $index -or $layer -gt $upper) { StopObservation 'The production layer advanced beyond the completed CSV decision.' }
     } catch {
         if ($script:observationWait) { throw }
         StopObservation ('Current controller job could not be verified: ' + $_.Exception.Message)
@@ -305,23 +341,61 @@ function StopDeadline([string]$message) {
     throw $message
 }
 
-function CsvContentHash([string]$path, [long]$expectedSize) {
+function AssertSourceIdentity([IO.FileStream]$stream, $token, [string]$source) {
+    # Windows PowerShell 5.1 already wraps this API for hard-link inspection.
+    # Query the open handle itself, without a compiler or a separate path lookup.
+    $getInfo = [Microsoft.PowerShell.Commands.InternalSymbolicLinkLinkCodeMethods].GetMethod(
+        'GetFileInformationByHandle', [Reflection.BindingFlags]'Static,NonPublic')
+    $arguments = [object[]]@($stream.SafeFileHandle.DangerousGetHandle(), $null)
+    $device = [string](ValueOf $token 'st_dev')
+    $inode = [string](ValueOf $token 'st_ino')
+    if ($device -cnotmatch '^[0-9]{1,20}$' -or $inode -cnotmatch '^[1-9][0-9]{0,19}$' -or
+        $null -eq $getInfo -or -not $getInfo.Invoke($null, $arguments)) {
+        StopObservation "$source file identity is unavailable."
+    }
+    # Python can return a 64-bit volume serial. This API reports its low 32 bits.
+    $info = $arguments[1]
+    $index = ([uint64]$info.FileIndexHigh -shl 32) -bor [uint64]$info.FileIndexLow
+    if ($info.VolumeSerialNumber -ne ([uint64]::Parse($device) -band [uint32]::MaxValue) -or
+        $index.ToString() -cne $inode) { StopObservation "The selected $source was replaced." }
+}
+
+function CsvContentHash([string]$path, [long]$expectedSize, [switch]$AfterIrEdit, $prefix = $null) {
     if ($expectedSize -le 0 -or $expectedSize -gt 33554432) { throw 'Monitoring CSV content verification exceeds its bounded size.' }
     $stream = $null; $sha = $null
     try {
         $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-        if ($stream.Length -ne $expectedSize) { StopObservation 'Monitoring CSV size changed before content verification.' }
+        $length = $stream.Length
+        $limit = $expectedSize + 1
+        if ($null -ne $prefix) {
+            AssertSourceIdentity $stream $prefix.token 'Monitoring CSV'
+            if ($length -lt $prefix.length -or $length -gt 33554432) { StopObservation 'Monitoring CSV size changed outside the verification bounds.' }
+            $limit = $expectedSize
+        } elseif ($length -ne $expectedSize) {
+            if ($AfterIrEdit -and $length -gt $expectedSize) { return $null }
+            StopObservation 'Monitoring CSV size changed before content verification.'
+        }
         $sha = [Security.Cryptography.SHA256]::Create()
         $buffer = New-Object byte[] 65536
         [long]$count = 0
-        while ($count -le $expectedSize) {
-            $part = $stream.Read($buffer, 0, [int][Math]::Min($buffer.Length, $expectedSize + 1 - $count))
+        while ($count -lt $limit) {
+            $part = $stream.Read($buffer, 0, [int][Math]::Min($buffer.Length, $limit - $count))
             if ($part -eq 0) { break }
             $count += $part
-            if ($count -gt $expectedSize) { StopObservation 'Monitoring CSV grew during content verification.' }
+            if ($count -gt $expectedSize) {
+                if ($AfterIrEdit) { return $null }
+                StopObservation 'Monitoring CSV grew during content verification.'
+            }
             [void]$sha.TransformBlock($buffer, 0, $part, $buffer, 0)
         }
-        if ($count -ne $expectedSize -or $stream.Length -ne $expectedSize) { StopObservation 'Monitoring CSV changed during content verification.' }
+        $end = $stream.Length
+        if ($count -ne $expectedSize -or $end -lt $length -or $end -gt 33554432) { StopObservation 'Monitoring CSV changed during content verification.' }
+        if ($null -ne $prefix) {
+            $prefix.length = $end
+        } elseif ($end -ne $expectedSize) {
+            if ($AfterIrEdit) { return $null }
+            StopObservation 'Monitoring CSV changed during content verification.'
+        }
         [void]$sha.TransformFinalBlock([byte[]]@(), 0, 0)
         return ([BitConverter]::ToString($sha.Hash)).Replace('-', '').ToLowerInvariant()
     } finally {
@@ -330,7 +404,7 @@ function CsvContentHash([string]$path, [long]$expectedSize) {
     }
 }
 
-function AssertCsvFile($token, $observation) {
+function AssertCsvFile($token, $observation, [switch]$AfterIrEdit) {
     $script:observationWait = $false
     $script:deadlineWait = $false
     $path = [string](ValueOf $token 'path')
@@ -347,24 +421,42 @@ function AssertCsvFile($token, $observation) {
     if ($expectedMtime -le 0 -or $expectedMtime -gt [DateTime]::MaxValue.Ticks) { throw 'Monitoring CSV UTC ticks are outside the supported range.' }
     $file = New-Object IO.FileInfo($path)
     $file.Refresh()
-    if (-not $file.Exists -or $file.Length -ne $expectedSize -or
-        $file.LastWriteTimeUtc.Ticks -ne $expectedMtime) {
+    $changed = -not $file.Exists -or $file.Length -ne $expectedSize -or $file.LastWriteTimeUtc.Ticks -ne $expectedMtime
+    if ($changed -and -not $AfterIrEdit) {
         StopObservation 'The Monitoring CSV changed after the decision; no settings were saved.'
     }
     # Reopen for the second pass so an atomic replacement cannot leave both
     # checks reading an old, still-open handle. This is bounded evidence,
     # not an atomic lock with the later device operation.
-    for ($pass = 0; $pass -lt 2; $pass++) {
-        if ((CsvContentHash $path $expectedSize) -cne $expectedHash) { StopObservation 'The Monitoring CSV content changed after the decision.' }
+    for ($pass = 0; -not $changed -and $pass -lt 2; $pass++) {
+        # A null digest signals growth during a strict post-edit read.
+        $hash = CsvContentHash $path $expectedSize -AfterIrEdit:$AfterIrEdit
+        if ($null -ne $hash -and $hash -cne $expectedHash) { StopObservation 'The Monitoring CSV content changed after the decision.' }
         $file.Refresh()
-        if (-not $file.Exists -or $file.Length -ne $expectedSize -or
-            $file.LastWriteTimeUtc.Ticks -ne $expectedMtime) { StopObservation 'The Monitoring CSV changed during verification.' }
+        $changed = $null -eq $hash -or -not $file.Exists -or $file.Length -ne $expectedSize -or $file.LastWriteTimeUtc.Ticks -ne $expectedMtime
+        if ($changed -and -not $AfterIrEdit) { StopObservation 'The Monitoring CSV changed during verification.' }
     }
     $finished = ValueOf $token 'finished_ticks'
     if (($finished -isnot [int] -and $finished -isnot [long]) -or $finished -le 0 -or $finished -gt [DateTime]::MaxValue.Ticks) { throw 'A valid integer completed-row UTC timestamp is required.' }
-    $index = [int]$observation.row_index
-    AssertJobProof (ValueOf $token 'job') $index
-    # Last check after the bounded CSV and job reads. A future clock is a
+    if (-not $AfterIrEdit) {
+        AssertJobProof (ValueOf $token 'job') ([int]$observation.row_index)
+    } elseif ($changed) {
+        # Only a changed post-edit snapshot needs this proof. Reopen twice and
+        # hash exactly the bytes used for the decision. Newly appended bytes
+        # belong to the next observation, including an unfinished next row.
+        if (-not $file.Exists -or $file.Length -lt $expectedSize -or $file.Length -gt 33554432) {
+            StopObservation 'The Monitoring CSV disappeared, shrank or exceeded its size bound.'
+        }
+        $prefix = @{token=$token;length=$file.Length}
+        for ($pass = 0; $pass -lt 2; $pass++) {
+            if ((CsvContentHash $path $expectedSize -prefix $prefix) -cne $expectedHash) { StopObservation 'The admitted Monitoring CSV content changed.' }
+            $file.Refresh()
+            if (-not $file.Exists -or $file.Length -lt $prefix.length -or $file.Length -gt 33554432) { StopObservation 'The Monitoring CSV changed during prefix verification.' }
+            $prefix.length = $file.Length
+        }
+        AssertJobProof (ValueOf $token 'job') ([int]$observation.row_index) -AfterIrEdit
+    }
+    # Last check after the bounded reads. A future clock is a
     # different observation fault and does not grant history retention.
     $now = [DateTime]::UtcNow
     $fileAge = ($now - $file.LastWriteTimeUtc).TotalSeconds
@@ -398,7 +490,7 @@ function ReadFields($root, $pidExpected, $fieldMap, $scope = [IntPtr]::Zero) {
         # Read itself verifies owned EDIT / BUTTON+CHECKBUTTON role, including
         # after the value/state read. Avoid a duplicate COM role lookup here.
         if ($kind -notin @('text','toggle')) { throw 'A native Sequence input no longer has its verified kind.' }
-        $values[$entry.Name] = [BinderJetNativeFields]::Read($root, $window, $pidExpected, $kind)
+        $values[$entry.Name] = [BinderJetNativeFields]::Read($root, $window, $pidExpected, $kind, $nativeWaitPolicy)
     }
     return $values
 }
@@ -415,7 +507,7 @@ function AssertOtherFields($actual, $baseline) {
 function ImportBundledBridge([string]$path) {
     # Pin the reviewed bridge bytes, including for Internet-zone downloads.
     # Rebuilding UiaBridge.dll requires review and updating this digest.
-    $expected = '939c65d211ff9d144e956eb7b2bae26c4cfab80437c2f0a6c60efa70f4c1b215'
+    $expected = 'bbf01aea6655a29f508a6060b094f403cf791c6ad7dd1a6df692522072b804ab'
     $stream = $null; $sha = $null
     try {
         if (-not [IO.File]::Exists($path)) { throw 'Bundled UI bridge file is missing.' }
@@ -446,7 +538,7 @@ function ImportBundledBridge([string]$path) {
 function SequenceMetadata($root, $pidExpected) {
     $script:controlWait = $true
     $saveVisible = $false
-    foreach ($control in @([BinderJetNativeProcess]::Enumerate($root, $pidExpected))) {
+    foreach ($control in @([BinderJetNativeProcess]::Enumerate($root, $pidExpected, $nativeWaitPolicy))) {
         if ($control.visible -and [string]$control.class_name -match '(?i)BUTTON' -and
             ([string]$control.text).Trim() -ieq 'Save') { $saveVisible = $true }
     }
@@ -551,7 +643,7 @@ function VisibleReaudit($root, $pidExpected, $handles) {
     }
     AssertAutomatic $root $pidExpected $fresh.handles
     $script:controlWait = $true
-    $fresh.state = ([BinderJetNativeProcess]::ReadText($root, (HandleOf $fresh.handles 'state'), $pidExpected)).Trim()
+    $fresh.state = ([BinderJetNativeProcess]::ReadText($root, (HandleOf $fresh.handles 'state'), $pidExpected, $nativeWaitPolicy)).Trim()
     if ($fresh.state -notin @('AUTO','RUNNING')) { throw 'Automatic recipe updates require a fresh AUTO/RUNNING state.' }
     return $fresh
 }
@@ -618,7 +710,7 @@ function ScopedPreparedControl($root, $pidExpected, $handles) {
     if ($afterMachine -cne $machine) { $script:identityFailure = $true; throw 'The selected machine identity changed during recovery.' }
     AssertAutomatic $root $pidExpected $handles
     $script:controlWait = $true
-    $state = ([BinderJetNativeProcess]::ReadText($root, (HandleOf $handles 'state'), $pidExpected)).Trim()
+    $state = ([BinderJetNativeProcess]::ReadText($root, (HandleOf $handles 'state'), $pidExpected, $nativeWaitPolicy)).Trim()
     if ($state -notin @('AUTO','RUNNING')) { throw 'Automatic recipe updates require a fresh AUTO/RUNNING state.' }
     return @{success=$true;machine=$machine;fields=$fields;field_map=$map;handles=$handles;setting=$fields['textBoxHeatingOutput'];state=$state}
 }
@@ -663,11 +755,17 @@ $script:identityFailure = $false
 $script:controlWait = $false
 
 try {
-    $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
+    $json = if ($PSBoundParameters.ContainsKey('RequestJson')) { $RequestJson } else { [Console]::In.ReadToEnd() }
+    $request = $json | ConvertFrom-Json
     ImportBundledBridge ([string]$request.bridge_path)
+    $nativeWaitPolicy = [BinderJetWaitPolicy]::Bounded
     if ($request.operation -eq 'discover') {
-        if ($request.expected_machine -ceq 'M2' -and [string]::IsNullOrWhiteSpace([string]$request.expected_image_path)) {
+        $hasImageFilter = -not [string]::IsNullOrWhiteSpace([string]$request.expected_image_path)
+        if ($request.expected_machine -ceq 'M2' -and -not $hasImageFilter) {
             throw 'M2 reconnect requires the selected controller executable path.'
+        }
+        if ($hasImageFilter -and $request.expected_machine -cin $machineCaptions) {
+            $nativeWaitPolicy = [BinderJetWaitPolicy]::WaitForResponse
         }
         $windows = New-Object 'Collections.Generic.List[object]'
         $complete=$true; $visited=0
@@ -689,7 +787,7 @@ try {
             if ($window -eq [IntPtr]::Zero) { $window = [BinderJetNativeProcess]::FindRoot([int]$process.Id) }
             if ($window -eq [IntPtr]::Zero) { continue }
             $machine = 'unknown'
-            if ([BinderJetQueuedNavigation]::Responsive($window,[int]$process.Id,100)) {
+            if ([BinderJetQueuedNavigation]::Responsive($window,[int]$process.Id,100,$nativeWaitPolicy)) {
                 try { $machine = DiscoverNativeMachine $window ([int]$process.Id) ($request.expected_machine -ceq 'M2') } catch { }
             }
             # Only a native label proves the reconnect partition or identifies M2.
@@ -717,12 +815,16 @@ try {
         $script:identityFailure = $true
         [BinderJetNativeProcess]::ValidateWindow($root, $pidExpected)
         $script:identityFailure = $false
-        if ($isM2) { AssertM2Image $pidExpected }
+        if ($isM2 -or ($request.machine -cin $machineCaptions -and -not [string]::IsNullOrWhiteSpace([string]$request.image_path))) {
+            AssertControllerImage $pidExpected
+            $nativeWaitPolicy = [BinderJetWaitPolicy]::WaitForResponse
+        }
+        $waitsForResponse = $nativeWaitPolicy -eq [BinderJetWaitPolicy]::WaitForResponse
         if ($request.operation -eq 'validate') {
             $handles = @{}
             if ($isM2) {
                 $script:identityFailure = $true
-                $label = VisibleMachineLabel $root $pidExpected @([BinderJetNativeProcess]::Enumerate($root, $pidExpected))
+                $label = VisibleMachineLabel $root $pidExpected @([BinderJetNativeProcess]::Enumerate($root, $pidExpected, $nativeWaitPolicy))
                 if ($null -eq $label) { throw 'The exact M2 machine label could not be verified.' }
                 $handles['machine'] = [long]$label.hwnd
             }
@@ -751,7 +853,7 @@ try {
                     $null -eq (ValueOf $handles 'scope_proof')) {
                     # Rebound endpoints have no cached controls yet. Discover
                     # exact global labels read-only; do not enter any page.
-                    $controls = @([BinderJetNativeProcess]::Enumerate($root, $pidExpected))
+                    $controls = @([BinderJetNativeProcess]::Enumerate($root, $pidExpected, $nativeWaitPolicy))
                     $captions = @()
                     if ($isM2) { $captions = $machineCaptions + $m2StatusCaptions }
                     $records = @(VisibleGlobalLabels $root $pidExpected $controls $captions)
@@ -764,7 +866,7 @@ try {
                 $script:controlWait = $true
                 if (-not (Owned $root $stateHandle $pidExpected)) { throw 'The audited task-state label is unavailable.' }
                 if ($isM2) { AssertLabelIdentity $root $pidExpected $stateHandle 'labelTaskStatus' }
-                $state = ([BinderJetNativeProcess]::ReadText($root, $stateHandle, $pidExpected)).Trim()
+                $state = ([BinderJetNativeProcess]::ReadText($root, $stateHandle, $pidExpected, $nativeWaitPolicy)).Trim()
                 $response = @{success=$true;machine=$machine;state=$state;handles=$handles}
             }
             'enter_sequence' {
@@ -774,7 +876,7 @@ try {
                 $response = @{success=$true;machine=$machine;entered=$true}
             }
             'metadata' {
-                $response = @{success=$true;records=@(ReadSequenceInventory { SequenceMetadata $root $pidExpected } $isM2)}
+                $response = @{success=$true;records=@(ReadSequenceInventory { SequenceMetadata $root $pidExpected } $waitsForResponse)}
             }
             'prepare_control' {
                 $records = @($request.metadata | Where-Object { $null -ne $_ })
@@ -782,9 +884,9 @@ try {
                 $response = PreparedControl $root $pidExpected $records
             }
             'recover_control' {
-                # A single bounded READ-ONLY operation; no navigation, IR edit or Save.
+                # A single read-only operation with no navigation, IR edit or Save.
                 $script:controlWait = $true
-                if ([BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) { throw 'The user is editing a target field; automatic Save is suspended.' }
+                if (-not $waitsForResponse -and [BinderJetQueuedNavigation]::IsUserEditing($root, $pidExpected)) { throw 'The user is editing a target field; automatic Save is suspended.' }
                 if ($null -ne (ValueOf $handles 'scope_proof')) {
                     # No general catch: provider, global identity and scoped inventory
                     # failures cannot fall back to a broader inventory.
@@ -816,6 +918,12 @@ try {
                     -not [BinderJetLeafMetadata]::IsDescendant($root, $scope, $save, $pidExpected)) { throw 'IR/Save no longer belong to the controlled Sequence view.' }
                 $irMap = ValueOf $request.field_map 'textBoxHeatingOutput'
                 if ($null -eq $irMap -or [long](ValueOf $irMap 'hwnd') -ne $ir.ToInt64() -or [string](ValueOf $irMap 'kind') -cne 'text') { throw 'The IR field map no longer matches its verified native handle.' }
+                # A selected controller can wait for the state reply. Audit the fields after that wait.
+                if ($waitsForResponse) {
+                    [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected)
+                    AssertAutomatic $root $pidExpected $handles
+                    $script:controlWait = $true
+                }
                 $before = ReadFields $root $pidExpected $request.field_map $scope
                 AssertOtherFields $before $request.baseline
                 if (-not $before.ContainsKey('textBoxHeatingOutput') -or [string]$before['textBoxHeatingOutput'] -cne [string]$request.expected_ir) { throw 'The IR setting changed outside this module; no settings were saved.' }
@@ -827,20 +935,27 @@ try {
                     throw 'M2 automatic heating requires at least 0.3 percent IR power.'
                 }
                 if ([string]::IsNullOrWhiteSpace([string]$request.edit_marker) -or [string]::IsNullOrWhiteSpace([string]$request.save_marker)) { throw 'Write-ahead edit/Save markers are required.' }
-                $script:controlWait = $true
-                [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected)
+                if (-not $waitsForResponse) {
+                    $script:controlWait = $true
+                    [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected)
+                }
                 AssertAutomatic $root $pidExpected $handles
                 $script:controlWait = $false
                 AssertCsvFile $request.csv_token $request.observation
                 [IO.File]::WriteAllText([string]$request.edit_marker, 'edit-may-have-started')
-                [BinderJetNativeFields]::SetIr($root, $ir, $pidExpected, [string]$request.power)
+                [BinderJetNativeFields]::SetIr($root, $ir, $pidExpected, [string]$request.power, $nativeWaitPolicy)
+                if ($waitsForResponse) {
+                    [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected)
+                    AssertAutomatic $root $pidExpected $handles
+                }
                 $after = ReadFields $root $pidExpected $request.field_map $scope
                 AssertOtherFields $after $request.baseline
                 if ([Math]::Abs((FiniteNumber ([string]$after['textBoxHeatingOutput'])) - $desired) -gt 0.000000001) { throw 'IR input readback failed before Save.' }
                 AssertAutomatic $root $pidExpected $handles
-                AssertCsvFile $request.csv_token $request.observation
-                [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected)
-                # This durable marker precedes the only queued Save. A timeout,
+                # The controller may log more layers while the admitted edit is in flight.
+                AssertCsvFile $request.csv_token $request.observation -AfterIrEdit
+                if (-not $waitsForResponse) { [BinderJetNativeFields]::ValidateSave($root, $save, $pidExpected) }
+                # This durable marker precedes the only Save. A timeout,
                 # cancellation or uncertain result must never trigger a retry.
                 [IO.File]::WriteAllText([string]$request.save_marker, 'save-may-have-started')
                 if ([string]::IsNullOrWhiteSpace([string]$request.dispatch_receipt) -or
@@ -851,7 +966,7 @@ try {
                 $receipt = @{transaction_id=[string]$request.transaction_id; pid=$pidExpected;
                     hwnd=$root.ToInt64(); power=[string]$request.power; completed=$true}
                 [IO.File]::WriteAllText([string]$request.dispatch_receipt, ($receipt | ConvertTo-Json -Compress))
-                $verified = [BinderJetNativeFields]::Read($root, $ir, $pidExpected, 'text')
+                $verified = [BinderJetNativeFields]::Read($root, $ir, $pidExpected, 'text', $nativeWaitPolicy)
                 if ([Math]::Abs((FiniteNumber $verified) - $desired) -gt 0.000000001) { throw 'IR readback after queued Save did not match.' }
                 $response = @{success=$true;save_invoked=$true;setting=$verified}
             }

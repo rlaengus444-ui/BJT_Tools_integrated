@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Standalone BinderJet UI extension. Does not modify the original application."""
 
+from contextlib import contextmanager, suppress
 from pathlib import Path
 import math
 import queue
@@ -26,16 +27,18 @@ MODE_LABELS = {"UI 자동 적용": "control"}
 
 
 def write_error_log(message):
-    path = Path(__file__).resolve().with_name("IR-module-error.log")
     try:
+        path = Path(__file__).resolve().with_name("IR-module-error.log")
         previous = b""
         if path.exists():
             with path.open("rb") as source:
                 source.seek(max(0, path.stat().st_size - 65536))
                 previous = source.read(65536)
-        value = (time.strftime("%Y-%m-%d %H:%M:%S ") + str(message) + "\n").encode("utf-8")
+        value = (time.strftime("%Y-%m-%d %H:%M:%S ") + str(message) + "\n").encode("utf-8", errors="replace")
         path.write_bytes((previous + value)[-131072:])
-    except OSError:
+    except Exception:
+        # Also called by the control worker. Optional diagnostics must never
+        # interrupt delivery of the underlying event.
         pass
 
 
@@ -469,8 +472,25 @@ class ThermalFeedbackWindow:
                 # that callback captured the outgoing segment's metadata.
                 self._history_target_temperature = target
 
+    @contextmanager
+    def _display_update(self):
+        try:
+            yield
+        except Exception as error:
+            # The worker has already queued these events. Never replay one
+            # or abandon the rest of a drained batch after a rendering error.
+            with suppress(Exception):
+                failure = (type(error), str(error)[:512])
+                if failure != getattr(self, '_last_display_error', None):
+                    self._last_display_error = failure
+                    write_error_log(traceback.format_exc())
+
     def _poll_archives(self):
         for event in self.archive.poll():
+            self._show_archive_event(event)
+
+    def _show_archive_event(self, event):
+        with self._display_update():
             if event["kind"] == "saved":
                 self._append_log(f"CSV·플롯 자동 저장 완료 · {event['row_count']}행 · {event['path']}")
                 for name, path in event.get("plot_paths", {}).items():
@@ -513,8 +533,10 @@ class ThermalFeedbackWindow:
             self._show_rebound_target(actual)
         self._last_limit_snapshot = payload.get("limit_status")
         if "display_target_c" in payload:
-            self.charts.set_target_temperature(payload["display_target_c"])
-        self._record_chart_payload(payload)
+            with self._display_update():
+                self.charts.set_target_temperature(payload["display_target_c"])
+        with self._display_update():
+            self._record_chart_payload(payload)
         features = payload.get('slice_features')
         if features is None:
             self.slice_panel.live.set("실행 중 층 데이터: 이미지 미연결 또는 유효한 관찰 없음")
@@ -545,18 +567,27 @@ class ThermalFeedbackWindow:
         self.decision.set(reasons or (payload["status"] + (" · " + snapshot.details if snapshot.details else "")))
 
     def _pump(self):
-        self._poll_archives()
+        destroyed = False
+        with self._display_update():
+            destroyed = self._pump_once()
+        if not destroyed:
+            self.root.after(50, self._pump)
+
+    def _pump_once(self):
         if self.closing:
+            self._poll_archives()
             if not self._closing_archive_started:
                 if not self._closing_charts_finalized:
                     for event in self.controller.drain_chart_events():
-                        self._record_chart_payload(event.payload)
+                        with self._display_update():
+                            self._record_chart_payload(event.payload)
                     discovering = self.discovery_thread is not None and self.discovery_thread.is_alive()
                     expired = time.monotonic() >= self.close_deadline
                     if (self._close_workers_ready() and not self.controller.chart_events_pending) or expired:
                         if expired:
                             for event in self.controller.drain_chart_events(128):
-                                self._record_chart_payload(event.payload)
+                                with self._display_update():
+                                    self._record_chart_payload(event.payload)
                         self._capture_current_plot()
                         self._closing_charts_finalized = True
                 if self._closing_charts_finalized:
@@ -577,13 +608,22 @@ class ThermalFeedbackWindow:
                 else:
                     self.archive.close()
                     self.root.destroy()
-                    return
-            self.root.after(50, self._pump)
+                    return True
             return
+        with self._display_update():
+            self._poll_archives()
         if getattr(self.controller, "closed", False):
             # A canceled failed-export close leaves a read-only recovery window.
-            self.root.after(50, self._pump)
             return
+        with self._display_update():
+            self._poll_discovery()
+        for event in self.controller.poll():
+            self._show_session_event(event)
+        with self._display_update():
+            self._reconcile_slice_state()
+        self._refresh_buttons()
+
+    def _poll_discovery(self):
         try:
             targets, error = self.discovery_queue.get_nowait()
         except queue.Empty:
@@ -599,7 +639,9 @@ class ThermalFeedbackWindow:
             self._append_log(error or f"실행 창 {len(targets)}개 검색. 연결 버튼으로 시작하세요.")
             if not targets:
                 self.capability.set(error or "BinderJet 실행 창을 찾지 못했습니다. 프로그램을 실행한 뒤 다시 검색하세요.")
-        for event in self.controller.poll():
+
+    def _show_session_event(self, event):
+        with self._display_update():
             if event.kind == "connected":
                 self.status.set("연결됨 · 상태 확인 중")
                 setting = self.controller.slice_dataset_setting
@@ -628,14 +670,16 @@ class ThermalFeedbackWindow:
                 self._append_log(event.payload)
             elif event.kind == "finished":
                 self.current_run_key = None
-                self._capture_current_plot()
-                self.archive.submit()
-                self.slice_panel.clear_session()
+                # Earlier segments may already be captured. A failure to
+                # capture the current chart must not strand those exports.
+                with self._display_update():
+                    self._capture_current_plot()
+                with self._display_update():
+                    self.archive.submit()
+                with self._display_update():
+                    self.slice_panel.clear_session()
                 self.status.set("연결 오류" if self.controller.error else "연결 해제됨")
                 self._append_log("외부 모듈 연결 종료. 원본 프로그램의 가열 ON/OFF는 변경하지 않습니다.")
-        self._reconcile_slice_state()
-        self._refresh_buttons()
-        self.root.after(50, self._pump)
 
     def _show_rebound_target(self, target):
         self.targets = [x for x in self.targets if x.machine != target.machine] + [target]

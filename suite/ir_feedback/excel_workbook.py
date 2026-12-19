@@ -27,13 +27,20 @@ from .layer_algorithm import LayerRecommendation, number
 from .slice_data import FEATURE_NAMES
 from .output_limit import validate_maximum_ir
 
+BUILTIN_SHA256 = 'eb34cd39d364011015bee1a03cc1c024a1bb41911df35ed5aeac41b299941c20'
+BUILTIN_MAPPING = ('수동 테스트', 'B13', 'C13', 'D13', 'B5', 'A13', 'BL13')
+
 _CELL = re.compile(r"^\$?([A-Za-z]{1,3})\$?([1-9][0-9]{0,6})$")
+_QUALIFIED_CELL = re.compile(r"('(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)!(\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6})")
 _SAFE_FUNCTIONS = frozenset("IF IFERROR IFNA AND OR NOT TRUE FALSE ABS MIN MAX SUM AVERAGE COUNT COUNTA COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS INT ROUND ROUNDUP ROUNDDOWN SIGN MOD POWER SQRT ISNUMBER ISBLANK ISTEXT ISERROR ISNA CHOOSE MATCH INDEX LOOKUP VLOOKUP HLOOKUP XLOOKUP SUMPRODUCT MEDIAN LARGE SMALL FLOOR CEILING TRUNC EXACT LEN LEFT RIGHT MID CONCAT CONCATENATE TEXT VALUE N NA".split())
 _PROHIBITED_PARTS = ("xl/externallinks/", "xl/querytables/", "xl/embeddings/", "xl/activex/", "xl/macrosheets/", "xl/dialogsheets/", "xl/vbaproject", "xl/connections.xml")
 _MAX_BYTES = 16 * 1024 * 1024
 _MAX_UNCOMPRESSED = 128 * 1024 * 1024
 _MAX_ROWS = 10000
 _NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main", "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships", "p": "http://schemas.openxmlformats.org/package/2006/relationships"}
+_FORMULA_TAG = "{" + _NS["m"] + "}f"
+_VALUE_TAG = "{" + _NS["m"] + "}v"
+_INLINE_TAG = "{" + _NS["m"] + "}is"
 
 
 class _WorkbookRequestError(RuntimeError):
@@ -117,10 +124,16 @@ class WorkbookSpec:
         return coords, target
 
 
+def _without_literals(formula):
+    text = formula or ""
+    return re.sub(r'"(?:[^"]|"")*"', '""', text) if '"' in text else text
+
+
 def _formula_safe(formula):
     # Ignore quoted literals and quoted sheet names while inspecting syntax.
-    f = re.sub(r'"(?:[^"]|"")*"', '""', formula or "")
-    f = re.sub(r"'(?:[^']|'')*'", "SHEET", f)
+    f = _without_literals(formula)
+    if "'" in f:
+        f = re.sub(r"'(?:[^']|'')*'", "SHEET", f)
     if any(token in f for token in ("[", "]", "|", "@", "#", "{", "}")):
         raise ValueError("외부 참조·동적 배열·오류가 있는 수식은 사용할 수 없습니다.")
     for name in re.findall(r"(?<![A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_.]*)\s*\(", f):
@@ -130,12 +143,12 @@ def _formula_safe(formula):
 
 def _reject_future_reference(formula, current_row, sheet_name, first_row):
     """Historical rows are frozen, so references to future rows are unsafe."""
-    f = re.sub(r'"(?:[^"]|"")*"', '""', formula or "")
-    qualified = re.compile(r"('(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)!(\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6})")
-    def qualified_cell(match):
-        name = match.group(1).strip("'").replace("''", "'")
-        return match.group(2) if name.lower() == sheet_name.lower() else "0"
-    f = qualified.sub(qualified_cell, f)
+    f = _without_literals(formula)
+    if "!" in f:
+        def qualified_cell(match):
+            name = match.group(1).strip("'").replace("''", "'")
+            return match.group(2) if name.lower() == sheet_name.lower() else "0"
+        f = _QUALIFIED_CELL.sub(qualified_cell, f)
     for match in re.finditer(r"(?<![A-Za-z0-9_.])\$?[A-Za-z]{1,3}\$?([1-9][0-9]{0,6})(?![A-Za-z0-9_])", f):
         row = int(match.group(1))
         if row >= first_row and row > current_row:
@@ -144,7 +157,7 @@ def _reject_future_reference(formula, current_row, sheet_name, first_row):
 
 def _reject_cross_sheet_history(formula, sheet_name, first_row, target):
     """Another sheet cannot depend on inputs or the changing target."""
-    f = re.sub(r'"(?:[^"]|"")*"', '""', formula or "")
+    f = _without_literals(formula)
     qualified = re.compile(r"('(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)!(\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6})(?::(\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}))?")
     for match in qualified.finditer(f):
         name = match.group(1).strip("'").replace("''", "'")
@@ -157,12 +170,13 @@ def _reject_cross_sheet_history(formula, sheet_name, first_row, target):
 
 
 def _referenced_sheets(formula):
-    f = re.sub(r'"(?:[^"]|"")*"', '""', formula or "")
-    qualified = re.compile(r"('(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)!(\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6})")
+    f = _without_literals(formula)
+    if "!" not in f:
+        return set()
     if re.search(r"[A-Za-z0-9_]:[A-Za-z0-9_]+!", f):
         raise ValueError("3차원 시트 참조는 사용할 수 없습니다.")
-    names = {m.group(1).strip("'").replace("''", "'").lower() for m in qualified.finditer(f)}
-    if "!" in qualified.sub("CELL", f):
+    names = {m.group(1).strip("'").replace("''", "'").lower() for m in _QUALIFIED_CELL.finditer(f)}
+    if "!" in _QUALIFIED_CELL.sub("CELL", f):
         raise ValueError("확인할 수 없는 워크시트 참조입니다.")
     return names
 
@@ -230,13 +244,13 @@ def inspect_workbook(spec: WorkbookSpec, data: bytes, stop_event=None):
                     letters = chr(65 + rem) + letters
                 return cells.get(letters + str(row))
             rec = element_at(spec.recommendation_cell)
-            if rec is None or rec.find("m:f", _NS) is None:
+            if rec is None or rec.find(_FORMULA_TAG) is None:
                 raise ValueError("권장 IR 시작 셀에 수식이 있어야 합니다.")
             for address in (spec.temperature_cell, spec.actual_power_cell, spec.layer_cell, spec.target_cell,
                             *(address for _, address in spec.slice_cells())):
                 if address:
                     c = element_at(address)
-                    if c is not None and c.find("m:f", _NS) is not None:
+                    if c is not None and c.find(_FORMULA_TAG) is not None:
                         raise ValueError("입력 및 목표 셀에는 수식이 없어야 합니다: " + address)
             input_columns = {col for col, _ in coords}
             recommendation_column = _address(spec.recommendation_cell)[0]
@@ -252,11 +266,11 @@ def inspect_workbook(spec: WorkbookSpec, data: bytes, stop_event=None):
                     max_column = max(max_column, col)
                 except ValueError:
                     raise ValueError("워크시트에 잘못된 셀 주소가 있습니다.")
-                formula = cell.find("m:f", _NS)
+                formula = cell.find(_FORMULA_TAG)
                 if row >= coords[0][1] and formula is not None:
                     _reject_future_reference(formula.text, row, matches[0].get("name"), coords[0][1])
-                value = cell.find("m:v", _NS)
-                inline = cell.find("m:is", _NS)
+                value = cell.find(_VALUE_TAG)
+                inline = cell.find(_INLINE_TAG)
                 if row >= coords[0][1] and col in input_columns and formula is not None:
                     raise ValueError("층별 입력 열에는 수식이 없어야 합니다: " + address)
                 if row >= coords[0][1] and col not in input_columns and formula is None and (
@@ -270,7 +284,7 @@ def inspect_workbook(spec: WorkbookSpec, data: bytes, stop_event=None):
             for info in infos:
                 check_cancelled()
                 if info.filename.lower().startswith("xl/worksheets/") and info.filename.lower().endswith(".xml"):
-                    root = ET.fromstring(z.read(info))
+                    root = sheet if info.filename == sheet_path else ET.fromstring(z.read(info))
                     sheet_id = paths.get(info.filename.lower())
                     formulas = []
                     for position, formula in enumerate(root.findall(".//m:f", _NS)):
@@ -331,7 +345,7 @@ class WorkbookController:
     def __init__(self, spec: WorkbookSpec, target_temperature_c: float, *, timeout=8.0, stop_event=None, maximum_ir_percent=100.0, on_created=None, prepared_workbook=None):
         self.spec = spec
         self.maximum_ir_percent = validate_maximum_ir(maximum_ir_percent)
-        self.timeout = float(timeout)
+        self.timeout = None if timeout is None else float(timeout)
         self.stop_event = stop_event
         if not number(target_temperature_c):
             raise ValueError("목표 온도는 유효한 숫자여야 합니다.")
@@ -366,6 +380,12 @@ class WorkbookController:
                 raise ValueError('Excel 파일과 검사 정보가 일치하지 않습니다.')
             data = prepared.data
             self.metadata = dict(prepared.metadata)
+            # Only the verified integration workbook has a repeatable final row.
+            self._extend_builtin = (
+                self.metadata['sha256'] == BUILTIN_SHA256 and
+                spec == WorkbookSpec(spec.path, *BUILTIN_MAPPING, expected_sha256=BUILTIN_SHA256) and
+                (self.metadata['sheet'], self.metadata['first_row'], self.metadata['last_row'],
+                 self.metadata['max_column']) == (spec.sheet, 13, 3012, 123))
             if self.stop_event is not None and self.stop_event.is_set():
                 raise InterruptedError("연결이 취소되어 Excel 계산을 시작하지 않았습니다.")
             temp = tempfile.TemporaryDirectory(prefix="IR-feedback-excel-")
@@ -392,7 +412,10 @@ class WorkbookController:
                            recommendation=spec.recommendation_cell, target=spec.target_cell,
                            layer=spec.layer_cell, first=self.metadata["first_row"], last=self.metadata["last_row"],
                            max_column=self.metadata["max_column"], slice_inputs=dict(spec.slice_cells()))
-            self._call(request, max(30.0, self.timeout))
+            if self._extend_builtin:
+                request['extend_builtin'] = True
+            init_timeout = None if self.timeout is None else max(30.0, self.timeout)
+            self._call(request, init_timeout)
         except Exception:
             self.close(force=True)
             raise
@@ -521,7 +544,9 @@ class WorkbookController:
 
     def reset(self):
         if self._count:
-            self._call({"op": "reset"}, max(30.0, getattr(self, "timeout", 8.0)))
+            timeout = getattr(self, "timeout", 8.0)
+            reset_timeout = None if timeout is None else max(30.0, timeout)
+            self._call({"op": "reset"}, reset_timeout)
         self._count = 0
         self._last_layer = None
 
@@ -532,7 +557,8 @@ class WorkbookController:
             raise ValueError("온도 또는 현재 IR 출력이 올바르지 않습니다.")
         if restart or (self._last_layer is not None and layer != self._last_layer + 1):
             self.reset()
-        if self.metadata["first_row"] + self._count > self.metadata["last_row"]:
+        last_row = 1048576 if getattr(self, '_extend_builtin', False) else self.metadata["last_row"]
+        if self.metadata["first_row"] + self._count > last_row:
             raise ValueError("Excel 수식이 준비된 층 수를 초과했습니다.")
         request = dict(op="step", index=self._count, layer=layer,
                        temperature=temperature_c, actual=previous_actual_power, target=self.target)

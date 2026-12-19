@@ -22,6 +22,7 @@ except ImportError:
     TkinterDnD = None
 
 from slice_compare_engine import SourceSpec, CompareOptions, compare_sources
+from layer_formats import MAX_LAYER_PIXELS
 
 
 # Style only this tool's widgets; other tabs keep their own theme and settings.
@@ -51,7 +52,7 @@ DIFFERENCES = {'format': '실제 파일 형식', 'frame_count': '프레임 / 페
     'width': '가로 해상도', 'height': '세로 해상도', 'bit_depth': '채널당 비트 수',
     'channels': '채널 수', 'bits_per_pixel': '픽셀당 비트 수', 'dtype': '픽셀 데이터 타입',
     'mode': '색상 모드', 'palette_sha256': '색상 팔레트', 'orientation': '이미지 방향',
-    'color_info': '색상 프로파일 / 색상 해석', 'color_interpretation': '비트 수 / 색상 해석', 'transparency': '투명도', 'photometric': 'TIFF 색상 해석',
+    'color_info': '색상 프로파일 / 색상 해석', 'color_interpretation': '비트 수 / 색상 해석', 'transparency': '투명도',
     'alpha_type': '알파 채널 해석', 'pixels': '이미지 픽셀', 'file_bytes': '파일 바이트 (압축·메타데이터 등 포함)',
     'extension': '파일 확장자', 'missing_left': 'A 파일 누락', 'missing_right': 'B 파일 누락'}
 
@@ -99,7 +100,7 @@ class SourcePanel(tk.Frame):
         self.caption = tk.Label(self.drop, text='폴더 · ZIP · 이미지 파일을 여기에 놓으세요', bg='#f8faff', fg=INK,
                                 font=('Malgun Gothic', 11, 'bold'), wraplength=440)
         self.caption.pack(padx=12, pady=(12, 5))
-        self.description = tk.Label(self.drop, text='PNG / TIFF / JPEG  ·  여러 파일 선택 가능', bg='#f8faff', fg=MUTED,
+        self.description = tk.Label(self.drop, text='PNG / BMP / JPEG  ·  여러 파일 선택 가능', bg='#f8faff', fg=MUTED,
                                     font=('Malgun Gothic', 9), wraplength=440)
         self.description.pack(padx=12, pady=(0, 12))
         for widget in (self.drop, self.caption, self.description):
@@ -126,13 +127,18 @@ class SourcePanel(tk.Frame):
             return
         self.paths = []
         self.caption.configure(text='폴더 · ZIP · 이미지 파일을 여기에 놓으세요')
-        self.description.configure(text='PNG / TIFF / JPEG  ·  여러 파일 선택 가능')
+        self.description.configure(text='PNG / BMP / JPEG  ·  여러 파일 선택 가능')
         self.app.invalidate()
 
     def set_paths(self, paths):
         if self.locked or not paths:
             return
         normalized = list(dict.fromkeys(str(Path(p).resolve()) for p in paths))
+        normalized = [p for p in normalized if Path(p).is_dir() or Path(p).suffix.casefold() not in {'.tif', '.tiff'}]
+        if not normalized:
+            self.clear()
+            messagebox.showwarning('경로 확인', '비교할 PNG, BMP, JPEG 또는 ZIP 파일을 선택하세요.', parent=self.app.root)
+            return
         invalid = [p for p in normalized if not Path(p).exists()]
         if invalid:
             messagebox.showerror('경로 확인', f'다음 경로가 없습니다.\n{invalid[0]}', parent=self.app.root)
@@ -158,7 +164,7 @@ class SourcePanel(tk.Frame):
     def choose_files(self):
         if not self.locked:
             self.set_paths(filedialog.askopenfilenames(parent=self.app.root, title='이미지 또는 ZIP 선택',
-                filetypes=[('이미지와 ZIP', '*.png *.tif *.tiff *.jpg *.jpeg *.jpe *.zip'), ('모든 파일', '*.*')]))
+                filetypes=[('이미지와 ZIP', '*.png *.bmp *.jpg *.jpeg *.jpe *.zip'), ('모든 파일', '*.*')]))
 
     def choose_folder(self):
         if not self.locked:
@@ -378,14 +384,26 @@ class Application:
         self.message.set('파일 목록을 읽는 중…')
         def work():
             try:
-                report = compare_sources(left, right, options,
-                    progress=self.receive_progress,
-                    cancel_event=self.cancel_event)
+                from slice_file_safety import reserve_folders
+                folders, files = set(), set()
+                for path in map(Path, (*left.paths, *right.paths)):
+                    if path.is_dir():
+                        folders.add(path)
+                    else:
+                        files.add(path.parent)
+                with reserve_folders('A/B 상세', read=files, read_trees=folders):
+                    report = compare_sources(left, right, options,
+                        progress=self.receive_progress,
+                        cancel_event=self.cancel_event)
                 self.events.put(('done', report))
             except Exception as exc:
                 self.events.put(('error', str(exc), traceback.format_exc()))
         self.worker = threading.Thread(target=work, daemon=True, name='slice-comparison')
-        self.worker.start()
+        try:
+            self.worker.start()
+        except (RuntimeError, OSError) as exc:
+            self.events.put(("error", str(exc), traceback.format_exc()))
+        getattr(self, "_task_event", lambda *_: None)("시작", "일치성 검사")
 
     def receive_progress(self, percent, message):
         # Coalesce progress. Thousands of fast files must not delay the done event.
@@ -411,10 +429,19 @@ class Application:
                     self.message.set(event[2])
                 elif event[0] == 'done':
                     self.finish(event[1])
+                    summary = event[1].summary
+                    if event[1].cancelled:
+                        outcome = '중단'
+                    elif summary['error'] or summary['unsupported']:
+                        outcome = '오류'
+                    else:
+                        outcome = '완료' if summary['overall_identical'] else '확인 필요'
+                    getattr(self, "_task_event", lambda *_: None)(outcome, self.message.get())
                 elif event[0] == 'error':
                     self.unlock()
                     self.verdict.configure(text='검사 실패 · 입력 파일을 확인해 주세요', bg='#fff0f2', fg='#bf3346')
                     self.message.set(event[1])
+                    getattr(self, "_task_event", lambda *_: None)("오류", str(event[1]))
                     self._set_detail(event[2])
                 elif event[0] == 'preview' and event[1] == self.preview_token:
                     self.preview_refs.clear()
@@ -625,8 +652,8 @@ class Application:
                         source = io.BytesIO(archive.read(info))
                 else:
                     source = path
-                with Image.open(source) as image:
-                    if image.width * image.height > 100_000_000:
+                with Image.open(source, formats=('PNG', 'JPEG', 'BMP')) as image:
+                    if image.width * image.height > MAX_LAYER_PIXELS:
                         raise ValueError('큰 이미지는 미리보기를 생략합니다.')
                     image.seek(0)
                     if image.getexif().get(274, 1) != 1:

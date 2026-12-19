@@ -211,7 +211,7 @@ class AllToolCloseReopenTests(unittest.TestCase):
             except tk.TclError:
                 pass
 
-    def test_all_thirteen_controllers_close_and_reopen_with_input_collections(self):
+    def test_all_controllers_close_and_reopen_with_input_collections(self):
         from suite_ui import SuiteApp, create_root
         from PIL import Image
         import numpy as np
@@ -248,8 +248,12 @@ class AllToolCloseReopenTests(unittest.TestCase):
                     self.fail('Suite did not finish asynchronous IR archive/worker shutdown')
 
                 root, first = open_suite()
-                self.assertEqual(len(first.controllers), 14)
+                self.assertEqual(len(first.controllers), 16)
                 c = first.controllers
+                c['inspection'].source_var.set(str(base/'한글 테스트'))
+                c['inspection'].dpi_y_var.set('800')
+                c['inspection'].checks['compare'].set(True)
+                c['sem'].restore_input_state(dict(balance=True, names=['A', 'B', 'C']))
                 c['bjt'].input_var.set(str(base / '새 모델.stl'))
                 c['bjt'].output_var.set(str(base / '별도 출력.stl'))
                 c['bjt'].dpi_x_var.set('501')
@@ -296,13 +300,6 @@ class AllToolCloseReopenTests(unittest.TestCase):
                 c['number_tools'].dup_min_var.set('2')
                 c['sequence_z'].initial_z_var.set('360.5')
                 c['sequence_z'].end_var.set('200')
-                converter = c['m2_converter']
-                converter.input_paths = [str(image)]
-                converter.mode_var.set('멀티')
-                converter.output_var.set(str(base / '이미지 출력'))
-                for field, value in (('width_var', '123'), ('height_var', '234'),
-                                     ('dpi_x_var', '501.25'), ('dpi_y_var', '502.5')):
-                    getattr(converter, field).set(value)
                 c['chitu_checker'].set_inputs([str(base / '카메라.chitubox')])
                 c['chitu_checker'].gap_var.set('1.5')
                 c['chitu_checker'].show_all_var.set(True)
@@ -313,6 +310,8 @@ class AllToolCloseReopenTests(unittest.TestCase):
                 c['recoater'].fields['layer'].set('0.125')
                 c['recoater'].speed.set('12.5')
                 c['recoater'].camera.set('full')
+                c['vld4'].change_reference(np.array([[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]]))
+                c['vld4'].axis_enabled['Y'].set(False)
                 expected = {key: capture_inputs(key, value) for key, value in c.items()}
                 close_suite(root, first)
                 self.assertFalse(first.close_errors)

@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
 .venv/
+.sem-env/
+/BJT Studio *.lnk
 venv/
 .env
 .env.*

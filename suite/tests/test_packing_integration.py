@@ -292,11 +292,18 @@ def test_preview_failure_keeps_valid_calculation_exportable(ui,tmp_path,monkeypa
 
 def test_close_waits_for_export_cleanup(ui):
     root,c=ui;entered=threading.Event();release=threading.Event()
+    states = []
+    c._task_event = lambda status, text: states.append(status)
     def writing(*args):entered.set();release.wait(10);return 'saved'
     c._launch('export',writing);assert entered.wait(3)
-    c.close();root.update()
-    assert not c.disposed and c.cancel_event.is_set() and c.is_busy
-    release.set();pump(root,c)
+    try:
+        c.close();root.update()
+        assert not c.disposed and not c.cancel_event.is_set() and c.is_busy
+        assert c.stop_button.instate(['disabled']) and states == ['시작']
+    finally:
+        release.set()
+    pump(root,c)
+    assert states == ['시작', '완료']
     assert c.disposed and (c.worker is None or not c.worker.is_alive())
 
 

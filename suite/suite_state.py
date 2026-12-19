@@ -17,6 +17,8 @@ import sys
 import tempfile
 import tkinter as tk
 
+from layer_formats import excluded
+
 
 SCHEMA_VERSION = 1
 MAX_SETTINGS_BYTES = 64 * 1024 * 1024
@@ -201,7 +203,7 @@ def _input_widgets(controller):
 
 
 def capture_inputs(key, controller):
-    if key in ('ir_feedback', 'recoater'):
+    if key in ('ir_feedback', 'recoater', 'vld4', 'sem'):
         return {'variables': {}, 'inputs': _plain(controller.input_state())}
     variables = {name: _raw(variable) for name, variable in _variables(controller).items()}
     state = {'variables': variables, 'inputs': {}}
@@ -211,7 +213,7 @@ def capture_inputs(key, controller):
     inputs = state['inputs']
     if key == 'nesting':
         inputs.update(_plain(controller.input_state()))
-    elif key in {'chitu_checker', 'm2_converter'}:
+    elif key == 'chitu_checker':
         inputs['paths'] = _plain(controller.input_paths)
     elif key == 'overlay':
         inputs['folders'] = _plain(controller.folders)
@@ -254,16 +256,15 @@ def _restore_collections(key, controller, inputs):
         controller.restore_input_state(inputs)
     elif key == 'chitu_checker' and 'paths' in inputs:
         controller.set_inputs(_paths(inputs['paths']))
-    elif key == 'm2_converter' and 'paths' in inputs:
-        controller.input_paths = _paths(inputs['paths'])
-        controller._render_inputs()
     elif key == 'overlay' and 'folders' in inputs:
         controller.folders = [Path(item) for item in _paths(inputs['folders'])]
         controller.refresh_folder_listbox()
     elif key == 'alignment' and 'source' in inputs:
         source = inputs['source']
         if source is not None and not isinstance(source, str):
-            source = _paths(source)
+            source = [item for item in _paths(source) if not excluded(item)] or None
+        elif isinstance(source, str) and excluded(source):
+            source = None
         controller.source = source
         if isinstance(source, str):
             controller.input_summary.set('ZIP: ' + source)
@@ -275,7 +276,7 @@ def _restore_collections(key, controller, inputs):
             if name not in inputs:
                 continue
             panel = getattr(controller, side)
-            panel.paths = _paths(inputs[name])
+            panel.paths = [item for item in _paths(inputs[name]) if not excluded(item)]
             if panel.paths:
                 first = Path(panel.paths[0])
                 panel.caption.configure(text=first.name if len(panel.paths) == 1
@@ -346,7 +347,7 @@ def restore_inputs(key, controller, state):
     """Apply data without launching jobs; return recoverable-field warnings."""
     if not isinstance(state, dict):
         return []
-    if key in ('ir_feedback', 'recoater'):
+    if key in ('ir_feedback', 'recoater', 'vld4', 'sem'):
         controller.restore_input_state(state.get('inputs', {}))
         return []
     warnings = []
@@ -375,6 +376,8 @@ def restore_inputs(key, controller, state):
                         widget.insert(0, value)
                 except tk.TclError:
                     pass
+    if key == 'number_tools' and controller.ext_var.get().casefold() in {'.tif', '.tiff'}:
+        controller.ext_var.set('(전체)')
     try:
         _restore_collections(key, controller, state.get('inputs', {}))
     except (KeyError, ValueError, TypeError, OSError, tk.TclError) as exc:
@@ -382,7 +385,6 @@ def restore_inputs(key, controller, state):
     for name in {
         'bjt': ('_mode_changed',),
         'alignment': ('_apply_scan_mode',),
-        'm2_converter': ('_update_specs', '_refresh_actions'),
         'chitu_checker': ('_refresh_actions',),
         'thermal': ('_update_porosity_label', '_update_psd_label', '_k_mode_changed',
                     '_apply_language'),

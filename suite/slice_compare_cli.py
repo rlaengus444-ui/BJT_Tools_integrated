@@ -8,7 +8,7 @@ from slice_compare_engine import CompareOptions, SourceSpec, compare_sources
 
 
 def main():
-    parser = argparse.ArgumentParser(description='PNG / TIFF / JPEG 슬라이싱 묶음 비교')
+    parser = argparse.ArgumentParser(description='PNG / BMP / JPEG 슬라이싱 묶음 비교')
     parser.add_argument('left', help='A 폴더 / ZIP / 이미지 경로')
     parser.add_argument('right', help='B 폴더 / ZIP / 이미지 경로')
     parser.add_argument('--mode', choices=['path', 'sequence'], default='path')

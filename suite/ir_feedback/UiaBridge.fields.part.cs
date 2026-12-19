@@ -17,8 +17,6 @@ public static class BinderJetNativeFields
     [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr window);
     [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr window);
     [DllImport("user32.dll", SetLastError=true)] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)]
-    private static extern IntPtr SaveMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder value, int count);
     [DllImport("user32.dll", EntryPoint="GetWindowLongW")] private static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode, SetLastError=true)]
@@ -118,12 +116,18 @@ public static class BinderJetNativeFields
         IntPtr parent=GetParent(button);
         Validate(root,parent,pid);
         int id=GetDlgCtrlID(button);
-        SaveMessage(parent,0x0111,new IntPtr(id & 0xffff),button);
+        Validate(root,button,pid);
+        if (GetParent(button) != parent || GetDlgCtrlID(button) != id)
+            throw new InvalidOperationException("The audited Save notification route changed before delivery.");
+        BinderJetSynchronousMessage.Send(parent,0x0111,new IntPtr(id & 0xffff),button);
         Validate(root,parent,pid);
         Validate(root,button,pid);
+        if (GetParent(button) != parent || GetDlgCtrlID(button) != id)
+            throw new InvalidOperationException("The audited Save notification route changed during delivery.");
     }
 
-    public static string Read(IntPtr root, IntPtr child, int pid, string kind)
+    public static string Read(IntPtr root, IntPtr child, int pid, string kind,
+        BinderJetWaitPolicy waitPolicy = BinderJetWaitPolicy.Bounded)
     {
         Validate(root,child,pid);
         if(kind=="text")
@@ -131,9 +135,17 @@ public static class BinderJetNativeFields
             if(Class(child).IndexOf("EDIT",StringComparison.OrdinalIgnoreCase)<0)
                 throw new InvalidOperationException("The recipe text input is not an EDIT window.");
             var value=new StringBuilder(4097);
-            UIntPtr count;
-            if(ReadMessage(child,0x000D,(UIntPtr)value.Capacity,value,Flags,250,out count)==IntPtr.Zero || count.ToUInt64()>=4096)
-                throw new InvalidOperationException("The recipe text input did not answer within its bounded read.");
+            if (waitPolicy == BinderJetWaitPolicy.WaitForResponse)
+            {
+                if (BinderJetSynchronousMessage.ReadText(child, value) >= 4096)
+                    throw new InvalidOperationException("Native recipe text exceeds the 4096-character read bound.");
+            }
+            else
+            {
+                UIntPtr count;
+                if(ReadMessage(child,0x000D,(UIntPtr)value.Capacity,value,Flags,250,out count)==IntPtr.Zero || count.ToUInt64()>=4096)
+                    throw new InvalidOperationException("The recipe text input did not answer within its bounded read.");
+            }
             Validate(root,child,pid);
             return value.ToString();
         }
@@ -156,7 +168,8 @@ public static class BinderJetNativeFields
         finally { if(client!=null && Marshal.IsComObject(client))Marshal.ReleaseComObject(client); }
     }
 
-    public static void SetIr(IntPtr root, IntPtr edit, int pid, string powerText)
+    public static void SetIr(IntPtr root, IntPtr edit, int pid, string powerText,
+        BinderJetWaitPolicy waitPolicy = BinderJetWaitPolicy.Bounded)
     {
         double power;
         if(powerText==null || powerText.Length>64 ||
@@ -174,11 +187,19 @@ public static class BinderJetNativeFields
             if(current==root)break;
             current=GetParent(current);
         }
-        UIntPtr result;
         // WM_SETTEXT is a standard marshalled system message. No registered
         // pointer message, remote allocation, attachment or process memory API.
-        if(WriteMessage(edit,0x000C,UIntPtr.Zero,powerText,Flags,1000,out result)==IntPtr.Zero || result==UIntPtr.Zero)
-            throw new InvalidOperationException("IR edit acknowledgement timed out or failed; the value may already be staged.");
+        if (waitPolicy == BinderJetWaitPolicy.WaitForResponse)
+        {
+            if (!BinderJetSynchronousMessage.SetText(edit, powerText))
+                throw new InvalidOperationException("IR edit acknowledgement failed; the value may already be staged.");
+        }
+        else
+        {
+            UIntPtr result;
+            if(WriteMessage(edit,0x000C,UIntPtr.Zero,powerText,Flags,1000,out result)==IntPtr.Zero || result==UIntPtr.Zero)
+                throw new InvalidOperationException("IR edit acknowledgement timed out or failed; the value may already be staged.");
+        }
         Validate(root,edit,pid);
     }
 }

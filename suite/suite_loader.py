@@ -68,25 +68,33 @@ class ToolLoader:
         self.base_factory = base_factory
         self.lock = threading.RLock()
 
+    def release(self):
+        """Drop this window's dynamically adapted classes on the Tk thread.
+
+        Embedded class closures contain references to their host. A future
+        background import must not become responsible for releasing them.
+        A second loader can already own an alias, so compare identities.
+        """
+        with self.lock:
+            owned = {id(module) for module in self.modules.values()}
+            for alias, module in tuple(sys.modules.items()):
+                if id(module) in owned and sys.modules.get(alias) is module:
+                    del sys.modules[alias]
+            self.modules.clear()
+            self.base_factory = None
+
     def load(self, key):
         with self.lock:
             if key in self.modules:
                 return self.modules[key]
             tool = self.specs[key]
-            if key in ('bjt', 'compare', 'exchanger', 'm2_converter', 'chitu_checker', 'nesting', 'ir_feedback', 'recoater'):
-                for dependency in read_manifest().get('dependencies', []):
-                    owners = dependency.get('tools')
-                    if owners is not None and key not in owners:
-                        continue
-                    if key in ('nesting', 'ir_feedback', 'recoater') and owners is None:
-                        continue
-                    # The optional BJT wrapper belongs only to the BJT tool;
-                    # preserve the existing checks for the other engines.
-                    if (key == 'bjt') != (dependency['path'] == 'bjt_mesh_native.py'):
-                        continue
-                    path = BASE_DIR / dependency['path']
-                    if hashlib.sha256(path.read_bytes()).hexdigest() != dependency['sha256']:
-                        raise RuntimeError('검사 엔진의 무결성 검사가 실패했습니다: ' + str(path))
+            for dependency in read_manifest().get('dependencies', []):
+                owners = dependency.get('tools')
+                if owners is not None and key not in owners:
+                    continue
+                path = BASE_DIR / dependency['path']
+                if hashlib.sha256(path.read_bytes()).hexdigest() != dependency['sha256']:
+                    raise RuntimeError('구성 파일의 무결성 검사가 실패했습니다: ' + str(path))
             path = BASE_DIR / tool['source']
             source = path.read_bytes()
             if hashlib.sha256(source).hexdigest() != tool['sha256']:

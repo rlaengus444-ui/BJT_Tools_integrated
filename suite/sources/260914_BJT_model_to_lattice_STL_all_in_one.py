@@ -5409,22 +5409,21 @@ def binary_stl_stats(path: Path, cancel_event: Optional[threading.Event] = None)
 
 
 
-def run_pipeline(
+def _bjt_unprofiled_pipeline(
     params: PipelineParams,
     log: UILogger,
     cancel_event: threading.Event,
     temp_root: Path,
     preview_callback,
+    output_plan,
 ) -> Tuple[Path, Optional[Path], Optional[Path]]:
-    validate_pipeline(params)
     start_all = time.time()
-    params.output_stl.parent.mkdir(parents=True, exist_ok=True)
 
     work_parent = params.output_stl.parent / (params.output_stl.stem + "_intermediate_" + temp_root.name)
     raw_dir = work_parent / "01_raw_slices" if params.save_raw_slices else temp_root / "01_raw_slices"
     lattice_dir = work_parent / "02_lattice_slices" if params.save_lattice_slices else temp_root / "02_lattice_slices"
-    raw_dir.mkdir(parents=True, exist_ok=True)
-    lattice_dir.mkdir(parents=True, exist_ok=True)
+    raw_dir = _bjt_new_slice_folder(raw_dir)
+    lattice_dir = _bjt_new_slice_folder(lattice_dir)
 
     log.write(f"{APP_NAME} v{APP_VERSION}")
     log.write(f"처리 모드: {params.mode}")
@@ -5495,15 +5494,46 @@ def run_pipeline(
 
     check_cancel(cancel_event)
 
+    # Keep all auxiliary files inside this run's private directory.
+    with tempfile.TemporaryDirectory(prefix=".bjt-stl-", dir=params.output_stl.parent) as folder:
+        pending = Path(folder) / "mesh.stl"
+        full_stats = _bjt_render_stl(params, lattice_dir, pending, log, cancel_event)
+        output_plan.write(params.output_stl, lambda staged: os.replace(pending, staged))
+        full_stats["path"] = str(params.output_stl)
+
+    log.write("")
+    log.write("=============== 정밀 모델 메시 통계 ===============")
+    log.write(f"Triangles: {full_stats['triangles']:,}")
+    log.write(f"파일 크기: {format_bytes(full_stats['bytes'])}")
+    log.write(f"퇴화 triangle: {full_stats['degenerate_triangles']:,}")
+    log.write(f"Bounds min: {full_stats['bounds_min']}")
+    log.write(f"Bounds max: {full_stats['bounds_max']}")
+    log.write(f"Extents mm: {full_stats['extents']}")
+    log.write("검증 범위: 파일 무결성 + edge incidence/winding. 임의 자체 교차·점 접촉은 별도 확인 필요.")
+    log.write("====================================================")
+
+    elapsed = time.time() - start_all
+    log.write("")
+    log.write("================ 통합 처리 완료 ================")
+    log.write(f"정밀 STL: {params.output_stl}")
+    log.write(f"3D 재구성 모드: {params.surface_mode}")
+    if params.surface_mode == "원본 충실형":
+        log.write("메시 출력: 정밀 보존 구조 병합(좌표 변경·근사 단순화 없음)")
+    log.write(f"전체 소요 시간: {format_seconds(elapsed)}")
+    if params.save_raw_slices:
+        log.write(f"원본 슬라이스 보존: {raw_dir}")
+    if params.save_lattice_slices:
+        log.write(f"격자 슬라이스 보존: {lattice_dir}")
+    log.write("=================================================")
+    log.progress(100.0, "완료")
+    return params.output_stl, raw_dir, lattice_dir
+
+
+def _bjt_render_stl(params, lattice_dir, pending_stl, log, cancel_event):
     # v3.7: 최종 산출물은 STL 하나만 생성한다.
     # 임시 STL에서 생성/경량화/빠른 구조 검증을 끝낸 뒤 PASS일 때만 최종 파일로 승격한다.
     # 전 레이어 XOR 재슬라이스는 대형 모델의 10분 목표를 방해하므로 production 경로에서 제거한다.
     mandatory_verify = params.surface_mode in ("원본 충실형", "표면 보간형", "레이어 출력 전용")
-    pending_stl = (
-        params.output_stl.with_name(params.output_stl.stem + "__cert_pending.stl")
-        if mandatory_verify else params.output_stl
-    )
-    pending_stl.unlink(missing_ok=True)
     recon_params = recon_core.Params(
         input_path=lattice_dir,
         output_stl=pending_stl,
@@ -5539,54 +5569,20 @@ def run_pipeline(
             full_stats = _aio_v37_final_fast_verify(
                 pending_stl, params, cancel_event, compact_stats=compact_stats
             )
-            os.replace(pending_stl, params.output_stl)
-            full_stats['path'] = str(params.output_stl)
             log.write("최종 검증: 파일 무결성·퇴화면·열린 경계·접합 방향 검사 통과 (자체 교차·점 접촉 별도)")
             if full_stats.get('voxel_contact_edges',0):
                 log.write(f"복셀 선 접촉 {full_stats['voxel_contact_edges']:,}개: 네 반평면과 방향 확인. 원본 표면을 유지하여 저장했습니다. 엄격한 2-manifold 메시는 아닙니다.")
         else:
+            full_stats = binary_stl_stats(pending_stl, cancel_event)
             log.write("최종 검증: 해당 없음")
     except Exception:
         log.write("최종 검증: 불합격 (FAIL)")
-        pending_stl.unlink(missing_ok=True)
-        try:
-            pending_stl.with_name(pending_stl.stem + "__global_compact.stl").unlink(missing_ok=True)
-        except Exception:
-            pass
         raise
     finally:
         _AIO_V32_STRICT_OUTPUT_VERIFY = False
 
     check_cancel(cancel_event)
-    if not mandatory_verify:
-        full_stats = binary_stl_stats(params.output_stl, cancel_event)
-
-    log.write("")
-    log.write("=============== 정밀 모델 메시 통계 ===============")
-    log.write(f"Triangles: {full_stats['triangles']:,}")
-    log.write(f"파일 크기: {format_bytes(full_stats['bytes'])}")
-    log.write(f"퇴화 triangle: {full_stats['degenerate_triangles']:,}")
-    log.write(f"Bounds min: {full_stats['bounds_min']}")
-    log.write(f"Bounds max: {full_stats['bounds_max']}")
-    log.write(f"Extents mm: {full_stats['extents']}")
-    log.write("검증 범위: 파일 무결성 + edge incidence/winding. 임의 자체 교차·점 접촉은 별도 확인 필요.")
-    log.write("====================================================")
-
-    elapsed = time.time() - start_all
-    log.write("")
-    log.write("================ 통합 처리 완료 ================")
-    log.write(f"정밀 STL: {params.output_stl}")
-    log.write(f"3D 재구성 모드: {params.surface_mode}")
-    if params.surface_mode == "원본 충실형":
-        log.write("메시 출력: 정밀 보존 구조 병합(좌표 변경·근사 단순화 없음)")
-    log.write(f"전체 소요 시간: {format_seconds(elapsed)}")
-    if params.save_raw_slices:
-        log.write(f"원본 슬라이스 보존: {raw_dir}")
-    if params.save_lattice_slices:
-        log.write(f"격자 슬라이스 보존: {lattice_dir}")
-    log.write("=================================================")
-    log.progress(100.0, "완료")
-    return params.output_stl, raw_dir, lattice_dir
+    return full_stats
 
 
 BaseTk = TkinterDnD.Tk if TkinterDnD is not None else tk.Tk
@@ -5951,22 +5947,37 @@ class App(BaseTk):
                     self._set_preview_folders_threadsafe,
                 )
                 def _show_done():
-                    messagebox.showinfo("완료", f"최종 STL 생성 완료\n\n{output}")
+                    if hasattr(self, "_task_event"):
+                        self._task_event("완료", str(output))
+                        self._recent([output], "output")
+                    else:
+                        messagebox.showinfo("완료", f"최종 STL 생성 완료\n\n{output}")
                 self.after(0, _show_done)
             except (CancelledError, lattice_core.CancelledError, recon_core.CancelledError) as exc:
                 logger.write(str(exc))
-                self.after(0, lambda: messagebox.showinfo("중단", "작업이 중단되었습니다."))
+                self.after(0, lambda: getattr(self, "_task_event", lambda *_: None)("중단", "모델 처리 중단"))
+                if not hasattr(self, "_task_event"):
+                    self.after(0, lambda: messagebox.showinfo("중단", "작업이 중단되었습니다."))
             except Exception as exc:
                 logger.write("ERROR:")
                 logger.write(str(exc))
                 logger.write(traceback.format_exc())
+                self.after(0, lambda: getattr(self, "_task_event", lambda *_: None)("오류", "모델 처리 실패"))
                 self.after(0, lambda msg=str(exc): messagebox.showerror("오류", msg))
             finally:
                 self.after(0, lambda: self.run_button.config(state=tk.NORMAL))
                 self.after(0, lambda: self.cancel_button.config(state=tk.DISABLED))
 
         self.worker_thread = threading.Thread(target=worker, daemon=True)
-        self.worker_thread.start()
+        try:
+            self.worker_thread.start()
+        except (RuntimeError, OSError) as exc:
+            self.run_button.config(state=tk.NORMAL)
+            self.cancel_button.config(state=tk.DISABLED)
+            getattr(self, "_task_event", lambda *_: None)("오류", str(exc))
+            messagebox.showerror("시작 오류", str(exc))
+            return
+        getattr(self, "_task_event", lambda *_: None)("시작", "모델 처리")
 
     def cancel(self) -> None:
         self.cancel_event.set()
@@ -7286,14 +7297,9 @@ def _aio_v50_startup_selftest():
     except Exception as exc:
         return False,f'{type(exc).__name__}: {exc}'
 
-_AIO_V50_SELFTEST_OK,_AIO_V50_SELFTEST_MSG=_aio_v50_startup_selftest()
-if _AIO_V50_SELFTEST_OK:
-    recon_core.reconstruct_interpolated_surface=_aio_v50_exact_interpolated_surface
-    APP_VERSION='5.0-direct-plane-exact'
-else:
-    # keep v4.6 production path if startup proof fails
-    APP_VERSION='4.6-cap-profiled-fast-v50-disabled'
-
+# The v5.0/5.1 interpolation backends are superseded by the v5.2/5.3
+# selection below. Keep the diagnostic functions callable without compiling
+# both unused backends on every load. Shared and active checks still run.
 
 
 # =============================================================================
@@ -7700,18 +7706,6 @@ def _aio_v51_startup_selftest():
         return True,'PASS · exact boundary subdivision + area'
     except Exception as exc:
         return False,f'{type(exc).__name__}: {exc}'
-
-_AIO_V51_SELFTEST_OK,_AIO_V51_SELFTEST_MSG=_aio_v51_startup_selftest()
-if _AIO_V51_SELFTEST_OK:
-    recon_core.reconstruct_interpolated_surface=_aio_v51_exact_interpolated_surface
-    APP_VERSION='5.1-direct-boundary-exact'
-else:
-    # v5.0 is geometrically exact but does not retain every collinear boundary vertex;
-    # production therefore falls back to v4.6 rather than accepting a slicer-sensitive path.
-    recon_core.reconstruct_interpolated_surface=_aio_v38_exact_interpolated_surface
-    APP_VERSION='4.6-cap-profiled-fast-v51-disabled'
-
-
 
 # =============================================================================
 # v5.2 DIRECT-BOUNDARY fast exact certificate
@@ -8515,7 +8509,8 @@ def _bjt_verify_edges(path,tri_count,cancel_event,budget_bytes=None,backend=None
                     tri[tri==0]=0.0  # normalize IEEE -0.0; no coordinate tolerance
                     bits=np.ascontiguousarray(tri,dtype='<f4').view('<u4')
                     rows=np.empty(3*take,_BJT_EDGE_DTYPE);ids=np.empty(3*take,np.uint16)
-                    _bjt_edges_and_buckets(bits,rows,ids,buckets-1)
+                    if not (getattr(native,'can_build_edge_rows',False) and native.build_edge_rows(bits,rows,ids,buckets-1)):
+                        _bjt_edges_and_buckets(bits,rows,ids,buckets-1)
                     if buckets==1:memory.append(rows)
                     else:
                         order=np.argsort(ids,kind='stable');sorted_ids=ids[order];sorted_rows=rows[order]
@@ -8597,8 +8592,81 @@ def _aio_v41_file_identity(path):
     return (int(st.st_dev),int(st.st_ino),int(st.st_size),int(st.st_mtime_ns))
 
 
+# The shell is measured between whole voxel cells, not their centres.
+# Along one axis the empty gap between cells i and j is
+# max(abs(i-j)-1, 0) * pitch. A one-cell expansion before the Euclidean
+# distance transform implements this independently for both in-plane axes.
+def _bjt_cell_distance(seeds, dpi_x, dpi_y):
+    dx, dy = lattice_core.pixel_pitch_xy(dpi_x, dpi_y)
+    if dx != dy:
+        return lattice_core.ndimage.distance_transform_edt(~seeds, sampling=(dy, dx))
+    h, w = seeds.shape
+    tmp, squared, _, f, d, v, z = lattice_core._get_thread_edt_workspace(h, w)
+    lattice_core._edt_2d_squared_isotropic_into(seeds, tmp, squared, f, d, v, z)
+    # Use float64 through the final comparison so a whole-pitch wall
+    # does not acquire another layer through float32 rounding.
+    distance = np.sqrt(squared[:h, :w])
+    distance *= dx
+    return distance
+
+
+def _bjt_shell_interior(mask, shell_mm, dpi_x, dpi_y, shell_method="고속 정밀 EDT (정밀도 고정)"):
+    if shell_mm <= 0:
+        return np.zeros_like(mask, dtype=bool), mask.copy()
+    # Empty space includes the area beyond a tightly cropped image.
+    seeds = lattice_core.ndimage.maximum_filter(~mask, size=3, mode="constant", cval=1)
+    gap = _bjt_cell_distance(seeds, dpi_x, dpi_y)
+    wall = float(shell_mm)
+    shell = mask & (gap < wall - 8 * math.ulp(wall))
+    return shell, mask & ~shell
+
+
+def _bjt_cap_contributions(surface, start_layer_zero_based, direction, params,
+                           width, n_layers, cancel_event=None):
+    wall = float(params.shell_mm)
+    dz = float(params.layer_thickness_mm)
+    if wall <= 0 or dz <= 0 or not surface.any():
+        return []
+    lattice_core.check_cancel(cancel_event)
+    # Across a step the surface lies on the layer face. The first cell
+    # touches it, so its Z gap is zero. Retain a spherical offset at notches.
+    seeds = lattice_core.ndimage.maximum_filter(surface, size=3, mode="constant", cval=0)
+    gap, (y0, y1, x0, _) = lattice_core._surface_distance_crop(
+        seeds, wall, params.dpi_x, params.dpi_y)
+    limit = wall - 8 * math.ulp(wall)
+    contributions = []
+    for step in range(min(n_layers, math.ceil(wall / dz))):
+        lattice_core.check_cancel(cancel_event)
+        target = start_layer_zero_based + direction * step
+        height = step * dz
+        if not 0 <= target < n_layers or height >= limit:
+            break
+        radius = math.sqrt((limit - height) * (limit + height))
+        packed = np.packbits(gap < radius, axis=1)
+        contributions.append((target, y0, y1, x0 // 8, packed))
+    return contributions
+
+
+def _bjt_propagate_cap(z_shells_packed, surface, start_layer_zero_based, direction,
+                       params, width, cancel_event=None):
+    contributions = _bjt_cap_contributions(
+        surface, start_layer_zero_based, direction, params, width, len(z_shells_packed), cancel_event)
+    lattice_core._apply_surface_contributions(z_shells_packed, contributions)
+
+
+def _bjt_shell_backend(dpi_x, dpi_y):
+    return "Numba cell EDT" if dpi_x == dpi_y else "SciPy anisotropic cell EDT"
+
+
+lattice_core.make_shell_and_interior = _bjt_shell_interior
+lattice_core.precise_edt_backend_name = _bjt_shell_backend
+lattice_core._distance_to_surface_mm_stable = _bjt_cell_distance
+lattice_core._surface_shell_contributions_packed = _bjt_cap_contributions
+lattice_core._propagate_horizontal_surface_shell = _bjt_propagate_cap
+
+
 def _bjt_compute_z_cached(images,params,log=None,cancel_event=None,cache_dir=None):
-    """Bound unique-mask jobs; preserve original EDT and horizontal-shell equations."""
+    """Bound unique-mask jobs for the cell-distance shell and horizontal caps."""
     if not images:return [],[],[],(0,0)
     with Image.open(images[0]) as im:w,h=im.size
     workers=_bjt_workers(min(4,params.workers),w*h,64)
@@ -8607,6 +8675,8 @@ def _bjt_compute_z_cached(images,params,log=None,cancel_event=None,cache_dir=Non
         return _AIO_V41_ORIG_COMPUTE_Z_CACHED(images,params,log,cancel_event,cache_dir)
     if cache_dir is None:
         return _AIO_V41_ORIG_COMPUTE_Z_CACHED(images,params,log,cancel_event,cache_dir)
+    if log is not None:
+        log.write(f"쉘 {params.shell_mm:g} mm · 복셀 경계 간 최단거리 기준, 모서리와 단차 포함")
     ids=[_aio_v41_file_identity(p) for p in images]
     lookup={};representatives=[];mapping=[]
     for i,key in enumerate(ids):
@@ -9279,9 +9349,29 @@ def _bjt_environment_report():
             'temp_dir':tempfile.gettempdir(),'temp_free_bytes':shutil.disk_usage(tempfile.gettempdir()).free,
             'versions':versions,'app_version':APP_VERSION,'engine':recon_core.reconstruct_original_surface.__name__}
 
-_bjt_unprofiled_pipeline=run_pipeline
+def _bjt_new_slice_folder(path):
+    # clear_generated_images must never receive someone else's directory.
+    try:
+        path.mkdir(parents=True, exist_ok=False)
+        return path
+    except FileExistsError:
+        return Path(tempfile.mkdtemp(prefix=path.name + "_", dir=path.parent))
+
+
+def _bjt_output_plan(params):
+    from slice_file_safety import OutputPlan
+
+    validate_pipeline(params)
+    params.output_stl.parent.mkdir(parents=True, exist_ok=True)
+    inputs = find_images(params.input_path) if params.input_path.is_dir() else [params.input_path]
+    return OutputPlan(inputs, [params.output_stl, params.output_stl.with_suffix(".run.json")],
+                      allow_same_directory=True)
+
+
 
 def run_pipeline(params,log,cancel_event,temp_root,preview_callback):
+    # No failure report may touch the input if path validation fails.
+    output_plan=_bjt_output_plan(params)
     start=time.perf_counter()
     _BJT_STAGE_LOCAL.timings={}
     _BJT_STAGE_LOCAL.verification=None
@@ -9297,7 +9387,7 @@ def run_pipeline(params,log,cancel_event,temp_root,preview_callback):
             'user_target_hardware':{'cpu':'Intel Core i5-13500','ram_gb':16,'gpu':'Intel UHD Graphics 770','source':'user screenshot; not measured by this process'}}
     log.write(f"실행 환경: {environment['python_bits']}bit Python · CPU threads={environment['logical_cpus']} · 가용 RAM={format_bytes(environment['available_ram_bytes'])}")
     try:
-        result=_bjt_unprofiled_pipeline(params,log,cancel_event,temp_root,preview_callback)
+        result=_bjt_unprofiled_pipeline(params,log,cancel_event,temp_root,preview_callback,output_plan)
         report['status']='completed'
         if params.output_stl.exists():
             with open(params.output_stl,'rb') as f:f.seek(80);n=struct.unpack('<I',f.read(4))[0]
@@ -9318,10 +9408,10 @@ def run_pipeline(params,log,cancel_event,temp_root,preview_callback):
         report['exact_streaming']=getattr(_BJT_STAGE_LOCAL,'exact_streaming',None)
         report_path=params.output_stl.with_suffix('.run.json')
         try:
-            report_path.parent.mkdir(parents=True,exist_ok=True)
-            report_path.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+            output_plan.write(report_path, lambda path: path.write_text(
+                json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8'))
             log.write(f'실행 기록: {report_path}')
-        except OSError as exc:log.write(f'실행 기록 저장 실패: {exc}')
+        except (OSError, RuntimeError) as exc:log.write(f'실행 기록 저장 실패: {exc}')
 
 # Stage timing does not change inputs or returned geometry.
 _BJT_STAGE_LOCAL=threading.local()
@@ -9677,4 +9767,5 @@ def main():
     app=App();app.mainloop()
 
 if _BJT_LAUNCH_AS_MAIN:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     main()

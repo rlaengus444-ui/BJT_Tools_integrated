@@ -23,7 +23,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 MAX_REPORT_ITEMS = 10_000
-EXTENSION_CHOICES = ('(전체)', '.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff', '.webp')
+EXTENSION_CHOICES = ('(전체)', '.jpg', '.jpeg', '.png', '.bmp', '.webp')
 
 
 @dataclass(frozen=True)
@@ -101,6 +101,7 @@ class MissingReport:
     min_number: int | None
     max_number: int | None
     scanned_count: int = 0
+    excluded_count: int = 0
     numbered_count: int = 0
     unique_count: int = 0
     duplicates: dict[int, list[str]] = field(default_factory=dict)
@@ -358,6 +359,9 @@ def scan_missing_numbers(folder, extensions=None, min_number=None, max_number=No
                     continue
                 if not entry.is_file(follow_symlinks=False):
                     continue
+                if Path(entry.name).suffix.casefold() in {'.tif', '.tiff'}:
+                    report.excluded_count += 1
+                    continue
                 if filters and Path(entry.name).suffix.lower() not in filters:
                     continue
                 report.scanned_count += 1
@@ -372,6 +376,8 @@ def scan_missing_numbers(folder, extensions=None, min_number=None, max_number=No
             finally:
                 _notify(progress, 0, f'항목 {visited:,}개 확인 · 대상 파일 {report.scanned_count:,}개')
     report.cancelled = report.cancelled or _cancelled(cancel_event)
+    if report.excluded_count and not report.scanned_count and not report.cancelled:
+        report.errors.append('선택한 폴더에 검사 대상 파일이 없습니다.')
     report.unique_count = len(number_files)
     report.duplicates = {number: sorted(names) for number, names in sorted(number_files.items()) if len(names) > 1}
     report.unnumbered.sort(key=str.casefold)
@@ -419,7 +425,7 @@ class NumberToolsApp:
         self._poll_id = self.root.after(75, self._poll)
 
     def is_busy(self):
-        return self.worker is not None and self.worker.is_alive()
+        return getattr(self, 'running', False) or (self.worker is not None and self.worker.is_alive())
 
     def _entry_row(self, parent, label, variable, command, button='찾기…'):
         row = ttk.Frame(parent)
@@ -458,7 +464,7 @@ class NumberToolsApp:
                               values=('건너뛰기 (기본)', '덮어쓰기', '이름 바꿔 저장'))
         policy.pack(side='left', padx=6)
         self._controls.append(policy)
-        ttk.Label(duplicate, text='예: 원본 sample.TIFF, 3~5 → 3.TIFF · 4.TIFF · 5.TIFF\n덮어쓰기는 완성된 임시 파일로 교체하며, 원본 자체는 보호합니다.').pack(anchor='w', pady=5)
+        ttk.Label(duplicate, text='예: 원본 sample.png, 3~5 → 3.png · 4.png · 5.png\n덮어쓰기는 완성된 임시 파일로 교체하며, 원본 자체는 보호합니다.').pack(anchor='w', pady=5)
         self.duplicate_button = ttk.Button(duplicate, text='복제 시작', command=self._start_duplicate)
         self.duplicate_button.pack(anchor='w', pady=7)
         self._controls.append(self.duplicate_button)
@@ -564,6 +570,7 @@ class NumberToolsApp:
         self.log_text.configure(state='disabled')
 
     def _set_busy(self, busy):
+        self.running = busy
         if busy:
             self._states = {widget: str(widget.cget('state')) for widget in self._controls}
             for widget in self._controls:
@@ -581,11 +588,15 @@ class NumberToolsApp:
             conflict = {'건너뛰기 (기본)': 'skip', '덮어쓰기': 'overwrite', '이름 바꿔 저장': 'rename'}[self.policy_var.get()]
             job = DuplicateJob(self.source_var.get().strip(), int(self.dup_min_var.get()), int(self.dup_max_var.get()),
                                self.output_var.get().strip() or None, conflict)
-            _validate_job(job)
+            source, output, *_ = _validate_job(job)
         except (ValueError, KeyError, OSError) as exc:
             messagebox.showerror('입력 확인', str(exc), parent=self.root)
             return
-        self._launch(lambda callback: duplicate_files(job, self.cancel_event, callback), 'duplicate')
+        def run(callback):
+            from slice_file_safety import reserve_folders
+            with reserve_folders('번호 복제', read=[source.parent], write=[output]):
+                return duplicate_files(job, self.cancel_event, callback)
+        self._launch(run, 'duplicate')
 
     def _start_scan(self):
         if self.is_busy():
@@ -599,7 +610,11 @@ class NumberToolsApp:
         except (ValueError, OSError) as exc:
             messagebox.showerror('입력 확인', str(exc), parent=self.root)
             return
-        self._launch(lambda callback: scan_missing_numbers(folder, extension, low, high, self.cancel_event, callback), 'missing')
+        def run(callback):
+            from slice_file_safety import reserve_folders
+            with reserve_folders('번호 누락', read=[folder]):
+                return scan_missing_numbers(folder, extension, low, high, self.cancel_event, callback)
+        self._launch(run, 'missing')
 
     def _launch(self, function, kind):
         self.cancel_event.clear()
@@ -627,7 +642,11 @@ class NumberToolsApp:
             except Exception as exc:
                 self.events.put(('error', f'{type(exc).__name__}: {exc}'))
         self.worker = threading.Thread(target=worker, name='number-tools-worker', daemon=True)
-        self.worker.start()
+        try:
+            self.worker.start()
+        except (RuntimeError, OSError) as exc:
+            self.events.put(("error", str(exc)))
+        getattr(self, "_task_event", lambda *_: None)("시작", "번호 작업")
 
     def _stop(self):
         if self.is_busy():
@@ -654,10 +673,22 @@ class NumberToolsApp:
                     self._set_busy(False)
                     self.save_button.configure(state='normal')
                     self._show_report(value)
+                    if value.cancelled:
+                        outcome = "중단"
+                    elif not value.completed or value.errors:
+                        outcome = "오류"
+                    elif isinstance(value, MissingReport):
+                        review = (not value.missing_checked or value.missing_count or value.duplicates
+                                  or value.out_of_range or value.unnumbered or value.skipped_links)
+                        outcome = "확인 필요" if review else "완료"
+                    else:
+                        outcome = "확인 필요" if value.skipped_count else "완료"
+                    getattr(self, "_task_event", lambda *_: None)(outcome, self.status_var.get())
                 else:
                     self.progress_bar.stop()
                     self._set_busy(False)
                     self.status_var.set('오류로 중지되었습니다.')
+                    getattr(self, "_task_event", lambda *_: None)("오류", self.status_var.get())
                     self._log(value)
         except queue.Empty:
             pass
@@ -673,6 +704,8 @@ class NumberToolsApp:
         if report.completed:
             self.progress_bar.configure(value=100)
         self._log(state)
+        if getattr(report, 'excluded_count', 0):
+            self._log(f'검사 대상에서 제외된 파일 {report.excluded_count:,}개')
         if isinstance(report, DuplicateReport):
             self._log(f'원본: {report.source_path}\n출력: {report.output_dir}\n범위: {report.min_number}~{report.max_number} (양 끝 포함)')
             self._log(f'요청 {report.requested_count:,} · 처리 {report.processed_count:,} · 복제 {report.copied_count:,} · 건너뜀 {report.skipped_count:,} · 오류 {report.error_count:,}')

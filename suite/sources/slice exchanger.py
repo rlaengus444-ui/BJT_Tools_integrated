@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 import shutil
@@ -65,6 +66,8 @@ def build_number_file_map(folder: Path):
 
     for p in folder.iterdir():
         if is_numeric_image_file(p):
+            if p.is_symlink():
+                raise RuntimeError(f"레이어 링크는 교체할 수 없습니다. {p}")
             num = int(p.stem)
 
             if num in result:
@@ -208,6 +211,21 @@ def compare_pair_signatures(a_path: Path, b_path: Path):
         )
 
 
+def _digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest()
+
+
+def _verify(path, expected):
+    if _digest(path) != expected:
+        raise RuntimeError(f"파일 내용 검증에 실패했습니다: {path}")
+
+
+def _verified_copy(source, temporary, expected):
+    shutil.copy2(source, temporary)
+    _verify(temporary, expected)
+
+
 def safe_replace_images(
     a_folder,
     b_folder,
@@ -217,6 +235,14 @@ def safe_replace_images(
     b_end,
     log
 ):
+    from slice_file_safety import reserve_folders
+    with reserve_folders("교체·복구", read=[b_folder], write=[a_folder]):
+        return _replace_and_verify(a_folder, b_folder, a_start, a_end, b_start, b_end, log)
+
+
+def _replace_and_verify(a_folder, b_folder, a_start, a_end, b_start, b_end, log):
+    from slice_file_safety import OutputPlan, reserve_folders
+
     a_folder = Path(a_folder)
     b_folder = Path(b_folder)
 
@@ -266,17 +292,14 @@ def safe_replace_images(
 
     log("[3/6] 대응 파일 확장자/해상도/비트수/모드 검사 중...")
 
-    pairs = []
+    pairs = [(a_map[a_start + i], b_map[b_start + i]) for i in range(a_count)]
+    plan = OutputPlan((b for _, b in pairs), (a for a, _ in pairs), allow_same_directory=True)
+    originals, replacements = {}, {}
 
-    for i in range(a_count):
-        a_num = a_start + i
-        b_num = b_start + i
-
-        a_path = a_map[a_num]
-        b_path = b_map[b_num]
-
+    for i, (a_path, b_path) in enumerate(pairs):
+        originals[a_path] = _digest(a_path)
+        replacements[a_path] = _digest(b_path)
         compare_pair_signatures(a_path, b_path)
-        pairs.append((a_num, b_num, a_path, b_path))
 
         if (i + 1) % 100 == 0 or (i + 1) == a_count:
             log(f"  검사 완료: {i + 1} / {a_count}")
@@ -288,22 +311,38 @@ def safe_replace_images(
     backup_folder = a_folder / f"_backup_before_replace_{timestamp}"
 
     log("[4/6] A 폴더 원본 백업 중...")
-    backup_folder.mkdir(exist_ok=False)
+    with reserve_folders("교체·복구 백업", write=[backup_folder]) as refresh:
+        backup_folder.mkdir(exist_ok=False)
+        refresh()
+        return _commit_replacements(a_folder, backup_folder, pairs, plan, originals, replacements, log)
 
+
+def _commit_replacements(a_folder, backup_folder, pairs, plan, originals, replacements, log):
+    from slice_file_safety import atomic_write, CompletedStack
+    a_count = len(pairs)
+
+    # No replacement, and therefore no rollback, until every backup is complete.
+    for i, (a_path, _) in enumerate(pairs, start=1):
+        atomic_write(backup_folder / a_path.name,
+                     lambda temp: _verified_copy(a_path, temp, originals[a_path]), overwrite=False)
+        if i % 100 == 0 or i == a_count:
+            log(f"  백업 완료: {i} / {a_count}")
+    for a_path, _ in pairs:
+        _verify(backup_folder / a_path.name, originals[a_path])
+    log(f"백업 폴더 생성: {backup_folder}")
+    log("")
+
+    changed = []
     try:
-        for i, (_, _, a_path, _) in enumerate(pairs, start=1):
-            shutil.copy2(a_path, backup_folder / a_path.name)
-
-            if i % 100 == 0 or i == a_count:
-                log(f"  백업 완료: {i} / {a_count}")
-
-        log(f"백업 폴더 생성: {backup_folder}")
-        log("")
-
         log("[5/6] B 이미지 내용으로 A 파일 덮어쓰기 중...")
 
-        for i, (_, _, a_path, b_path) in enumerate(pairs, start=1):
-            shutil.copy2(b_path, a_path)
+        for i, (a_path, b_path) in enumerate(pairs, start=1):
+            def prepare(temp):
+                _verified_copy(b_path, temp, replacements[a_path])
+                _verify(a_path, originals[a_path])
+
+            plan.write(a_path, prepare)
+            changed.append(a_path)
 
             if i % 100 == 0 or i == a_count:
                 log(f"  교체 완료: {i} / {a_count}")
@@ -318,41 +357,40 @@ def safe_replace_images(
         log("A 폴더 전체 숫자 연속성 검사 통과.")
 
         check_folder_format_consistency(a_map_after, "A 폴더", log)
+        for a_path in changed:
+            _verify(a_path, replacements[a_path])
         log("A 폴더 전체 이미지 형식 일관성 검사 통과.")
         log("")
 
+        stack = CompletedStack.capture(a_folder, a_map_after.values())
         log("========== 작업 성공 ==========")
         log("최종 확인까지 모두 통과했습니다.")
         log(f"백업 폴더는 보존됩니다: {backup_folder}")
+        return stack
 
-    except Exception as e:
-        log("")
-        log("!!!!!! 최종 검사 또는 교체 중 오류 발생 !!!!!!")
-        log(str(e))
-        log("")
-        log("[자동복구] 백업 파일로 A 폴더를 이전 상태로 복구합니다...")
-
+    except Exception as error:
+        if not changed:
+            raise
+        # A failing progress callback must not prevent restoration.
         restore_errors = []
-
-        for _, _, a_path, _ in pairs:
+        for a_path in reversed(changed):
             backup_path = backup_folder / a_path.name
-
             try:
-                if backup_path.exists():
-                    shutil.copy2(backup_path, a_path)
+                def restore(temp):
+                    _verified_copy(backup_path, temp, originals[a_path])
+                    _verify(a_path, replacements[a_path])
+
+                plan.write(a_path, restore)
+                _verify(a_path, originals[a_path])
             except Exception as restore_e:
                 restore_errors.append((a_path.name, str(restore_e)))
 
         if restore_errors:
-            log("[자동복구 실패 항목]")
-            for name, err in restore_errors:
-                log(f"  {name}: {err}")
-
+            details = "\n".join(f"{name}: {reason}" for name, reason in restore_errors)
             raise RuntimeError(
-                "작업 중 오류가 발생했고, 일부 파일 복구에도 실패했습니다.\n"
-                "백업 폴더를 직접 확인하세요.\n"
+                f"[자동복구 실패 항목]\n{details}\n"
                 f"백업 폴더: {backup_folder}"
-            )
+            ) from error
 
         log("[자동복구 완료] A 폴더를 작업 전 상태로 되돌렸습니다.")
         log(f"백업 폴더: {backup_folder}")
@@ -532,6 +570,7 @@ class ImageReplaceApp:
         if not confirm:
             return
 
+        self.completed_stack = None
         self.is_running = True
         self.run_btn.configure(state="disabled")
 
@@ -540,11 +579,19 @@ class ImageReplaceApp:
             args=(a_folder, b_folder, a_start, a_end, b_start, b_end),
             daemon=True
         )
-        t.start()
+        self.worker_thread = t
+        try:
+            t.start()
+        except (RuntimeError, OSError) as exc:
+            self.is_running = False
+            self.run_btn.configure(state="normal")
+            messagebox.showerror("시작 오류", str(exc))
+            return
+        getattr(self, "_task_event", lambda *_: None)("시작", "슬라이싱 교체 · 자동 백업")
 
     def worker(self, a_folder, b_folder, a_start, a_end, b_start, b_end):
         try:
-            safe_replace_images(
+            output = safe_replace_images(
                 a_folder=a_folder,
                 b_folder=b_folder,
                 a_start=a_start,
@@ -554,13 +601,16 @@ class ImageReplaceApp:
                 log=self.log
             )
 
-            self.root.after(
-                0,
-                lambda: messagebox.showinfo("완료", "작업이 정상 완료되었습니다.")
-            )
+            def completed():
+                self.completed_stack = output
+                getattr(self, "_task_event", lambda *_: None)("완료", "교체와 형식 검사 완료")
+            self.root.after(0, completed)
+            if not hasattr(self, "_task_event"):
+                self.root.after(0, lambda: messagebox.showinfo("완료", "작업이 정상 완료되었습니다."))
 
         except Exception:
             err = traceback.format_exc()
+            self.root.after(0, lambda: getattr(self, "_task_event", lambda *_: None)("오류", "교체 오류 · 복원 로그 확인"))
 
             self.log("")
             self.log("========== 오류 상세 ==========")
@@ -575,8 +625,10 @@ class ImageReplaceApp:
             )
 
         finally:
-            self.is_running = False
-            self.root.after(0, lambda: self.run_btn.configure(state="normal"))
+            def restore_controls():
+                self.is_running = False
+                self.run_btn.configure(state="normal")
+            self.root.after(0, restore_controls)
 
 
 def main():
@@ -596,4 +648,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     main()

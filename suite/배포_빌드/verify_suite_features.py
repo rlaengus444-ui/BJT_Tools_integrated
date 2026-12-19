@@ -19,6 +19,12 @@ def main():
     output = args.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     environment = os.environ.copy()
+    # Keep the explicitly configured, isolated SEM runtime when replacing
+    # LOCALAPPDATA with an empty QA profile. Never copy a user's venv.
+    if not environment.get('BJT_SEM_PYTHON'):
+        bundled = folder / '.sem-env' / 'Scripts' / 'python.exe'
+        if bundled.is_file():
+            environment['BJT_SEM_PYTHON'] = str(bundled)
     for key in ('PYTHONHOME', 'PYTHONPATH', 'CONDA_PREFIX', 'CONDA_DEFAULT_ENV',
                 'TCL_LIBRARY', 'TK_LIBRARY', 'NUMBA_CACHE_DIR', 'MPLCONFIGDIR'):
         environment.pop(key, None)
@@ -47,7 +53,7 @@ def main():
                 break
     report = {'passed': len(checks) == 2 and all(item['passed'] for item in checks),
         'frozen': True, 'python_removed_from_child_path': True,
-        'scope': 'GUI EXE verifies packing, both recoater feeding schedules and all three chart cursors and saves inputs; separate CLI EXE restores all 14 tools',
+        'scope': 'GUI EXE checks packing, recoater, VLD4 scans, SEM analysis and exports, and saves inputs. Separate CLI EXE restores all 16 tools.',
         'checks': checks}
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps({'passed': report['passed'], 'phases': len(checks)}))

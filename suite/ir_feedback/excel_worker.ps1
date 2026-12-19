@@ -32,11 +32,31 @@ function Send-Reply($message) {
 }
 
 function Clear-Inputs {
+    $script:rowTemplate = $null
+    $script:nextExtensionRow = 0
     foreach ($column in (@($tempColumn, $actualColumn, $layerColumn) + @($sliceColumns.Values))) {
         if ($null -ne $column) {
             [void]$sheet.Range($sheet.Cells.Item($firstRow, $column), $sheet.Cells.Item($lastRow, $column)).ClearContents()
         }
     }
+}
+
+function Set-BuiltinRow($destination, $template) {
+    if ($null -eq $template -or $template.Rank -ne 2 -or
+        $template.GetLength(0) -ne 1 -or $template.GetLength(1) -ne 123) {
+        throw 'The built-in final formula row is unavailable.'
+    }
+    # FormulaR1C1 retains relative references to the actual frozen history.
+    $destination.FormulaR1C1 = $template
+    $written = $destination.FormulaR1C1.GetEnumerator()
+    $count = 0
+    foreach ($cell in $template) {
+        if (-not $written.MoveNext() -or [string]$written.Current -cne [string]$cell) {
+            throw 'The extended Excel row did not preserve the built-in formulas.'
+        }
+        if (([string]$cell).StartsWith('=')) { $count++ }
+    }
+    if ($count -ne 106) { throw 'The built-in formula row is incomplete.' }
 }
 
 try {
@@ -79,6 +99,7 @@ try {
                     $firstRow = [int]$request.first
                     $lastRow = [int]$request.last
                     $maxColumn = [int]$request.max_column
+                    $extendBuiltin = $request.extend_builtin -is [bool] -and $request.extend_builtin
                     $tempColumn = [int]$sheet.Range([string]$request.temperature).Column
                     $actualColumn = [int]$sheet.Range([string]$request.actual).Column
                     $recommendationColumn = [int]$sheet.Range([string]$request.recommendation).Column
@@ -110,7 +131,17 @@ try {
                 'step' {
                     Send-Reply @{ event = 'progress'; phase = 'step:inputs' }
                     $row = $firstRow + [int]$request.index
-                    if ($row -lt $firstRow -or $row -gt $lastRow) { throw 'Layer formula range exceeded.' }
+                    if ($row -lt $firstRow -or $row -gt 1048576) { throw 'Layer formula range exceeded.' }
+                    if ($row -gt $lastRow) {
+                        if (-not $extendBuiltin -or $row -ne $nextExtensionRow) { throw 'Layer formula range exceeded.' }
+                        $destination = $sheet.Range($sheet.Cells.Item($row, 1), $sheet.Cells.Item($row, $maxColumn))
+                        Set-BuiltinRow $destination $rowTemplate
+                    } elseif ($extendBuiltin -and $row -eq $lastRow) {
+                        # Capture before any inputs or freezing. A failed capture
+                        # cannot take away the original final calculation.
+                        try { $rowTemplate = $sheet.Range($sheet.Cells.Item($row, 1), $sheet.Cells.Item($row, $maxColumn)).FormulaR1C1 }
+                        catch { $rowTemplate = $null }
+                    }
                     $output = $sheet.Cells.Item($row, $recommendationColumn)
                     if (-not $output.HasFormula) { throw "No IR formula on row: $row" }
                     $targetCell.Value2 = [double]$request.target
@@ -134,6 +165,7 @@ try {
                     $completedRow = $sheet.Range($sheet.Cells.Item($row, 1), $sheet.Cells.Item($row, $maxColumn))
                     Send-Reply @{ event = 'progress'; phase = 'step:freeze' }
                     $completedRow.Value2 = $completedRow.Value2
+                    if ($extendBuiltin -and $row -ge $lastRow) { $nextExtensionRow = $row + 1 }
                     Send-Reply @{ ok = $true; value = $value }
                 }
                 'close' { Send-Reply @{ ok = $true }; break }

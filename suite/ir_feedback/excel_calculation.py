@@ -211,12 +211,17 @@ class ExcelCalculation:
         if valid and (self.group.state != 'ready' or self._resetting):
             self._baseline = identity
         if not self._eligible:
-            expired_key = getattr(snapshot, 'expired_observation_key', None)
-            expired_identity = (getattr(snapshot, 'csv_generation', None), expired_key,
+            history_key = getattr(snapshot, 'expired_observation_key', None)
+            if (history_key is None and self.accepted_stamp == (target_stamp, image_epoch)
+                    and self.accepted_cap_stamp == cap_stamp and not self.latched_reason and self._recovery is None):
+                # A verified unchanged row ahead of an unfinished CSV suffix
+                # may keep only consumed history. It never restores eligibility.
+                history_key = getattr(snapshot, 'pending_history_key', None)
+            history_identity = (getattr(snapshot, 'csv_generation', None), history_key,
                                 snapshot.run_key, snapshot.layer_index, snapshot.control_epoch)
             idle_history = (allow_idle_history is True and snapshot.observation_key is None
-                            and expired_key is not None and self._accepted_identity is not None
-                            and expired_identity == self._accepted_identity
+                            and history_key is not None and self._accepted_identity is not None
+                            and history_identity == self._accepted_identity
                             and getattr(snapshot, 'measurement_valid', None) is True
                             and getattr(snapshot, 'observation_fresh', None) is False
                             and snapshot.observation_is_new is False

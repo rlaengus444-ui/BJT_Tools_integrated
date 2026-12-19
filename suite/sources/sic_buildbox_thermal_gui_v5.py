@@ -1790,7 +1790,7 @@ class ThermalGUI(tk.Tk):
 
         # Scroll with mouse wheel while the pointer is over the input panel.
         def _wheel_on(event):
-            canvas.bind_all(
+            self.bind_all(
                 "<MouseWheel>",
                 lambda ev: canvas.yview_scroll(
                     int(-1 * (ev.delta / 120)), "units"
@@ -1798,7 +1798,7 @@ class ThermalGUI(tk.Tk):
             )
 
         def _wheel_off(event):
-            canvas.unbind_all("<MouseWheel>")
+            self.unbind_all("<MouseWheel>")
 
         canvas.bind("<Enter>", _wheel_on)
         canvas.bind("<Leave>", _wheel_off)
@@ -3374,7 +3374,7 @@ CSV Export
             self._dialogs.showerror("CSV error", str(e))
 
     def _fit_calibration(self):
-        if self.worker and self.worker.is_alive():
+        if getattr(self, 'running', False) or (self.worker and self.worker.is_alive()):
             return
         if self.tc_time_min is None or self.tc_center_c is None:
             self._dialogs.showinfo("Calibration", "Load a center thermocouple CSV first.")
@@ -3413,7 +3413,12 @@ CSV Export
                 self.msg_queue.put(("error", str(e)))
 
         self.worker = threading.Thread(target=work, daemon=True)
-        self.worker.start()
+        self.running = True
+        try:
+            self.worker.start()
+        except (RuntimeError, OSError) as exc:
+            self.msg_queue.put(("error", str(exc)))
+        getattr(self, "_task_event", lambda *_: None)("시작", "열전대 보정")
 
     def _preview_o2_diffusivity(self):
         try:
@@ -3580,7 +3585,7 @@ CSV Export
         )
 
     def _run(self):
-        if self.worker and self.worker.is_alive():
+        if getattr(self, 'running', False) or (self.worker and self.worker.is_alive()):
             return
         try:
             inp = self._collect_inputs()
@@ -3609,7 +3614,12 @@ CSV Export
                 self.msg_queue.put(("error", str(e)))
 
         self.worker = threading.Thread(target=work, daemon=True)
-        self.worker.start()
+        self.running = True
+        try:
+            self.worker.start()
+        except (RuntimeError, OSError) as exc:
+            self.msg_queue.put(("error", str(exc)))
+        getattr(self, "_task_event", lambda *_: None)("시작", "열확산 계산")
 
     def _stop(self):
         self.stop_event.set()
@@ -3632,6 +3642,7 @@ CSV Export
                         )
                     )
                 elif kind == "cal_done":
+                    self.running = False
                     fit = payload
                     self.cal_scale.set(f"{fit['k_scale']:.6f}")
                     self.cal_h.set(f"{fit['h_conv']:.6f}")
@@ -3661,7 +3672,9 @@ CSV Export
                             "Press Run simulation to generate the final 3D result."
                         )
                     )
+                    getattr(self, "_task_event", lambda *_: None)("완료", "열전대 보정 완료")
                 elif kind == "done":
+                    self.running = False
                     self.result = payload
                     self.progress["value"] = 100
                     self.status.config(text="Completed")
@@ -3674,11 +3687,14 @@ CSV Export
                     self._plot_o2_result(payload)
                     self._show_o2_summary(payload)
                     self._initialize_o2_3d_field(payload)
+                    getattr(self, "_task_event", lambda *_: None)("완료", "시뮬레이션 완료")
                 elif kind == "error":
+                    self.running = False
                     self.status.config(text="Stopped / error")
                     self.run_btn.configure(state=tk.NORMAL)
                     self.fit_btn.configure(state=tk.NORMAL)
                     self.stop_btn.configure(state=tk.DISABLED)
+                    getattr(self, "_task_event", lambda *_: None)("중단" if self.stop_event.is_set() else "오류", "계산 중단 또는 오류")
                     if "stopped by user" not in payload.lower() and "calibration stopped" not in payload.lower():
                         self._dialogs.showerror("Simulation error", payload)
         except queue.Empty:

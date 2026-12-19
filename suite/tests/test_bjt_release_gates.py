@@ -37,6 +37,17 @@ def fixture_result():
         'previews_count': 1, 'progress_ends_at_100': True} for name in probe.EXPECTED_CASES]}
 
 
+def ir_result():
+    return {'abi_version': 1, 'rows': 256, 'parity': True, 'repetitions': 3,
+            'calls': {'record_time': 768, 'log_spans': 1, 'csv_ends': 1},
+            'median_ns': {'rust': 10, 'python': 20}}
+
+
+def overlay_result():
+    return {'abi_version': 1, 'pixels': 257 * 259 * 5, 'parity': True,
+            'calls': dict.fromkeys(('max', 'min', 'add', 'white', 'black'), 1)}
+
+
 class ReleaseGateTests(unittest.TestCase):
     def test_cargo_tests_start_with_pinned_toolchain_and_external_target_directory(self):
         environment = {'CARGO_ENCODED_RUSTFLAGS': 'untrusted', 'RUSTUP_TOOLCHAIN': 'wrong'}
@@ -134,10 +145,20 @@ class ReleaseGateTests(unittest.TestCase):
                     with self.subTest(key=key), self.assertRaises(RuntimeError):
                         native.verify_native(root, expected_source='crate')
                 store(metadata)
-                pe.DIRECTORY_ENTRY_EXPORT.symbols = symbols[:-1]
-                with self.assertRaisesRegex(RuntimeError, 'eight ABI exports'):
-                    native.verify_native(root)
+                self.assertEqual({s.name for s in symbols if s.name.startswith(b'bjt_ir_')},
+                    {b'bjt_ir_abi_version', b'bjt_ir_record_time', b'bjt_ir_log_spans', b'bjt_ir_csv_ends'})
+                self.assertTrue({'bjt_mesh_edge_rows_abi_version', 'bjt_mesh_build_edge_rows',
+                    'bjt_overlay_abi_version', 'bjt_overlay_reduce_u8'} <= native.EXPORTS)
+                for omitted in symbols:
+                    pe.DIRECTORY_ENTRY_EXPORT.symbols = [s for s in symbols if s is not omitted]
+                    with self.subTest(omitted=omitted.name), self.assertRaisesRegex(RuntimeError, 'ABI exports'):
+                        native.verify_native(root)
                 pe.DIRECTORY_ENTRY_EXPORT.symbols = symbols
+                ir = next(s for s in symbols if s.name == b'bjt_ir_csv_ends')
+                ir.forwarder = b'other.dll'
+                with self.assertRaisesRegex(RuntimeError, 'bundled DLL'):
+                    native.verify_native(root)
+                ir.forwarder = None
                 pe.FILE_HEADER.Machine = 0x14c
                 with self.assertRaisesRegex(RuntimeError, 'AMD64'):
                     native.verify_native(root)
@@ -147,11 +168,15 @@ class ReleaseGateTests(unittest.TestCase):
         report = {'passed': True, 'frozen': True, 'commit': 'head', 'native': proof,
             'source_manifest_sha256': 'manifest', 'executable_sha256': 'exe',
             'missing_dll_rejected': True, 'can_pack_grid': True, 'fixture_count': 6, 'parity': True,
+            'slices': dict(png=True, bmp=True, parity=True),
+            'ir_parser': ir_result(), 'overlay': overlay_result(), 'edge_rows_parity': True,
             'native_calls': {name: {'success_calls': 2, 'rows': 18}
-                             for name in ('sort_count', 'pack_grid_triangles')}}
+                             for name in ('sort_count', 'pack_grid_triangles', 'build_edge_rows')}}
         def check(value):
             native.require_probe(value, proof, commit='head', manifest_sha256='manifest', executable_sha256='exe')
         check(report)
+        with self.assertRaisesRegex(RuntimeError, 'slice decoder'):
+            check(dict(report, slices=dict(png=True, bmp=False, parity=True)))
         for key, value in (('commit', 'old'), ('native', {'sha256': 'stale'}),
                            ('executable_sha256', 'old'), ('missing_dll_rejected', False), ('parity', False)):
             with self.subTest(key=key), self.assertRaises(RuntimeError):
@@ -161,6 +186,28 @@ class ReleaseGateTests(unittest.TestCase):
             bad['native_calls'][name]['success_calls'] = 0
             with self.subTest(name=name), self.assertRaises(RuntimeError):
                 check(bad)
+        for field in ('overlay', 'edge_rows_parity'):
+            with self.subTest(field=field), self.assertRaises(RuntimeError):
+                check({key: value for key, value in report.items() if key != field})
+        for key, value in (('parity', False), ('abi_version', 2), ('pixels', 0)):
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, 'overlay'):
+                check(dict(report, overlay=dict(overlay_result(), **{key: value})))
+        for name in overlay_result()['calls']:
+            bad = overlay_result()
+            bad['calls'][name] = 0
+            with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, 'overlay'):
+                check(dict(report, overlay=bad))
+        with self.assertRaisesRegex(RuntimeError, 'IR Rust parser'):
+            check({key: value for key, value in report.items() if key != 'ir_parser'})
+        for key, value in (('parity', False), ('abi_version', 2), ('repetitions', 0), ('rows', 1),
+                           ('median_ns', {'rust': 1, 'python': 0})):
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, 'IR Rust parser'):
+                check(dict(report, ir_parser=dict(ir_result(), **{key: value})))
+        for name in ir_result()['calls']:
+            bad = ir_result()
+            bad['calls'][name] = 0
+            with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, 'IR Rust parser'):
+                check(dict(report, ir_parser=bad))
 
 
 class ProductionInstanceTests(unittest.TestCase):
@@ -168,6 +215,10 @@ class ProductionInstanceTests(unittest.TestCase):
         """A second ordinary import would see a different, unused backend."""
         class Backend:
             can_pack_grid = True
+            can_build_edge_rows = True
+            can_overlay = True
+            def build_edge_rows(self, bits, rows, buckets, mask):
+                return True
             def sort_count(self, rows):
                 return (0, 0, 0, len(rows), 0)
             def pack_grid_triangles(self, rows, records=None):
@@ -200,6 +251,7 @@ class ProductionInstanceTests(unittest.TestCase):
             def run_fixtures(tool, root):
                 used = tool._bjt_native_edge_backend()
                 if used is not None:
+                    used.build_edge_rows([1], [0] * 3, [0] * 3, 255)
                     used.sort_count([1, 2, 3])
                     used.pack_grid_triangles([1, 2])
                 return fixture_result()
@@ -210,12 +262,23 @@ class ProductionInstanceTests(unittest.TestCase):
                     'suite_loader': SimpleNamespace(ToolLoader=lambda: SimpleNamespace(load=lambda key: module))}), \
                     mock.patch.object(sys, 'frozen', True, create=True), \
                     mock.patch.object(probe, 'verify_native', return_value={'sha256': 'dll'}), \
+                    mock.patch.object(probe, 'exercise_edge_rows', return_value=True) as execute_rows, \
+                    mock.patch.object(probe, 'exercise_overlay', return_value=overlay_result()) as execute_overlay, \
+                    mock.patch.object(probe, 'exercise_slices', return_value=dict(png=True, bmp=True, parity=True)), \
+                    mock.patch.object(probe, 'exercise_ir', return_value=ir_result()) as execute_ir, \
                     mock.patch.object(probe.importlib.util, 'spec_from_file_location', return_value=spec), \
                     mock.patch.object(probe.importlib.util, 'module_from_spec', return_value=helper):
                 result = probe.run(base)
             self.assertTrue(result['passed'])
+            self.assertEqual(result['ir_parser'], ir_result())
+            self.assertTrue(result['edge_rows_parity'])
+            self.assertEqual(result['overlay'], overlay_result())
+            execute_rows.assert_called_once_with(module, instance)
+            execute_overlay.assert_called_once_with(module, instance)
+            self.assertEqual(execute_ir.call_args.args[0], binary.resolve())
             self.assertTrue(result['missing_dll_rejected'])
             self.assertEqual(result['native_calls']['sort_count'], {'success_calls': 1, 'rows': 3})
+            self.assertEqual(result['native_calls']['build_edge_rows'], {'success_calls': 1, 'rows': 3})
             self.assertEqual(result['native_calls']['pack_grid_triangles'], {'success_calls': 1, 'rows': 2})
             self.assertEqual(result['fixture_count'], 6)
 

@@ -23,7 +23,7 @@ def fixture_report():
     checks = {name: {'passed': True} for name in names}
     checks['authentic_builtin_workbook_and_worker_assets'].update(
         workbook_sha256=sha, workbook_bytes=11523470,
-        bridge_sha256='939c65d211ff9d144e956eb7b2bae26c4cfab80437c2f0a6c60efa70f4c1b215',
+        bridge_sha256='bbf01aea6655a29f508a6060b094f403cf791c6ad7dd1a6df692522072b804ab',
         mapping={'sheet': '수동 테스트', 'temperature_cell': 'B13', 'actual_power_cell': 'C13',
                  'recommendation_cell': 'D13', 'target_cell': 'B5', 'layer_cell': 'A13',
                  'slice_start_cell': 'BL13'})

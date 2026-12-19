@@ -59,7 +59,7 @@ def _existing_zip_checks(base):
         assert all(archive.fp is None for archive in opened)
         records.append({'case': 'cancel_and_close_existing_archives', 'passed': True})
     return {'passed': True, 'cases': records, 'opened_archives': len(opened), 'all_closed': True,
-            'scope': 'After STL/thermal/M2 calculations: existing ZIPs are read, never created, appended, renamed or deleted'}
+            'scope': 'After STL/thermal calculations: existing ZIPs are read, never created, appended, renamed or deleted'}
 
 
 def run(base, *, input_zip_only=False):
@@ -101,7 +101,7 @@ def run(base, *, input_zip_only=False):
             except Exception:
                 checks[name] = {'passed': False, 'traceback': traceback.format_exc()}
         for name in ('test_slice_compare', 'test_replace_validation', 'test_number_tools',
-                     'test_sequence_z', 'test_m2_image_engine', 'test_image_conversion_settings',
+                     'test_sequence_z',
                      'test_suite_state', 'test_oven_i18n', 'test_oven_playback_controls'):
             source = fixture_dir / (name + '.py')
             if not source.is_file():

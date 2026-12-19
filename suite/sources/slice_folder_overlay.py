@@ -42,11 +42,13 @@ python slice_folder_overlay_N_gui.py
 from __future__ import annotations
 
 import re
+import queue
 import time
 import threading
 import traceback
 from pathlib import Path
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import List, Tuple, Dict, Optional
 
 import numpy as np
@@ -79,7 +81,10 @@ def find_images(folder: Path) -> List[Path]:
         raise FileNotFoundError(f"폴더가 없습니다: {folder}")
     if not folder.is_dir():
         raise NotADirectoryError(f"폴더가 아닙니다: {folder}")
-    files = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS]
+    files = [p for p in folder.iterdir() if not p.name.startswith('.bjt-')
+             and p.is_file() and p.suffix.lower() in SUPPORTED_EXTS]
+    if any(p.is_symlink() for p in files):
+        raise RuntimeError(f"이미지 링크가 있는 폴더는 사용할 수 없습니다. {folder}")
     files.sort(key=natural_key)
     return files
 
@@ -141,6 +146,40 @@ def align_arrays(arrays: List[np.ndarray], mode: str, bg_value: int) -> List[np.
     raise ValueError(f"알 수 없는 크기 처리 옵션: {mode}")
 
 
+@lru_cache(maxsize=1)
+def _overlay_wrapper():
+    """Load only the sibling BJT wrapper, using the same alias as the mesh tool."""
+    import hashlib
+    import importlib.util
+    import sys
+    folder = Path(__file__).resolve().parent
+    root = folder.parent if folder.name == "sources" else folder
+    path = root / "bjt_mesh_native.py"
+    if not path.is_file():
+        return None
+    alias = "_bjt_mesh_native_" + hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:16]
+    if alias in sys.modules:
+        return sys.modules[alias]
+    spec = importlib.util.spec_from_file_location(alias, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return sys.modules.setdefault(alias, module)
+
+
+def _overlay_backend():
+    try:
+        wrapper = _overlay_wrapper()
+        if wrapper is not None:
+            backend = wrapper.get_backend()
+            if backend is not None and backend.can_overlay:
+                return backend
+    except (ImportError, AttributeError, OSError, ValueError, RuntimeError):
+        pass
+    return None
+
+
 def overlay_arrays(
     arrays: List[np.ndarray],
     overlay_mode: str,
@@ -164,9 +203,23 @@ def overlay_arrays(
     bg = clamp_uint8(background_value)
     mat = clamp_uint8(material_value)
 
-    stack = np.stack(arrays, axis=0)
-
     if "binary" in mode or "union" in mode or mode == "or":
+        operation = "white" if material_is_white else "black"
+    elif "add" in mode or "더하기" in mode:
+        operation = "add"
+    elif "min" in mode or "어두" in mode:
+        operation = "min"
+    else:
+        operation = "max"
+
+    backend = _overlay_backend()
+    if backend is not None:
+        result = backend.overlay_u8(arrays, operation, t, bg, mat)
+        if result is not None:
+            return result
+
+    stack = np.stack(arrays, axis=0)
+    if operation in ("white", "black"):
         if material_is_white:
             mask = np.any(stack >= t, axis=0)
         else:
@@ -175,10 +228,10 @@ def overlay_arrays(
         out[mask] = mat
         return out
 
-    if "add" in mode or "더하기" in mode:
+    if operation == "add":
         return np.clip(stack.astype(np.uint16).sum(axis=0), 0, 255).astype(np.uint8)
 
-    if "min" in mode or "어두" in mode:
+    if operation == "min":
         return np.min(stack, axis=0).astype(np.uint8)
 
     return np.max(stack, axis=0).astype(np.uint8)
@@ -279,6 +332,14 @@ def build_jobs(folder_files: List[List[Path]], match_mode: str, output_name_mode
 
 
 def run_overlay(params: Params, log: Logger, cancel_event: threading.Event):
+    from slice_file_safety import reserve_folders
+    with reserve_folders("빠른 합성", read=params.folders, write=[params.output_dir]) as refresh:
+        return _run_overlay(params, log, cancel_event, refresh)
+
+
+def _run_overlay(params, log, cancel_event, refresh):
+    from slice_file_safety import OutputPlan, CompletedStack, check_stack_destination
+
     if len(params.folders) < 2:
         raise ValueError("입력 폴더는 최소 2개 이상 필요합니다.")
 
@@ -289,7 +350,16 @@ def run_overlay(params: Params, log: Logger, cancel_event: threading.Event):
             raise FileNotFoundError(f"이미지가 없는 폴더입니다: {folder}")
 
     jobs = build_jobs(folder_files, params.match_mode, params.output_name_mode)
+    if cancel_event.is_set():
+        raise CancelledError("작업이 사용자에 의해 중단되었습니다.")
     ensure_dir(params.output_dir)
+    refresh()
+    plan = OutputPlan(
+        (path for files in folder_files for path in files),
+        (params.output_dir / name for _, name in jobs),
+        overwrite=params.overwrite,
+    )
+    check_stack_destination(params.output_dir, (name for _, name in jobs), SUPPORTED_EXTS)
 
     log.write("========== Slice Folder N-Way Overlay Tool ==========")
     log.write(f"입력 폴더 수: {len(params.folders):,}")
@@ -330,10 +400,7 @@ def run_overlay(params: Params, log: Logger, cancel_event: threading.Event):
         )
 
         dst = params.output_dir / out_name
-        if dst.exists() and not params.overwrite:
-            raise FileExistsError(f"출력 파일이 이미 존재합니다: {dst}")
-
-        Image.fromarray(out, mode="L").save(dst)
+        plan.write(dst, lambda temporary: Image.fromarray(out, mode="L").save(temporary))
 
         # 통계
         t = clamp_uint8(params.threshold)
@@ -375,6 +442,7 @@ def run_overlay(params: Params, log: Logger, cancel_event: threading.Event):
     log.write(f"소요 시간: {format_seconds(elapsed)}")
     log.write("==========================================")
     log.progress(100, "complete")
+    return CompletedStack.capture(params.output_dir, (params.output_dir / name for _, name in jobs))
 
 
 BaseTk = TkinterDnD.Tk if TkinterDnD is not None else tk.Tk
@@ -387,6 +455,9 @@ class App(BaseTk):
         self.geometry("1080x780")
 
         self.folders: List[Path] = []
+        self.undo_stack = []
+        self.redo_stack = []
+        self._overlay_busy = False
         self.output_dir_var = tk.StringVar()
 
         self.match_mode_var = tk.StringVar(value="정렬 순서 기준")
@@ -407,29 +478,33 @@ class App(BaseTk):
 
         self._build_ui()
         self._setup_dnd()
+        for key, fn in (("<Control-z>", self.undo_last_action), ("<Control-y>", self.redo_last_action),
+                        ("<Control-Shift-Z>", self.redo_last_action)):
+            self.bind_all(key, fn)
 
     def _build_ui(self):
-        pad = {"padx": 8, "pady": 5}
+        pad = {"padx": 6, "pady": 3}
 
         root = ttk.Frame(self)
-        root.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        root.pack(fill=tk.BOTH, expand=True, padx=5, pady=2)
         root.columnconfigure(1, weight=1)
+        root.rowconfigure(0, weight=1)
         root.rowconfigure(8, weight=1)
 
-        folder_frame = ttk.LabelFrame(root, text="입력 폴더 목록 - 폴더 N개 드래그앤드롭 가능")
-        folder_frame.grid(row=0, column=0, columnspan=3, sticky="nsew", padx=8, pady=8)
+        folder_frame = ttk.LabelFrame(root, text="입력 폴더 · 여러 폴더를 끌어 놓으세요")
+        folder_frame.grid(row=0, column=0, columnspan=3, sticky="nsew", padx=8, pady=4)
         folder_frame.columnconfigure(0, weight=1)
         folder_frame.rowconfigure(0, weight=1)
 
-        self.folder_listbox = tk.Listbox(folder_frame, height=8, selectmode=tk.EXTENDED)
-        self.folder_listbox.grid(row=0, column=0, sticky="nsew", padx=(8, 0), pady=8)
+        self.folder_listbox = tk.Listbox(folder_frame, height=4, selectmode=tk.EXTENDED)
+        self.folder_listbox.grid(row=0, column=0, sticky="nsew", padx=(8, 0), pady=4)
 
         folder_scroll = ttk.Scrollbar(folder_frame, orient="vertical", command=self.folder_listbox.yview)
-        folder_scroll.grid(row=0, column=1, sticky="ns", pady=8)
+        folder_scroll.grid(row=0, column=1, sticky="ns", pady=4)
         self.folder_listbox.configure(yscrollcommand=folder_scroll.set)
 
         folder_buttons = ttk.Frame(folder_frame)
-        folder_buttons.grid(row=0, column=2, sticky="ns", padx=8, pady=8)
+        folder_buttons.grid(row=0, column=2, sticky="ns", padx=8, pady=4)
 
         ttk.Button(folder_buttons, text="폴더 추가", command=self.add_folders_dialog).pack(fill="x", pady=3)
         ttk.Button(folder_buttons, text="선택 삭제", command=self.remove_selected_folders).pack(fill="x", pady=3)
@@ -441,7 +516,7 @@ class App(BaseTk):
         ttk.Button(root, text="찾기", command=self.browse_out).grid(row=1, column=2, **pad)
 
         settings = ttk.LabelFrame(root, text="겹치기 설정")
-        settings.grid(row=2, column=0, columnspan=3, sticky="we", padx=8, pady=8)
+        settings.grid(row=2, column=0, columnspan=3, sticky="we", padx=8, pady=4)
         for c in range(6):
             settings.columnconfigure(c, weight=1)
 
@@ -469,15 +544,15 @@ class App(BaseTk):
             state="readonly",
         ).grid(row=0, column=5, sticky="we", **pad)
 
-        ttk.Label(settings, text="threshold").grid(row=1, column=0, sticky="w", **pad)
+        ttk.Label(settings, text="임계값").grid(row=1, column=0, sticky="w", **pad)
         ttk.Entry(settings, textvariable=self.threshold_var, width=12).grid(row=1, column=1, sticky="we", **pad)
 
         ttk.Checkbutton(settings, text="프린팅 영역이 밝은색/흰색", variable=self.material_is_white_var).grid(row=1, column=2, columnspan=2, sticky="w", **pad)
 
-        ttk.Label(settings, text="background 값").grid(row=2, column=0, sticky="w", **pad)
+        ttk.Label(settings, text="배경 밝기").grid(row=2, column=0, sticky="w", **pad)
         ttk.Entry(settings, textvariable=self.background_value_var, width=12).grid(row=2, column=1, sticky="we", **pad)
 
-        ttk.Label(settings, text="material 값(binary)").grid(row=2, column=2, sticky="w", **pad)
+        ttk.Label(settings, text="소재 밝기 (이진)").grid(row=2, column=2, sticky="w", **pad)
         ttk.Entry(settings, textvariable=self.material_value_var, width=12).grid(row=2, column=3, sticky="we", **pad)
 
         ttk.Label(settings, text="출력 파일명").grid(row=2, column=4, sticky="w", **pad)
@@ -490,20 +565,15 @@ class App(BaseTk):
 
         ttk.Checkbutton(settings, text="덮어쓰기", variable=self.overwrite_var).grid(row=3, column=0, sticky="w", **pad)
 
-        help_text = (
-            "사용법: 위 목록 영역에 슬라이싱 이미지 폴더를 여러 개 드래그앤드롭하거나 [폴더 추가]로 여러 폴더를 추가하세요.\n"
-            "정렬 순서 기준: 각 폴더의 자연 정렬 순서대로 1번째 이미지들, 2번째 이미지들을 겹칩니다.\n"
-            "파일명 기준: 모든 폴더에 공통으로 존재하는 파일명만 겹칩니다.\n"
-            "흰색 material 슬라이싱 이미지라면 보통 grayscale max 또는 binary union을 사용하세요."
-        )
+        help_text = "정렬 순서는 같은 순번끼리, 파일명은 모든 폴더에 공통인 이름끼리 합성합니다."
         ttk.Label(root, text=help_text, foreground="#555555").grid(row=3, column=0, columnspan=3, sticky="w", padx=8, pady=6)
 
         button_frame = ttk.Frame(root)
-        button_frame.grid(row=4, column=0, columnspan=3, sticky="we", padx=8, pady=8)
+        button_frame.grid(row=4, column=0, columnspan=3, sticky="we", padx=8, pady=4)
         button_frame.columnconfigure(0, weight=1)
         button_frame.columnconfigure(1, weight=1)
 
-        self.run_button = ttk.Button(button_frame, text="겹치기 시작", command=self.start)
+        self.run_button = ttk.Button(button_frame, text="빠른 합성 시작", command=self.start)
         self.run_button.grid(row=0, column=0, sticky="we", padx=(0, 5))
 
         self.cancel_button = ttk.Button(button_frame, text="작업 중단", command=self.cancel, state=tk.DISABLED)
@@ -521,7 +591,7 @@ class App(BaseTk):
         log_frame.rowconfigure(0, weight=1)
         log_frame.columnconfigure(0, weight=1)
 
-        self.log_text = tk.Text(log_frame, height=22)
+        self.log_text = tk.Text(log_frame, height=2)
         self.log_text.grid(row=0, column=0, sticky="nsew")
 
         scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.log_text.yview)
@@ -568,10 +638,39 @@ class App(BaseTk):
         for i, folder in enumerate(self.folders, start=1):
             self.folder_listbox.insert(tk.END, f"{i}. {folder}")
 
+    def _snapshot(self):
+        return tuple(self.folders), self.output_dir_var.get()
+
+    def _edit(self):
+        self.undo_stack.append(self._snapshot())
+        del self.undo_stack[:-50]
+        self.redo_stack.clear()
+
+    def _travel(self, old, new, event):
+        if event and event.widget.winfo_class() in ("Entry", "TEntry", "Text", "TSpinbox", "TCombobox"):
+            return
+        if old and not self._overlay_busy:
+            new.append(self._snapshot())
+            folders, output = old.pop()
+            self.folders = list(folders)
+            self.output_dir_var.set(output)
+            self.refresh_folder_listbox()
+        return "break"
+
+    def undo_last_action(self, event=None):
+        return self._travel(self.undo_stack, self.redo_stack, event)
+
+    def redo_last_action(self, event=None):
+        return self._travel(self.redo_stack, self.undo_stack, event)
+
     def add_folder_paths(self, folders: List[Path]):
+        if self._overlay_busy:
+            return
         added = 0
         for f in folders:
             if f.is_dir() and f not in self.folders:
+                if not added:
+                    self._edit()
                 self.folders.append(f)
                 added += 1
         self.refresh_folder_listbox()
@@ -580,6 +679,8 @@ class App(BaseTk):
             self.output_dir_var.set(str(self.folders[0].with_name(self.folders[0].name + "_N_overlay")))
 
         if added:
+            if hasattr(self, "_recent"):
+                self._recent(self.folders[-added:])
             self.log_text.insert(tk.END, f"폴더 {added}개 추가됨\n")
             self.log_text.see(tk.END)
 
@@ -591,13 +692,17 @@ class App(BaseTk):
 
     def remove_selected_folders(self):
         selected = list(self.folder_listbox.curselection())
-        if not selected:
+        if not selected or self._overlay_busy:
             return
+        self._edit()
         selected_set = set(selected)
         self.folders = [f for i, f in enumerate(self.folders) if i not in selected_set]
         self.refresh_folder_listbox()
 
     def clear_folders(self):
+        if not self.folders or self._overlay_busy:
+            return
+        self._edit()
         self.folders = []
         self.refresh_folder_listbox()
 
@@ -624,13 +729,14 @@ class App(BaseTk):
         if d:
             self.output_dir_var.set(d)
 
-    def parse_params(self) -> Params:
+    def parse_params(self, *, preview=False) -> Params:
         if len(self.folders) < 2:
             raise ValueError("입력 폴더를 최소 2개 이상 추가하세요.")
 
-        output_dir = Path(self.output_dir_var.get().strip())
-        if not str(output_dir):
+        output_text = self.output_dir_var.get().strip()
+        if not output_text and not preview:
             raise ValueError("출력 폴더를 지정하세요.")
+        output_dir = Path(output_text)
 
         return Params(
             folders=list(self.folders),
@@ -647,6 +753,8 @@ class App(BaseTk):
         )
 
     def start(self):
+        if self._overlay_busy:
+            return
         self.log_text.delete("1.0", tk.END)
         self.progress_var.set(0.0)
         self.progress_label_var.set("0.0%")
@@ -658,30 +766,70 @@ class App(BaseTk):
             messagebox.showerror("입력 오류", str(exc))
             return
 
+        self.completed_stack = None
         self.run_button.config(state=tk.DISABLED)
         self.cancel_button.config(state=tk.NORMAL)
 
-        log = Logger(self.log_text, self.progress_var, self.progress_label_var)
+        messages = queue.SimpleQueue()
+        self._overlay_busy = True
+        class Events:
+            tick = None
+            def write(self, msg):
+                messages.put(("log", msg))
+            def progress(self, percent, text=""):
+                self.tick = (percent, text)
+        log = Events()
 
         def worker():
             try:
-                run_overlay(params, log, self.cancel_event)
-                self.after(0, lambda: messagebox.showinfo("완료", "N개 이미지 폴더 겹치기가 완료되었습니다."))
+                stack = run_overlay(params, log, self.cancel_event)
+                messages.put(("완료", stack))
             except CancelledError as exc:
-                log.write(str(exc))
-                log.progress(self.progress_var.get(), "cancelled")
-                self.after(0, lambda: messagebox.showinfo("중단", "작업이 중단되었습니다."))
+                messages.put(("중단", str(exc)))
             except Exception as exc:
-                log.write("ERROR:")
-                log.write(str(exc))
                 log.write(traceback.format_exc())
-                self.after(0, lambda msg=str(exc): messagebox.showerror("오류", msg))
-            finally:
-                self.after(0, lambda: self.run_button.config(state=tk.NORMAL))
-                self.after(0, lambda: self.cancel_button.config(state=tk.DISABLED))
+                messages.put(("오류", str(exc)))
+
+        def drain():
+            if log.tick is not None:
+                pct, text = log.tick
+                self.progress_var.set(pct)
+                self.progress_label_var.set(f"{pct:.1f}% · {text}")
+            for _ in range(100):
+                try:
+                    kind, detail = messages.get_nowait()
+                except queue.Empty:
+                    break
+                if kind == "log":
+                    self.log_text.insert(tk.END, str(detail) + "\n")
+                    self.log_text.see(tk.END)
+                    continue
+                self.run_button.configure(state=tk.NORMAL)
+                self.cancel_button.configure(state=tk.DISABLED)
+                self._overlay_busy = False
+                if kind == "완료":
+                    self.completed_stack = detail
+                    detail = "빠른 합성 완료 · " + str(params.output_dir)
+                self.progress_label_var.set(kind)
+                if hasattr(self, "_task_event"):
+                    self._task_event(kind, detail)
+                    if kind == "완료":
+                        self._recent([params.output_dir], "output")
+                if kind == "오류":
+                    messagebox.showerror(kind, detail)
+                elif not hasattr(self, "_task_event"):
+                    messagebox.showinfo(kind, detail)
+                return
+            self.after(60, drain)
 
         self.worker_thread = threading.Thread(target=worker, daemon=True)
-        self.worker_thread.start()
+        try:
+            self.worker_thread.start()
+        except (RuntimeError, OSError) as exc:
+            messages.put(("오류", str(exc)))
+        if hasattr(self, "_task_event"):
+            self._task_event("시작", "빠른 합성")
+        self.after(60, drain)
 
     def cancel(self):
         self.cancel_event.set()
@@ -690,5 +838,7 @@ class App(BaseTk):
 
 
 if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     app = App()
     app.mainloop()

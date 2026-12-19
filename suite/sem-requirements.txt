@@ -1,0 +1,5 @@
+# Install OpenCV separately as described in README.txt to retain the tested numeric stack.
+numpy==1.26.4
+Pillow==10.4.0
+openpyxl==3.1.2
+tkinterdnd2==0.4.4.1

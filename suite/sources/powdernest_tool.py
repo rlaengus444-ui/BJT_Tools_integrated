@@ -284,12 +284,19 @@ class PackingApp:
                 self.events.put(('done',identity,value))
             except Exception:self.events.put(('error',identity,traceback.format_exc()))
         self.worker=threading.Thread(target=work,name='bjt-packing-'+kind,daemon=True)
-        self._set_busy(True);self.worker.start()
+        self._set_busy(True)
+        self._partial_import = self._display_error = self._failed = False
+        self._cancelled = False
+        try:
+            self.worker.start()
+        except (RuntimeError, OSError):
+            self.events.put(('error', identity, traceback.format_exc()))
+        getattr(self, "_task_event", lambda *_: None)("시작", "모델 배치 작업")
 
     def _set_busy(self,busy):
         for widget in self.controls:
             widget.configure(state='disabled' if busy else 'readonly' if isinstance(widget,ttk.Combobox) else 'normal')
-        self.stop_button.configure(state='normal' if busy else 'disabled')
+        self.stop_button.configure(state='normal' if busy and self.task_kind != 'export' else 'disabled')
         valid=not busy and self.snapshot is not None and self.snapshot.result.validation.get('valid')
         self.export_button.configure(state='normal' if valid else 'disabled')
         self.chitubox_button.configure(state='normal' if valid and self.snapshot.result.placements else 'disabled')
@@ -302,8 +309,11 @@ class PackingApp:
         self._launch('optimize',lambda cancel,progress:calculate(models,records,settings,cancel,progress),settings)
 
     def stop(self):
+        if self.task_kind == 'export':
+            self.status_var.set('결과 저장이 끝날 때까지 기다립니다.')
+            return
         self.cancel_event.set()
-        self.status_var.set('저장 정리를 기다리는 중…' if self.task_kind=='export' else '취소 요청 · 최선의 결과 검증/입력 정리 대기…')
+        self.status_var.set('취소 요청 · 최선의 결과 검증/입력 정리 대기…')
         self.stop_button.configure(state='disabled')
         self._update_progress()
 
@@ -340,6 +350,21 @@ class PackingApp:
         if mode=='determinate':self.progress_bar['value']=value
         self.progress_var.set(prefix+' · '+detail)
 
+    def _outcome(self):
+        if self._display_error or self._failed:
+            return "오류"
+        if self._cancelled or (self.task_kind != 'export' and self.cancel_event.is_set()):
+            return "중단"
+        if not self._job_success:
+            return "오류"
+        if self.task_kind == 'optimize':
+            validation = self.snapshot.result.validation if self.snapshot else {}
+            if not validation.get('valid'):
+                return "오류"
+            if not validation.get('complete'):
+                return "확인 필요"
+        return "확인 필요" if self._partial_import else "완료"
+
     def _poll(self):
         if self.disposed:return
         try:
@@ -348,7 +373,8 @@ class PackingApp:
                 belongs=identity==self._job_identity
                 if belongs and kind in ('done','error'):
                     self._terminal_received=True
-                    self._job_success=kind=='done' and identity[1]==self.revision and not self.cancel_event.is_set()
+                    self._failed = kind == 'error'
+                    self._job_success=kind=='done' and identity[1]==self.revision
                 if not belongs or identity[1]!=self.revision:continue
                 if kind=='progress':
                     if isinstance(data,dict):
@@ -364,6 +390,9 @@ class PackingApp:
                     self.status_var.set('작업 오류 · 입력과 마지막 정책은 유지됩니다.');self._details(data)
                 elif identity[2]=='import':
                     loaded,failures,cancelled=data
+                    self._cancelled = cancelled
+                    self._partial_import = bool(failures)
+                    self._failed = bool(failures and not loaded and not cancelled)
                     if not cancelled:self.models.update(loaded)
                     self._refresh_table(failures);self.redraw()
                     self.status_var.set('모델 읽기 취소됨' if cancelled else f'모델 읽기 완료 · {len(loaded)}개 · 실패 {len(failures)}개')
@@ -373,11 +402,14 @@ class PackingApp:
                 else:self.status_var.set('저장 완료 · '+str(data))
         except queue.Empty:pass
         except Exception:
+            self._display_error = True
             self.cancel_event.set();self.revision+=1;self.snapshot=None
             self.status_var.set('결과 표시 중 오류 · 입력을 확인하고 다시 실행하세요.')
             self._details(traceback.format_exc())
         if self.worker is not None and not self.worker.is_alive() and self._terminal_received:
-            self._update_progress(finished=self._job_success and not self.cancel_event.is_set())
+            outcome = self._outcome()
+            self._update_progress(finished=outcome in ("완료", "확인 필요"))
+            getattr(self, "_task_event", lambda *_: None)(outcome, self.status_var.get())
             self.worker=None;self.task_kind=None;self._job_identity=None;self._set_busy(False)
         elif self.worker is not None:self._update_progress()
         if self.closing and not self.is_busy:

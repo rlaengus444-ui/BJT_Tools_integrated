@@ -521,7 +521,11 @@ class SequenceZApp:
             except Exception as exc:
                 self.events.put(("error", f"{type(exc).__name__}: {exc}"))
         self.worker = threading.Thread(target=work, name="sequence-z-csv", daemon=True)
-        self.worker.start()
+        try:
+            self.worker.start()
+        except (RuntimeError, OSError) as exc:
+            self.events.put(("error", str(exc)))
+        getattr(self, "_task_event", lambda *_: None)("시작", "Z값 CSV 저장")
 
     def stop(self):
         if self.is_busy():
@@ -550,14 +554,17 @@ class SequenceZApp:
                         self.progress_bar.configure(value=100)
                         suffix = " (입력 변경 전 조건)" if event[2] != self._revision else ""
                         self.status_var.set(f"CSV 저장 완료{suffix} · {result.rows_written:,}행 · {result.path}")
+                        getattr(self, "_task_event", lambda *_: None)("완료", self.status_var.get())
                     else:
                         self.progress_bar.configure(value=0)
                         self.status_var.set("CSV 저장 중지 · 미완성 임시 파일을 제거했습니다. 기존 저장 파일은 유지됩니다.")
+                        getattr(self, "_task_event", lambda *_: None)("중단", self.status_var.get())
                 elif event[0] == "error":
                     self.running = False
                     self.worker = None
                     self._set_busy(False)
                     self.status_var.set("CSV 저장 실패 · " + event[1])
+                    getattr(self, "_task_event", lambda *_: None)("오류", self.status_var.get())
         except queue.Empty:
             pass
         if self._close_requested and not self.is_busy():

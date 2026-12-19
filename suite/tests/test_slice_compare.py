@@ -193,27 +193,27 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(row.right["format"], "JPEG")
         self.assertIs(row.pixels_equal, True)
 
-    def test_png_tiff_grayscale8_same_samples_have_equal_pixels(self):
+    def test_png_bmp_grayscale8_same_samples_have_equal_pixels(self):
         image = Image.new("L", (2, 1))
         image.putdata([1, 200])
         image.save(self.left / "slice.png", format="PNG")
-        image.save(self.right / "slice.tif", format="TIFF")
+        image.save(self.right / "slice.bmp", format="BMP")
         row = self.only_row(self.compare(mode="sequence"))
         self.assertEqual(row.status, "different")
         self.assertEqual(row.left["format"], "PNG")
-        self.assertEqual(row.right["format"], "TIFF")
+        self.assertEqual(row.right["format"], "BMP")
         self.assertIn("format", row.differences)
         self.assertIs(row.pixels_equal, True, row.to_dict())
 
-    def test_png_tiff_rgb8_same_samples_have_equal_pixels(self):
+    def test_png_bmp_rgb8_same_samples_have_equal_pixels(self):
         image = Image.new("RGB", (2, 1))
         image.putdata([(12, 34, 56), (78, 90, 123)])
         image.save(self.left / "slice.png", format="PNG")
-        image.save(self.right / "slice.tif", format="TIFF")
+        image.save(self.right / "slice.bmp", format="BMP")
         row = self.only_row(self.compare(mode="sequence"))
         self.assertEqual(row.status, "different")
         self.assertEqual(row.left["format"], "PNG")
-        self.assertEqual(row.right["format"], "TIFF")
+        self.assertEqual(row.right["format"], "BMP")
         self.assertIn("format", row.differences)
         self.assertIs(row.pixels_equal, True, row.to_dict())
 
@@ -240,6 +240,17 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(report.summary["left_only"], 1)
         self.assertFalse(report.overall_identical)
         self.assertTrue(any(row.left_name.endswith("extra.png") and row.status == "left_only" for row in report.rows))
+
+    def test_do_not_descend_into_directory_junctions(self):
+        self.pair()
+        sub = self.left/'junction'
+        sub.mkdir()
+        write_png(sub/'extra.png', [4, 5])
+        with mock.patch.object(Path, 'is_junction', lambda path: path == sub, create=True):
+            report = self.compare()
+        self.assertFalse(report.overall_identical)
+        self.assertTrue(any('폴더 링크' in row.error for row in report.rows))
+        self.assertFalse(any('extra.png' in row.left_name for row in report.rows))
 
     def test_corrupt_equal_bytes_are_an_error(self):
         for directory in (self.left, self.right):
@@ -320,22 +331,39 @@ class ComparisonTests(unittest.TestCase):
         self.assertIs(renamed.pixels_equal, True)
         self.assertEqual(report.summary["unsupported"], 1)
 
-    def test_all_tiff_frames_are_compared(self):
+    def test_tiff_is_excluded_from_folders_and_zip_even_in_sequence_mode(self):
         first = Image.new("L", (2, 2), 10)
-        second = Image.new("L", (2, 2), 20)
-        changed = Image.new("L", (2, 2), 21)
-        first.save(self.left / "slice.tif", save_all=True, append_images=[second])
-        first.save(self.right / "slice.tif", save_all=True, append_images=[changed])
-        row = self.assertDifferentPixels(self.compare())
-        self.assertEqual(row.left["frame_count"], 2)
-        self.assertEqual(row.right["frame_count"], 2)
+        first.save(self.left / "slice.tif")
+        first.save(self.right / "slice.TIFF", save_all=True, append_images=[first])
+        empty = self.compare()
+        self.assertFalse(empty.overall_identical)
+        self.assertFalse(empty.summary["left_files"])
+        self.assertTrue(empty.summary["error"])
+        self.pair(name="1.png")
+        for mode in ("path", "sequence"):
+            report = self.compare(mode=mode)
+            self.assertTrue(report.overall_identical)
+            self.assertEqual(self.only_row(report).name, '1.png')
+            self.assertTrue(report.warnings)
+        archive = self.left.parent / "slices.zip"
+        with zipfile.ZipFile(archive, 'w') as handle:
+            handle.write(self.left / "1.png", "layers/1.png")
+            handle.writestr("old.TiFf", b"broken")
+        report = compare_sources(archive, self.right)
+        self.assertTrue(report.overall_identical, report.to_dict())
+        self.assertEqual(self.only_row(report).left_name, '1.png')
 
-    def test_tiff_native_16_bit_low_bit_difference(self):
+    def test_renamed_tiff_cannot_be_accepted_or_decoded_as_png(self):
+        for folder in (self.left, self.right):
+            Image.new("L", (2, 2)).save(folder / "1.png", format="TIFF")
+        report = self.compare()
+        self.assertFalse(report.overall_identical)
+        self.assertEqual(self.only_row(report).status, 'unsupported')
+
+    def test_png_native_16_bit_low_bit_difference(self):
         import numpy as np
-        import tifffile
-
-        tifffile.imwrite(self.left / "slice.tif", np.array([[0x1200, 0xABCD]], dtype=np.uint16))
-        tifffile.imwrite(self.right / "slice.tif", np.array([[0x1201, 0xABCD]], dtype=np.uint16))
+        for folder, v in ((self.left, 0x1200), (self.right, 0x1201)):
+            Image.fromarray(np.array([[v, 0xABCD]], dtype=np.uint16)).save(folder / "slice.png")
         row = self.assertDifferentPixels(self.compare())
         self.assertEqual(row.left["bit_depth"], 16)
 

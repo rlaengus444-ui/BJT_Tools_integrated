@@ -44,12 +44,19 @@ def main(argv=None):
         if extra[:1] == ['--']:
             extra = extra[1:]
         sys.argv = [str(source), *extra]
+        if args.tool == 'inspection':
+            from suite_ui import create_root, SuiteApp
+            root = create_root()
+            app = SuiteApp(root)
+            app.select_tool('inspection')
+            root.mainloop()
+            return 0
         if args.tool == 'chitu_checker' and extra:
             from chitu_overlap.cli import main as chitu_main
             return chitu_main(extra)
-        if args.tool == 'exchanger':
+        if args.tool in ('exchanger', 'vld4'):
             from suite_loader import ToolLoader
-            ToolLoader().load('exchanger').main()
+            ToolLoader().load(args.tool).main()
             return 0
         runpy.run_path(str(source), run_name='__main__')
         return 0

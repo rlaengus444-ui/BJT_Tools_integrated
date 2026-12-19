@@ -29,31 +29,6 @@ def _captions(widget):
     return values
 
 
-def _native_image_check(work):
-    from PIL import Image
-    import m2_image_engine as engine
-    source = work / '한글 입력 001.png'
-    source.write_bytes(OPAQUE_PNG)
-    report = engine.convert_images(engine.ConversionJob((source,), work / 'custom-image',
-        width=13, height=9, dpi_x=203.25, dpi_y=612.5))
-    assert report.completed, report.to_dict()
-    info = report.items[0]['metadata']
-    assert (info['width'], info['height'], info['dpi_x'], info['dpi_y']) == (13, 9, 203.25, 612.5)
-    assert (info['bits_per_pixel'], info['compression'], info['resolution_unit']) == (4, 5, 2)
-    hashes = []
-    for index, dpi in enumerate(((400, 400), (203.2, 612.5))):
-        output = work / ('dpi-only-' + str(index))
-        item = engine.convert_images(engine.ConversionJob((source,), output,
-            width=7, height=5, dpi_x=dpi[0], dpi_y=dpi[1]))
-        assert item.completed, item.to_dict()
-        with Image.open(output / '001.tif') as image:
-            hashes.append(hashlib.sha256(image.tobytes()).hexdigest())
-    assert hashes == ['85497e6e131c52302625ea385a48c7f7d9bd6c455b0faa1251cd30b86f9733df'] * 2
-    assert source.read_bytes() == OPAQUE_PNG
-    return {'passed': True, 'custom_output_tags': info,
-            'dpi_only_pixel_sha256': hashes, 'input_unchanged': True}
-
-
 def _drop_check(root, controller, work):
     import trimesh
     assert controller._dnd_available, 'Native TkDND did not initialize'
@@ -196,8 +171,14 @@ def _recoater_check(root, app):
 
 def _seed_inputs(app, work):
     import numpy as np
+    from PIL import Image
     c = app.controllers
     image = work / '한글 입력 001.png'
+    Image.new('L', (48, 36), 115).save(image)
+    c['inspection'].source_var.set(str(work))
+    c['inspection'].checks['boundary'].set(True)
+    c['inspection'].switch_var.set('12')
+    c['inspection'].dpi_y_var.set('800')
     c['bjt'].input_var.set(str(work / '새 모델.stl'))
     c['bjt'].output_var.set(str(work / '격자 출력.stl'))
     c['bjt'].dpi_x_var.set('501')
@@ -237,17 +218,10 @@ def _seed_inputs(app, work):
     c['compare'].left.set_paths([str(image)])
     c['compare'].right.set_paths([str(image)])
     c['compare'].verify_identical.set(True)
-    c['number_tools'].source_var.set(str(work / '이미지001.tif'))
+    c['number_tools'].source_var.set(str(image))
     c['number_tools'].dup_min_var.set('2')
     c['sequence_z'].initial_z_var.set('360.5')
     c['sequence_z'].end_var.set('200')
-    converter = c['m2_converter']
-    converter.input_paths = [str(image)]
-    converter.mode_var.set('멀티')
-    converter.output_var.set(str(work / '이미지 출력'))
-    for field, value in (('width_var', '123'), ('height_var', '234'),
-                         ('dpi_x_var', '501.25'), ('dpi_y_var', '502.5')):
-        getattr(converter, field).set(value)
     c['chitu_checker'].gap_var.set('1.5')
     c['chitu_checker'].show_all_var.set(True)
     ir = c['ir_feedback']
@@ -290,26 +264,31 @@ def run(mode, directory):
     root.withdraw()
     app = None
     try:
+        if mode == 'save':
+            # Studio may persist favorites and recent paths before shutdown.
+            assert not settings.exists(), 'A fresh verification profile is required'
         app = SuiteApp(root, test_mode=True, settings_path=settings)
         root.report_callback_exception = lambda typ, value, tb: errors.append(
             ''.join(traceback.format_exception(typ, value, tb)))
         for key in app.specs:
             app.mount_tool(key, app.loader.load(key))
         root.update_idletasks()
-        assert len(app.controllers) == len(app.specs) == 14
-        assert app.specs['m2_converter']['label'] == '이미지 변환'
+        assert len(app.controllers) == len(app.specs) == 16
+        assert app.specs['inspection']['label'] == '슬라이싱 통합검사'
         assert app.specs['thermal']['label'] == '오븐 열확산 시뮬레이터'
         assert not any('하나의 공간' in text or '11가지 작업 도구' in text
                        for text in _captions(app.home))
-        checks['all_14_tools_and_simple_titles'] = {'passed': True}
+        checks['all_tools_and_simple_titles'] = {'passed': True}
         if mode == 'save':
             from frozen_packing_gui import verify as verify_packing
+            from frozen_vld4 import verify as verify_vld4
+            from frozen_sem import verify as verify_sem
             app.select_tool('nesting')
             root.geometry('1400x950+0+0');root.deiconify();root.update()
             checks['packing_inference_and_exports'] = verify_packing(root, app.controllers['nesting'], work / 'packing')
             checks['recoater_simulation'] = _recoater_check(root, app)
-            assert not settings.exists(), 'A fresh verification profile is required'
-            checks['native_image_custom_settings'] = _native_image_check(work)
+            checks['vld4_scan_and_exports'] = verify_vld4(root, app, work / 'vld4')
+            checks['sem_analysis'] = verify_sem(root, app, work / 'sem')
             checks['native_drop_callback'] = _drop_check(root, app.controllers['chitu_checker'], work)
             checks['oven_language_switch'] = _language_check(root, app.controllers['thermal'])
             _seed_inputs(app, work)
@@ -323,6 +302,9 @@ def run(mode, directory):
                 report['mismatches'] = {key: {'expected': expected[key], 'actual': actual[key]}
                                         for key in mismatches}
             assert not mismatches, 'Input restore mismatch: ' + repr(mismatches)
+            assert app.controllers['inspection'].checks['boundary'].get()
+            assert app.controllers['inspection'].dpi_y_var.get() == '800'
+            assert app.controllers['compare'].left.paths == [str(work/'한글 입력 001.png')]
             assert app.controllers['thermal'].language_var.get() == 'en'
             assert app.controllers['thermal'].run_btn.cget('text') == 'Run simulation'
             recoater = app.controllers['recoater']
@@ -331,7 +313,13 @@ def run(mode, directory):
             assert recoater.aor_panel.fields['run_speed'].get() == '205.5'
             assert recoater.direction.get() == 'front_to_rear' and recoater.compare_view.get() == 'overlay'
             assert recoater.aor_panel.calibration_open.get()
-            checks['fresh_process_all_14_inputs_restored'] = {'passed': True,
+            sem = app.controllers['sem']
+            assert sem.session is None and not sem.last_state and not sem.is_busy
+            assert sem.input_state()['attach_analysis_images'] and sem.input_state()['names'][0] == '탄소'
+            vld4 = app.controllers['vld4']
+            assert vld4.scan is None and vld4.enabled_axes() == ('X', 'Z')
+            assert vld4.reference.tolist() == [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+            checks['fresh_process_inputs_restored'] = {'passed': True,
                 'tools': sorted(actual), 'oven_language': 'en'}
         else:
             raise ValueError('Unknown feature verification phase: ' + mode)
