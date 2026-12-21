@@ -122,6 +122,58 @@ class RecoaterUiTests(unittest.TestCase):
         self._wait(lambda: tool.model is None and tool._model_future is None and tool._edit is None)
         self.assertIn('수평거리', tool.status.get())
 
+    def test_physics_graphs_seek_restore_and_disable(self):
+        tool = self.tool
+        self.assertFalse(hasattr(tool, 'feed_mode'))
+        self.assertNotIn('bed_density', tool._entries)
+        self.assertNotIn('feed_ratio', tool._entries)
+        self.assertFalse(tool.coefficients.winfo_ismapped())
+        tool.coefficients_open.set(True)
+        tool._show_coefficients()
+        tool.physics_fields['spread_rpm'].set('-90')
+        canvas = tool.canvases['profile']
+        self._wait(lambda: tool.model and tool.model.parameters.physics.spread_rpm == -90 and tool.profile_summary.get())
+        self.assertEqual(tool._chart_mode, 'profile')
+        self.assertTrue(tool.coefficients.winfo_ismapped())
+        self.assertTrue(all(tool.plots.tab(page, 'state') == 'normal' for page in tool.plot_pages.values()))
+        self.assertIn('평균 베드밀도', tool.prediction.get())
+        tool.load_button.invoke()
+        self.assertAlmostEqual(tool.distance, tool.model.compact_start)
+        self.assertIn('kPa', tool.status.get())
+        for metric, unit in [('density','g/cm³'), ('thickness','µm'),
+                             ('pressure','kPa'), ('spread_pressure','kPa')]:
+            tool.distribution.set(metric)
+            self._wait(lambda: canvas._profile_cache[1] == metric)
+            plot = canvas._recoater_hover_plot
+            self.assertEqual(plot.y_unit, unit)
+            x = round(plot.bounds.screen_x(80))
+            canvas.event_generate('<Motion>', x=x, y=33)
+            canvas.event_generate('<Button-1>', x=x, y=33)
+            self.root.update()
+            pos = tool.model.at(tool.distance)
+            world = pos.spread_world_x if metric == 'spread_pressure' else pos.compact_world_x
+            self.assertAlmostEqual(world, plot.bounds.x_at(x))
+            self.assertGreater(len(canvas.find_withtag('recoater-hover')), 0)
+        saved = capture_inputs('recoater', tool)
+        tool.reset_button.invoke()
+        self._wait(lambda: tool.model and tool.model.parameters.physics.spread_rpm == -60)
+        self.assertFalse(tool.coefficients.winfo_ismapped())
+        restore_inputs('recoater', tool, saved)
+        self._wait(lambda: tool.model and tool.model.parameters.physics)
+        self.assertEqual(tool.model.parameters.physics.spread_rpm, -90)
+        self.assertEqual(capture_inputs('recoater', tool), saved)
+        tool.spread_on.set(False)
+        tool.physics_fields['spread_rpm'].set('')
+        self._wait(lambda: tool.model and tool.model.history.spread is None)
+        self.assertEqual(tool.distribution.get(), 'pressure')
+        tool.physics_fields['half_pressure'].set('0')
+        self._wait(lambda: tool.model is None and tool._edit is None and tool._model_future is None)
+        self.assertIn('반포화', tool.status.get())
+        self.assertEqual(tool.prediction.get(), '')
+        tool.reset_button.invoke()
+        self._wait(lambda: tool.model and tool.model.parameters.physics.half_pressure == 40)
+        self.assertTrue(tool.spread_on.get())
+
     def test_restore_has_no_playback_or_position(self):
         tool = self.tool
         tool.fields['layer'].set('0.125')
@@ -131,7 +183,8 @@ class RecoaterUiTests(unittest.TestCase):
         tool.seek(180)
         tool.play_button.invoke()
         state = capture_inputs('recoater', tool)
-        self.assertEqual(state['inputs']['feed_mode'], 'aor')
+        self.assertEqual(state['inputs']['recoater_schema'], 2)
+        self.assertNotIn('feed_mode', state['inputs'])
         self.assertNotIn('distance', state['inputs'])
         self.assertNotIn('playing', state['inputs'])
         tool.fields['layer'].set('0.25')
@@ -180,31 +233,67 @@ class RecoaterUiTests(unittest.TestCase):
         tool.seek(model.travel_end)
         self.assertAlmostEqual(model.at(tool.distance).compact_world_x, 0.)
 
-    def test_old_uniform_settings_and_independent_angles(self):
+    def test_migrate_uniform_including_pre_aor_once(self):
         tool = self.tool
-        tool.restore_input_state({'parameters': {'angle': '38.5', 'layer': '.15'},
-                                  'speed': '22', 'camera': 'full', 'spread_on': True})
-        self._wait(lambda: tool.model is not None and tool.model.aor is None)
-        self.assertEqual(tool.feed_mode.get(), 'uniform')
-        self.assertEqual(tool.fields['angle'].get(), '38.5')
-        self.assertEqual(tool.speed.get(), '22')
-        tool.feed_mode.set('aor')
-        self._wait(lambda: tool.model is not None and tool.model.aor is not None)
-        self.assertEqual(tool.fields['angle'].get(), '45')
-        tool.fields['angle'].set('46.5')
-        tool.direction.set('front_to_rear')
-        tool.aor_panel.fields['run_outlet'].set('1.75')
-        tool.aor_panel.fields['run_rpm'].set('0')
-        self._wait(lambda: tool.model is not None and tool.model.aor.run.stopped)
+        for old in ({}, {'feed_mode': 'uniform', 'aor': {'baseline_pct': '4', 'run_rpm': '55'},
+                          'angles': {'uniform': '47'}, 'physics': {'compact_rpm': '-37'}}):
+            tool.restore_input_state(dict(old, parameters={'angle':'38.5', 'layer':'.15'},
+                                          speed='22', camera='full', spread_on=True))
+            self._wait(lambda: tool.model is not None)
+            self.assertTrue(tool.notice_label.winfo_ismapped())
+            self.assertEqual(tool.model.aor.run.wave.min, 1.)
+            self.assertEqual(tool.model.aor.run.wave.max, 1.)
+            self.assertEqual(tool.fields['angle'].get(), '38.5')
+            self.assertEqual(tool.speed.get(), '22')
+            self.assertEqual(tool.model.parameters.physics.compact_rpm, -37 if old else 60)
+            tool.aor_panel.fields['baseline_pct'].set('18')
+            migrated = tool.input_state()
+            tool.restore_input_state(migrated)
+            self._wait(lambda: tool.model is not None)
+            self.assertEqual(tool.input_state(), migrated)
+            self.assertFalse(tool.notice_label.winfo_ismapped())
+            self.assertEqual(tool.model.parameters.aor.baseline_pct, 18)
+            self.assertEqual(tool.distance, 0.)
+
+    def test_legacy_target_is_not_used_as_a_physical_coefficient(self):
+        tool = self.tool
+        old = {'feed_mode':'aor', 'parameters':{'feed_ratio':'10', 'bed_density':'8'},
+               'angles':{'aor':'37', 'uniform':'31'}, 'aor':{'baseline_pct':'18', 'run_rpm':'30'},
+               'plot':'flow', 'direction':'front_to_rear'}
+        tool.restore_input_state(old)
+        self._wait(lambda: tool.model is not None)
+        first = tool.model
+        self.assertEqual(first.parameters.angle, 37.)
+        self.assertEqual(first.parameters.aor.baseline_pct, 18.)
+        self.assertEqual(first.parameters.physics.efficiency_pct, 45.)
+        self.assertAlmostEqual(first.aor.run.mean_mass, 4.1257908001)
+        self.assertIn('AOR', tool.migration.get())
+        self.assertEqual(tool._chart_mode, 'flow')
+        old['parameters'] = {'feed_ratio':'0'}
+        tool.restore_input_state(old)
+        self._wait(lambda: tool.model and tool.model.aor.run.stopped)
+        self.assertEqual(tool.model.end.local.raw, 0)
         tool.seek(50)
         self.assertFalse(tool.scene.find_withtag('aor-stream'))
-        state = tool.input_state()
-        tool.restore_input_state(state)
+        old['feed_mode'] = 'physics'
+        old['physics'] = {'compact_rpm':'-45', 'efficiency_pct':'39.5'}
+        tool.restore_input_state(old)
+        self._wait(lambda: tool.model and not tool.model.aor.run.stopped)
+        self.assertEqual(tool.model.parameters.physics.efficiency_pct, 39.5)
+        self.assertEqual(tool.migration.get(), '')
+
+    def test_old_sheet_geometry_and_blank_values_are_never_silently_replaced(self):
+        tool = self.tool
+        for name, value in (('compact_diameter', '0'), ('spread_diameter', 0),
+                            ('angle',''), ('layer','')):
+            tool.restore_input_state({'parameters':{name:value}, 'angles':{'uniform':'40'}})
+            self._wait(lambda: tool.model is None and tool._edit is None and tool._model_future is None)
+            self.assertEqual(tool.fields[name].get(), str(value))
+            self.assertTrue(tool.play_button.instate(['disabled']))
+            self.assertTrue(tool.problem)
+        tool.reset_button.invoke()
         self._wait(lambda: tool.model is not None)
-        self.assertEqual(tool.input_state(), state)
-        self.assertEqual(tool.distance, 0.)
-        tool.feed_mode.set('uniform')
-        self.assertEqual(tool.fields['angle'].get(), '38.5')
+        self.assertTrue(tool.play_button.instate(['!disabled']))
 
 
 if __name__ == '__main__':

@@ -10,17 +10,11 @@ from recoater_charts import (
 from suite_theme import COLORS, FONTS
 
 POWDER = '#d79531'
-POWDER_FILL = '#ffd887'
 SPREAD = '#267da9'
-SPREAD_FILL = '#9ad7ed'
 DEPOSIT = '#197d70'
-PASS = '#b57832'
-FEED = '#93a6b9'
 CONTACT = '#ab3b71'
 STEEL = '#46566e'
-BED = '#dce5f0'
 GRID = '#dde6f1'
-PLOT = '#f8faff'
 STAGE_BG = '#172b3c'
 STAGE_GRID = '#2d4557'
 STAGE_TEXT = '#e5eff5'
@@ -79,127 +73,18 @@ def _draw_pile(canvas, px, py, offset, base, profile, wall, fill, edge, *, direc
     canvas.create_polygon(*shape, *toe, fill=fill, outline=edge, width=1)
 
 
-def _draw_roller(canvas, x, py, bottom, radius, scale, blade_top, *, tags=(), accent=None):
-    y = py(bottom + radius)
-    r = radius * scale
-    edge = accent or STEEL
-    if radius == 0:
-        ceiling = py(blade_top)
-        _line(canvas, x, ceiling, x, py(bottom), color=edge, width=2, dash=(4, 3), tags=tags)
-    else:
-        ceiling = y - r
-        canvas.create_oval(x-r, y-r, x+r, y+r, fill='#728b9d' if accent else '#cbd6e4', outline=edge, width=1.5, tags=tags)
-        if r > 6:
-            inner = .82 * r
-            canvas.create_oval(x-inner, y-inner, x+inner, y+inner,
-                               fill='#354e62' if accent else '#edf3fa', outline='#90a7b7', tags=tags)
-            if accent and r >= 12:
-                canvas.create_arc(x-inner, y-inner, x+inner, y+inner, start=30, extent=85,
-                                  style='arc', outline=accent, width=2, tags=tags)
-            _marker(canvas, x, y, edge, size=min(7, max(2, r*.17)), tags=tags)
-    return ceiling
-
-
-def draw_section(canvas, model, state, follow):
-    """Render the same scale on both axes and clip the bed to its true length."""
-    canvas.delete('all')
-    width, height = canvas.winfo_width(), canvas.winfo_height()
-    if width < 150 or height < 95:
-        return
-    if getattr(model, 'two_pass', False):
-        _draw_sequenced_section(canvas, model, state, follow, width, height)
-        return
-    p = model.parameters
-    spread_end = model.end.spreader
-    extent = max(model.rc, model.end.toe_x,
-                 p.spacing + max(model.rs, spread_end.toe_x) if spread_end else 0)
-    top = max(model.end.height, model.feed, model.deposit, p.layer + 2 * model.rc,
-              max(spread_end.height, p.clearance + 2 * model.rs) if spread_end else 0, .2)
-    # Normalize by the larger extent before converting to pixels. This also
-    # keeps distant bed-coordinate labels finite for very long beds.
-    assembly_span = extent + model.rc
-    domain = assembly_span if follow else p.bed_length + assembly_span
-    view_width = max(domain, top * 1.35, 1.)
-    if not math.isfinite(view_width) or not math.isfinite(top):
-        empty(canvas, '표시할 수 있는 입력 크기를 확인하세요.')
-        return
-    left, right, floor = 14, width - 14, height - 29
-    pixels = min((right-left) / 1.12, (floor-24) * (view_width / top) / 1.14)
-    origin = (left + right - domain/view_width*pixels) / 2 + model.rc/view_width*pixels
-    def bx(u):
-        if not follow:
-            return origin + (u / view_width) * pixels
-        delta = (u - state.x) / view_width
-        # All bed segments are clipped before drawing.
-        return min(width + 1., max(-1., origin + delta * pixels))
-    def px(offset):
-        return origin + (offset / view_width if follow else state.x/view_width + offset/view_width) * pixels
-    def py(z):
-        return floor - (z / view_width) * pixels
-
-    if follow:
-        half_span = ((right-left) / max(pixels, 1.) / 2) * view_width
-        span_start = max(0., state.x-half_span)
-        span_end = min(p.bed_length, state.x+half_span)
-    else:
-        span_start, span_end = 0., p.bed_length
-    columns = max(4, min(8, width // 80))
-    for value in _ticks(span_end-span_start, columns):
-        coord = span_start + value
-        screen = bx(coord)
-        if 57 < screen < width-28:
-            _line(canvas, screen, 16, screen, floor+7)
-            _label(canvas, screen, floor+17, format_number(coord, 1))
-    band_left, band_right = max(0, bx(0)), min(width, bx(p.bed_length))
-    if band_left < band_right:
-        canvas.create_rectangle(band_left, floor, band_right, floor+8, fill=BED, outline='')
-        _line(canvas, band_left, floor, band_right, floor, color=STEEL)
-        for x in range(int(band_left)+8, int(band_right), 11):
-            _line(canvas, x-5, floor+7, x, floor+2, color='#c1cedf')
-
-    def layer(start, end, thickness, color):
-        a, b = max(band_left, start), min(band_right, end)
-        if a < b and thickness > 0:
-            canvas.create_rectangle(a, py(thickness), b, floor, fill=color, outline='')
-            _line(canvas, a, py(thickness), b, py(thickness), color=color)
-
-    layer(band_left, px(0), model.deposit, DEPOSIT)
-    if state.spreader is not None:
-        layer(px(0), px(p.spacing), model.base, PASS)
-        layer(px(p.spacing), band_right, model.feed, FEED)
-    else:
-        layer(px(0), band_right, model.feed, FEED)
-
-    _draw_pile(canvas, px, py, 0, model.base, state, model.compact_wall, POWDER_FILL, POWDER)
-    if state.spreader is not None:
-        _draw_pile(canvas, px, py, p.spacing, model.feed, state.spreader, model.spread_wall, SPREAD_FILL, SPREAD)
-
-    def roller(offset, bottom, radius, caption):
-        x = px(offset)
-        ceiling = _draw_roller(canvas, x, py, bottom, radius, pixels / view_width, top * .75)
-        if follow:
-            anchor = 'e' if offset == 0 and state.spreader is not None else 'w' if state.spreader is not None else 'center'
-            shift = -4 if anchor == 'e' else 4 if anchor == 'w' else 0
-            _label(canvas, x+shift, max(11, ceiling-12), caption, anchor=anchor, color=COLORS['ink'])
-
-    roller(0, p.layer, model.rc, '컴팩팅롤러')
-    if state.spreader is not None:
-        roller(p.spacing, p.clearance, model.rs, '스프래딩롤러')
-
-    def mark_peak(offset, profile, color, diamond=False):
-        if profile.rise > 0:
-            x, y = px(offset + profile.peak_x), py(profile.height)
-            if follow:
-                _line(canvas, x, y, x, floor, color=color, dash=(3, 3))
-            _marker(canvas, x, y, color, diamond=diamond)
-
-    mark_peak(0, state, POWDER)
-    if state.spreader is not None:
-        mark_peak(p.spacing, state.spreader, SPREAD, diamond=True)
-    if state.contacted:
-        _marker(canvas, px(model.tangent_x), py(model.tangent_z), CONTACT, size=5)
-    _label(canvas, width-12, 12, '진행 방향 →', anchor='e')
-    _label(canvas, 13, floor+17, 'mm', anchor='w')
+def _draw_roller(canvas, x, py, bottom, radius, scale, *, tags, accent):
+    y, r = py(bottom + radius), radius * scale
+    canvas.create_oval(x-r, y-r, x+r, y+r, fill='#728b9d', outline=accent, width=1.5, tags=tags)
+    if r > 6:
+        inner = .82 * r
+        canvas.create_oval(x-inner, y-inner, x+inner, y+inner,
+                           fill='#354e62', outline='#90a7b7', tags=tags)
+        if r >= 12:
+            canvas.create_arc(x-inner, y-inner, x+inner, y+inner, start=30, extent=85,
+                              style='arc', outline=accent, width=2, tags=tags)
+        _marker(canvas, x, y, accent, size=min(7, max(2, r*.17)), tags=tags)
+    return y - r
 
 
 _STREAM_TRANSIT = .18
@@ -255,15 +140,6 @@ def _draw_stream(canvas, x, y, landing, run, feed_time, radius, knot_values):
 def _draw_feeder(canvas, wx, py, scale, outlet_z, landing_z, model, state, direction, follow, knot_values):
     x, y = wx(state.outlet_world_x), py(outlet_z)
     width = canvas.winfo_width()
-    if model.aor is None:
-        canvas.create_rectangle(x - 5, y - 7, x + 5, y, fill=STAGE_FEED, outline=STAGE_TICK,
-                                tags=('recoater-feeder', 'recoater-outlet'))
-        if state.feeding:
-            _line(canvas, x, y, x, py(landing_z), color=STAGE_FEED, width=2, tags='recoater-uniform-feed')
-        if follow:
-            _label(canvas, min(width-38, max(38, x)), max(12, y-16), '균일 피딩', color=STAGE_TICK)
-        return
-
     run = model.aor.run
     radius = model.parameters.aor.feeder_diameter / 2 * scale
     cx, cy = x - direction * .94 * radius, y - .34 * radius
@@ -291,7 +167,7 @@ def _draw_feeder(canvas, wx, py, scale, outlet_z, landing_z, model, state, direc
     if state.feeding:
         _draw_stream(canvas, x, y, py(landing_z), run, state.feed_time, radius, knot_values)
     if follow:
-        _label(canvas, min(width-42, max(42, cx)), max(25, top-9), 'AOR 피더', color=STAGE_AOR, tags=tags)
+        _label(canvas, min(width-42, max(42, cx)), max(29, top-10), 'AOR 피더', color=STAGE_AOR, tags=tags)
 
 
 def _sequence_caption(model, state):
@@ -307,17 +183,21 @@ def _sequence_caption(model, state):
     return '전면 → 후면  ·  ' + (' · '.join(stages) if stages else '진입')
 
 
-def _draw_sequenced_section(canvas, model, state, follow, width, height):
+def draw_section(canvas, model, state, follow):
+    """Render the complete feed, spreading and compaction sequence on one physical bed."""
+    canvas.delete('all')
+    width, height = canvas.winfo_width(), canvas.winfo_height()
+    if width < 150 or height < 95:
+        return
     canvas.create_rectangle(0, 0, width, height, outline='', fill=STAGE_BG)
     p = model.parameters
-    aor = model.aor
     length = p.bed_length
     show_feeder = state.phase in ('feed', 'combined')
     show_rollers = state.phase in ('compact', 'combined')
     feed_direction = 1 if state.phase == 'feed' else -1
-    feeder_radius = p.aor.feeder_diameter / 2 if aor is not None else .6
-    run = aor.run if aor is not None else None
-    feed_high = model.feed * run.wave.max if run is not None else model.feed
+    feeder_radius = p.aor.feeder_diameter / 2
+    run = model.aor.run
+    feed_high = model.feed * run.wave.max
     compact_extent = max(model.rc, model.max_compact.toe_x)
     spread_extent = (p.spacing + max(model.rs, model.max_spread.toe_x)) if model.max_spread is not None else 0.
     roller_extent = max(compact_extent, spread_extent)
@@ -325,7 +205,7 @@ def _draw_sequenced_section(canvas, model, state, follow, width, height):
                      max(model.max_spread.height, p.clearance + 2 * model.rs) if model.max_spread else 0.)
     outlet_z = roller_top + 1.3
     feature_top = outlet_z + 3 * feeder_radius if show_feeder or not follow else roller_top
-    feeder_extent = 3 * feeder_radius + (run.outlet if run is not None else 0.)
+    feeder_extent = 3 * feeder_radius + run.outlet
 
     if follow:
         lefts, rights = [], []
@@ -348,7 +228,8 @@ def _draw_sequenced_section(canvas, model, state, follow, width, height):
         empty(canvas, '표시할 수 있는 입력 크기를 확인하세요.')
         return
     middle = left + (right - left) / 2
-    headroom = 35 if show_feeder and follow and height >= 135 else 24
+    # Reserve separate rows for the sequence and roller labels in follow view.
+    headroom = 41 if follow else 24
     scale = min((width - 22) / view_span / 1.12, (floor - headroom) / feature_top)
 
     def wx(x):
@@ -386,7 +267,7 @@ def _draw_sequenced_section(canvas, model, state, follow, width, height):
     _label(canvas, 11, 11, '베드 좌표 (mm)', anchor='w', color=STAGE_TICK)
 
     knot_values = None
-    if run is not None and not run.stopped and run.mean > 0:
+    if not run.stopped and run.mean > 0:
         cached = getattr(canvas, '_recoater_scene_wave', None)
         if cached is None or cached[0] is not run:
             cached = run, tuple(run.wave.value(knot) for knot in run.wave.cycle_knots)
@@ -398,13 +279,21 @@ def _draw_sequenced_section(canvas, model, state, follow, width, height):
         if profile is not None:
             _draw_pile(canvas, wx, py, x, profile.height - profile.rise, profile, wall, fill, color, direction=-1)
         screen = wx(x)
-        ceiling = _draw_roller(canvas, screen, py, bottom, radius, scale, roller_top * .75, tags=tag, accent=color)
+        ceiling = _draw_roller(canvas, screen, py, bottom, radius, scale, tags=tag, accent=color)
+        if radius * scale > 4:
+            rpm = p.physics.spread_rpm if diamond else p.physics.compact_rpm
+            t = state.elapsed - (model.turn_progress or 0.) / model.aor.speed
+            angle = math.radians(6 * rpm * t)
+            arm = .76 * radius * scale
+            cy = py(bottom + radius)
+            canvas.create_line(screen, cy, screen + arm * math.cos(angle), cy - arm * math.sin(angle),
+                               width=2, fill=color, tags=tag)
         if follow:
             leading_gap = p.spacing * scale if p.spread_on else 0.
             place_left = screen > width - 97 or (diamond and leading_gap < 97)
             anchor = 'e' if place_left else 'w'
             label_x = min(width-9, max(9, screen + (-5 if place_left else 5)))
-            _label(canvas, label_x, max(25, ceiling - 10), caption, anchor=anchor, color=color, tags=tag)
+            _label(canvas, label_x, max(29, ceiling - 11), caption, anchor=anchor, color=color, tags=tag)
         if profile is not None and profile.rise > 0:
             _marker(canvas, wx(x - profile.peak_x), py(profile.height), color,
                     diamond=diamond, size=4 if follow else 2.8, tags=tag)
@@ -424,7 +313,8 @@ def _draw_sequenced_section(canvas, model, state, follow, width, height):
                 return 0.
             ahead = x - state.outlet_world_x
             if profile.peak_x <= ahead <= profile.toe_x:
-                return profile.height - model.slope * (ahead - profile.peak_x)
+                slope = model.history.spread.slope if profile is state.spreader else model.slope
+                return profile.height - slope * (ahead - profile.peak_x)
             return 0.
 
         landing = max(model.layer_height_at(state.outlet_world_x, 'raw'),
@@ -451,10 +341,7 @@ def _draw_swept_layers(canvas, model, state, wx, py, width, origin, middle, scal
             continue
         columns = min(640, max(1, math.ceil((right - left) * scale / 2)))
         dense = False
-        if model.aor is None:
-            value = model.layer_height_at(left, kind)
-            points = ((left, value), (right, value))
-        elif kind == 'raw':
+        if kind == 'raw':
             run = model.aor.run
             a, b = sorted((model.feed_distance(left), model.feed_distance(right)))
             if a >= b:
@@ -473,7 +360,7 @@ def _draw_swept_layers(canvas, model, state, wx, py, width, origin, middle, scal
         if not points or not any(thickness > 0 for _, thickness in points):
             continue
         shape = [coord for x, thickness in points for coord in (wx(x), py(thickness))]
-        tags = (f'recoater-layer-{kind}', f'aor-layer-{kind}') if model.aor else (f'recoater-layer-{kind}',)
+        tags = (f'recoater-layer-{kind}', f'aor-layer-{kind}')
         canvas.create_polygon(*shape, shape[-2], py(0), shape[0], py(0),
                               fill=color, outline='', tags=tags)
         _line(canvas, *shape, color=color, tags=tags)
@@ -496,16 +383,14 @@ def _swept_cell_points(model, left, right, kind, columns):
     # Average the accumulated section across a screen column when several cells
     # share that column. Zooming in preserves the original cell boundaries.
     origin = a
-    previous = getattr(model.history.at(a), kind)
+    previous = model.history.area_at(a, kind)
     output = []
     for i in range(1, columns + 1):
         end = b if i == columns else origin + (b - origin) * (i / columns)
         if end <= a:
             continue
-        current = getattr(model.history.at(end), kind)
+        current = model.history.area_at(end, kind)
         thickness = max(0., (current - previous) / (end - a))
-        if kind == 'formed':
-            thickness = model.parameters.layer * (thickness / model.required)
         output.extend(((model.return_world(a), thickness), (model.return_world(end), thickness)))
         a, previous = end, current
     return tuple(output)
@@ -521,12 +406,9 @@ def draw_height_chart(canvas, model, state, curve):
     if width < 150 or height < 70:
         return
     left, right = chart_x_bounds(width)
-    sequenced = getattr(model, 'two_pass', False)
-    top, bottom = (23, height - 30) if sequenced else (14, height - 22)
-    start = model.start_x if sequenced else 0.
-    end = model.travel_end if sequenced else model.parameters.bed_length
-    compact = model.max_compact if sequenced else model.end
-    spread = model.max_spread if sequenced else model.end.spreader
+    top, bottom = 23, height - 30
+    start, end = 0., model.travel_end
+    compact, spread = model.max_compact, model.max_spread
     high = max(compact.height, spread.height if spread else 0., .001)
     axes = ChartBounds(left, top, right, bottom, start, end, 0., high * 1.08 if high <= 1e300 else high)
     xx, yy = axes.screen_x, axes.screen_y
@@ -541,31 +423,30 @@ def draw_height_chart(canvas, model, state, curve):
         _line(canvas, axis_x, bottom, axis_x, bottom+4)
         _label(canvas, axis_x, bottom+11, f'{value:.4g}',
                anchor='w' if step == 0 else 'e' if value == end else 'center')
-    if sequenced:
-        _label(canvas, left, 9, '더미 총높이 (mm)', anchor='w')
-        _label(canvas, right, height - 6, '전체 주행거리 (mm)', anchor='e')
-        markers = ((model.turn_progress, '방향 전환', 'recoater-turn'),)
-        if model.turn_progress is None:
-            markers = ((model.feed_end, '피딩 종료', 'recoater-feed-end'),)
-        for position, label, tag in markers:
-            if position is not None and start < position < end:
-                x = xx(position)
-                _line(canvas, x, top, x, bottom, color=STEEL, dash=(3, 4), tags=tag)
-                _label(canvas, x-4 if x > right-67 else x+4, top+7, label,
-                       anchor='e' if x > right-67 else 'w', color=STEEL, tags=tag)
-        if start < model.compact_start < end:
-            x = xx(model.compact_start)
-            _line(canvas, x, top, x, bottom, color=DEPOSIT, dash=(2, 4), tags='recoater-compact-entry')
-            _label(canvas, x+4 if x < right-75 else x-4, top+7 if x < left+105 else 9, '컴팩팅 진입',
-                   anchor='w' if x < right-75 else 'e', color=DEPOSIT, tags='recoater-compact-entry')
+    _label(canvas, left, 9, '더미 총높이 (mm)', anchor='w')
+    _label(canvas, right, height - 6, '전체 주행거리 (mm)', anchor='e')
+    markers = ((model.turn_progress, '방향 전환', 'recoater-turn'),)
+    if model.turn_progress is None:
+        markers = ((model.feed_end, '피딩 종료', 'recoater-feed-end'),)
+    for position, label, tag in markers:
+        if position is not None and start < position < end:
+            x = xx(position)
+            _line(canvas, x, top, x, bottom, color=STEEL, dash=(3, 4), tags=tag)
+            _label(canvas, x-4 if x > right-67 else x+4, top+7, label,
+                   anchor='e' if x > right-67 else 'w', color=STEEL, tags=tag)
+    if start < model.compact_start < end:
+        x = xx(model.compact_start)
+        _line(canvas, x, top, x, bottom, color=DEPOSIT, dash=(2, 4), tags='recoater-compact-entry')
+        _label(canvas, x+4 if x < right-75 else x-4, top+7 if x < left+105 else 9, '컴팩팅 진입',
+               anchor='w' if x < right-75 else 'e', color=DEPOSIT, tags='recoater-compact-entry')
 
     if start <= model.contact_x <= end:
         x = xx(model.contact_x)
         _line(canvas, x, top, x, bottom, color=CONTACT, dash=(4, 4), tags='recoater-contact')
-        text_y = top + 8 if sequenced else top
-        if sequenced and abs(xx(model.compact_start) - x) > 85:
+        text_y = top + 8
+        if abs(xx(model.compact_start) - x) > 85:
             text_y = 9
-        _label(canvas, x-4 if x > right-70 else x+4, text_y, '최초 접촉',
+        _label(canvas, x-4 if x > right-70 else x+4, text_y, '더미 접촉',
                anchor='e' if x > right-70 else 'w', color=CONTACT, tags='recoater-contact')
     cursor = xx(state.x)
     _line(canvas, cursor, top, cursor, bottom, color=COLORS['muted'], dash=(2, 4), tags='recoater-height-cursor')
@@ -591,20 +472,18 @@ def draw_height_chart(canvas, model, state, curve):
         if current is not None:
             _marker(canvas, cursor, yy(current), ink, diamond=diamond, tags='recoater-height-cursor')
 
-    use_compact = not sequenced or state.compact_started
-    series(1, state.height if use_compact else None, POWDER, False)
+    series(1, state.height if state.compact_started else None, POWDER, False)
     if model.parameters.spread_on:
         series(2, state.spreader.height if state.spreader is not None else None, SPREAD, True)
 
     def values_at(x):
         hovered = model.at(x)
         values = []
-        if not sequenced or hovered.compact_started:
+        if hovered.compact_started:
             values.append(('컴팩팅 더미 높이', 'mm', hovered.height, POWDER))
         if hovered.spreader is not None:
             values.append(('스프래딩 더미 높이', 'mm', hovered.spreader.height, SPREAD))
-        if sequenced:
-            values.append(('베드 좌표 (후면=0)', 'mm', hovered.world_x, None))
+        values.append(('베드 좌표 (후면=0)', 'mm', hovered.world_x, None))
         return values
 
-    set_chart_hover(canvas, axes, '전체 주행거리' if sequenced else '컴팩팅 진행거리', 'mm', 'mm', values_at)
+    set_chart_hover(canvas, axes, '전체 주행거리', 'mm', 'mm', values_at)

@@ -97,6 +97,9 @@ def _recoater_check(root, app):
         await_gui(lambda: tool.model is not None)
         assert not tool.is_playing and tool.distance == 0
         assert tool.model.parameters.angle == 45
+        assert tool.model.history.average_density > tool.model.parameters.loose_density
+        assert 'feed_mode' not in tool.input_state()
+        assert tool.input_state()['recoater_schema'] == 2
         assert [tool.aor_panel.fields[k].get() for k in ('test_speed','run_speed','test_outlet','run_outlet')] == ['220','220','2','2']
         assert tool.scene.winfo_viewable() and tool.scene.find_all()
         assert tool.scene.winfo_height() >= 110
@@ -118,7 +121,7 @@ def _recoater_check(root, app):
         assert not tool.scene.find_withtag('aor-stream')
         assert second.at(second.travel_end).compact_world_x == 0
         hovered = []
-        for key, unit in (('flow','g/s'),('compare','%'),('height','mm')):
+        for key, unit in (('flow','g/s'),('compare','%'),('profile','g/cm³'),('height','mm')):
             tool.plots.select(tool.plot_pages[key])
             root.update()
             canvas = tool.canvases[key]

@@ -2,18 +2,19 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, replace
+from dataclasses import asdict
 import math
 import time
 import tkinter as tk
 from tkinter import ttk
 
 from recoater_aor import AorParameters
-from recoater_controls import AorPanel, quantity
+from recoater_physics import Physics
+from recoater_controls import AorPanel, RECIPE_SCHEMA, quantity, read_conditions
 from recoater_charts import (
-    bind_chart_hover, discharge_readings, draw_comparison_chart, draw_discharge_chart, prepare_comparison,
+    DISTRIBUTIONS, draw_distribution, bind_chart_hover, discharge_readings, draw_comparison_chart, draw_discharge_chart, prepare_comparison,
 )
-from recoater_model import Parameters, ROLLER_EXAMPLE, SHEET_EXAMPLE, build_curve, make_model
+from recoater_model import Parameters, build_curve, make_model
 from recoater_views import (
     STAGE_BG, SPREAD, STAGE_AOR, STAGE_COMPACT, STAGE_SPREAD, STAGE_FORMED, STAGE_PASSED, STAGE_FEED,
     chart_x_bounds, draw_height_chart,
@@ -22,23 +23,26 @@ from recoater_views import (
 from suite_theme import COLORS, FONTS, ThemeManager
 
 POWDER_FIELDS = (
-    ('layer', '레이어 두께 (mm)'), ('feed_ratio', '피딩배수 (배)'),
-    ('loose_density', '겉보기 밀도 (g/cm³)'), ('bed_density', '베드밀도 (g/cm³)'),
+    ('layer', '컴팩팅 간극 (mm)'), ('loose_density', '겉보기 밀도 (g/cm³)'),
     ('angle', '안식각 (°)'), ('bed_length', '베드 길이 (mm)'),
 )
 ROLLERS = (
     ('compact_diameter', '컴팩팅 지름 (mm)'), ('spread_diameter', '스프래딩 지름 (mm)'),
     ('spacing', '축 간 거리 (mm)'), ('clearance', '스프래딩 간극 (mm)'),
 )
-SPREAD_FIELDS = {'spread_diameter', 'spacing', 'clearance'}
-PRESETS = {'원형 롤러 예시': ROLLER_EXAMPLE, '시트 기본값': SHEET_EXAMPLE}
+SPREAD_FIELDS = {'spread_diameter', 'spacing', 'clearance', 'spread_rpm'}
 DERIVED = (
-    ('feed', '피딩 직후 평균 두께'), ('base', '컴팩팅 전 기준층'), ('required', '목표층에 필요한 겉보기 두께'),
-    ('deposit', '형성층 두께'), ('balance', '잉여 두께'), ('swept', '스프래딩이 걷어낸 두께'),
-    ('sweep', '스프래딩롤러가 지난 거리'), ('diverted', '접촉 후 유출 단면적'),
+    ('feed', '주기 평균 공급 두께'), ('base', '통과층 평균 두께'), ('deposit', '현재 형성층 두께'),
+    ('sweep', '스프래딩 주행거리'), ('diverted', '더미 접촉 후 유출 단면적'),
 )
-
-FEED_MODES = {'aor': 'AOR 피딩', 'uniform': '균일 피딩'}
+ROLLER_SPEEDS = (('compact_rpm', '컴팩팅 RPM'), ('spread_rpm', '스프래딩 RPM'))
+PHYSICAL_FIELDS = (
+    ('efficiency_pct', '피더 기준 효율 (%)'), ('rpm_power', '회전수 지수'),
+    ('gap_power', '토출 간극 지수'), ('density_limit', '한계밀도 (g/cm³)'),
+    ('half_pressure', '반포화 압력 (kPa)'), ('mobility', '유동계수 (mm²/s/kPa)'),
+    ('rebound_pct', '밀도 회복률 (%)'), ('friction', '미끄럼 계수'),
+    ('exchange_length', '교환 길이 (mm)'),
+)
 DIRECTIONS = {'rear_to_front': '뒤 → 앞', 'front_to_rear': '앞 → 뒤'}
 FLOW_VIEWS = {'time': '시간별 유량', 'distance': '거리별 피딩층 두께'}
 COMPARISONS = {'flow': '순간 토출 유량', 'feed': '피딩 직후 두께', 'spread': '스프래딩 앞 높이',
@@ -47,10 +51,8 @@ COMPARE_VIEWS = {'percent': '편차율 (%)', 'difference': '실단위 편차', '
 
 
 def _compute_model(parameters, direction):
-    model = make_model(parameters, two_pass=True, feed_direction=direction)
-    reference = (make_model(replace(parameters, aor=None), continuous_lead=model.aor.lead,
-                            two_pass=True, feed_direction=direction) if model.aor else None)
-    return model, build_curve(model), reference
+    model = make_model(parameters, feed_direction=direction)
+    return model, build_curve(model)
 
 
 def _input_numbers(fields):
@@ -70,23 +72,20 @@ class RecoaterApp:
         self.fields = {key: tk.StringVar(root) for key, _ in (*POWDER_FIELDS, *ROLLERS)}
         self.spread_on = tk.BooleanVar(root, value=True)
         self.speed = tk.StringVar(root, value='16')
-        self.feed_mode = tk.StringVar(root, value='aor')
         self.direction = tk.StringVar(root, value='rear_to_front')
         self.flow_view = tk.StringVar(root, value='time')
         self.compare_metric = tk.StringVar(root, value='flow')
         self.compare_view = tk.StringVar(root, value='percent')
-        self._angles = dict.fromkeys(FEED_MODES, '45')
-        self._mode = 'aor'
-        self._chart_mode = 'flow'
+        self._chart_mode = 'profile'
+        self.coefficients_open = tk.BooleanVar(root, value=False)
+        self.migration = tk.StringVar(root)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='recoater')
         self._model_future = self._comparison_future = None
         self._comparison_key = None
         self._comparisons = {}
-        self.reference = None
         self._reset_on_build = True
         self._poll = None
         self.camera = tk.StringVar(root, value='follow')
-        self.preset = tk.StringVar(root, value=next(iter(PRESETS)))
         self.distance_text = tk.StringVar(root, value='0')
         self._display_distance = '0'
         self.position = tk.DoubleVar(root)
@@ -103,19 +102,22 @@ class RecoaterApp:
         self._last_time = 0.
         self._loading = self._closed = False
         self._entries = {}
+        self.physics_fields = {k: tk.StringVar(root, value=f'{v:g}') for k, v in asdict(Physics()).items()}
+        self.distribution = tk.StringVar(root, value='density')
+        self.prediction = tk.StringVar(root)
+        self.profile_summary = tk.StringVar(root)
         self._styles()
         self._build()
-        for var in (*self.fields.values(), *self.aor_panel.fields.values(), self.spread_on):
+        for var in (*self.fields.values(), *self.aor_panel.fields.values(), *self.physics_fields.values(), self.spread_on):
             var.trace_add('write', self._schedule_rebuild)
         self.speed.trace_add('write', self._speed_changed)
-        self.feed_mode.trace_add('write', self._mode_changed)
         self.direction.trace_add('write', self._direction_changed)
-        for var in (self.flow_view, self.compare_metric, self.compare_view):
+        for var in (self.flow_view, self.compare_metric, self.compare_view, self.distribution):
             var.trace_add('write', self._view_changed)
         root.bind('<Unmap>', self._hidden, add='+')
         root.bind('<Destroy>', self._destroyed, add='+')
         root.protocol('WM_DELETE_WINDOW', self.close)
-        self._load_preset(ROLLER_EXAMPLE)
+        self._reset_example()
 
     def _styles(self):
         style = ttk.Style(self.root)
@@ -168,6 +170,7 @@ class RecoaterApp:
         heading = ttk.Frame(scene_card, style='Suite.Surface.TFrame')
         heading.pack(fill='x', pady=(0, 7))
         self._label(heading, '리코터 단면', style='Suite.CardTitle.TLabel').pack(side='left')
+        self._label(heading, '예측값 · 계수 확인 필요').pack(side='left', padx=(9, 0))
         self.view_buttons = {}
         for key, caption in (('full', '베드 전체'), ('follow', '롤러 확대')):
             button = ttk.Button(heading, text=caption, command=lambda mode=key: self._set_camera(mode))
@@ -186,8 +189,6 @@ class RecoaterApp:
             tk.Canvas(item, width=9, height=9, highlightthickness=0, background=color).pack(
                 side='left', padx=(0, 4))
             self._label(item, label).pack(side='left')
-            if label == 'AOR 토출':
-                self.aor_key = item
             if spread_only:
                 self.spread_keys.append(item)
         self.scene = tk.Canvas(scene_card, width=1, height=1, background=STAGE_BG, highlightthickness=0)
@@ -202,7 +203,8 @@ class RecoaterApp:
         self.plots = ttk.Notebook(plot_card, style='Recoater.Graph.TNotebook')
         self.plots.pack(fill='both', expand=True)
         self.plot_pages, self.canvases = {}, {}
-        for key, caption in (('flow', '토출 파형'), ('height', '더미 높이'), ('compare', '연속피딩 대비')):
+        for key, caption in (('profile', '위치별 예측'), ('flow', '토출 파형'),
+                             ('height', '더미 높이'), ('compare', '연속피딩 대비')):
             page = ttk.Frame(self.plots, style='Suite.Surface.TFrame', padding=(4, 0))
             self.plots.add(page, text=caption)
             self.plot_pages[key] = page
@@ -212,6 +214,10 @@ class RecoaterApp:
                 self._choice(toolbar, self.flow_view, FLOW_VIEWS, 13).pack(side='left')
                 self.flow_summary = tk.StringVar(self.root)
                 self._label(toolbar, value=self.flow_summary).pack(side='right')
+            elif key == 'profile':
+                self.profile_selector = self._choice(toolbar, self.distribution, DISTRIBUTIONS, 13)
+                self.profile_selector.pack(side='left')
+                self._label(toolbar, value=self.profile_summary).pack(side='right')
             elif key == 'compare':
                 self.compare_selector = self._choice(toolbar, self.compare_metric, COMPARISONS, 13)
                 self.compare_selector.pack(side='left')
@@ -228,6 +234,7 @@ class RecoaterApp:
             self.canvases[key] = canvas
             bind_chart_hover(canvas)
             canvas.bind('<Configure>', self._schedule_paint, add='+')
+        self.canvases['profile'].bind('<Button-1>', self._profile_seek, add='+')
         self.chart = self.canvases['height']
         self.chart.bind('<Button-1>', self._chart_seek, add='+')
         self.plots.bind('<<NotebookTabChanged>>', self._plot_selected)
@@ -259,14 +266,6 @@ class RecoaterApp:
         if not self._loading:
             self._schedule_paint()
 
-    def _mode_changed(self, *_):
-        if self._loading or self.feed_mode.get() == self._mode:
-            return
-        self._angles[self._mode] = self.fields['angle'].get()
-        self._mode = self.feed_mode.get()
-        self.fields['angle'].set(self._angles[self._mode])
-        self._direction_changed()
-
     def _direction_changed(self, *_):
         if self._loading:
             return
@@ -281,7 +280,7 @@ class RecoaterApp:
         self.play_button.pack(side='left')
         self.rewind_button = ttk.Button(commands, text='처음으로', command=lambda: self.seek(0.))
         self.rewind_button.pack(side='left', padx=5)
-        self.contact_button = ttk.Button(commands, text='최초 접촉', command=self._jump_contact)
+        self.contact_button = ttk.Button(commands, text='더미 접촉', command=self._jump_contact)
         self.contact_button.pack(side='left')
         self._label(commands, 'mm/s').pack(side='right')
         self.speed_entry = ttk.Entry(commands, textvariable=self.speed, width=6, justify='right')
@@ -307,18 +306,12 @@ class RecoaterApp:
         title_row = ttk.Frame(panel, style='Suite.Surface.TFrame')
         title_row.pack(fill='x', pady=(0, 8))
         self._label(title_row, '공정 조건', style='Suite.CardTitle.TLabel').pack(side='left')
-        combo = ttk.Combobox(title_row, textvariable=self.preset, state='readonly', width=15,
-                             values=tuple(PRESETS))
-        combo.pack(side='right')
-        combo.bind('<<ComboboxSelected>>', lambda _event: self._load_preset(PRESETS[self.preset.get()]))
-
+        self.reset_button = ttk.Button(title_row, text='예시값 복원', command=self._reset_example)
+        self.reset_button.pack(side='right')
         recipe = ttk.Frame(panel, style='Suite.Surface.TFrame')
         recipe.pack(fill='x', pady=(0, 2))
-        for col, (caption, var, choices) in enumerate((
-                ('피딩 방식', self.feed_mode, FEED_MODES), ('피딩 방향', self.direction, DIRECTIONS))):
-            recipe.columnconfigure(col, weight=1, uniform='recipe')
-            self._label(recipe, caption).grid(row=0, column=col, sticky='w')
-            self._choice(recipe, var, choices, 9).grid(row=1, column=col, sticky='ew', padx=(0, 5) if col==0 else 0)
+        self._label(recipe, '피딩 방향').pack(side='left', padx=(0, 12))
+        self._choice(recipe, self.direction, DIRECTIONS, 12).pack(side='left', fill='x', expand=True)
         self.sequence = tk.StringVar(self.root)
         self._label(panel, value=self.sequence, wraplength=280, justify='left').pack(fill='x', pady=(1, 6))
         ttk.Separator(panel).pack(fill='x', pady=(0, 4))
@@ -349,15 +342,31 @@ class RecoaterApp:
         self.sidebar.bind('<Configure>', lambda event: self.sidebar.itemconfigure(window, width=event.width))
         settings.bind('<Configure>', lambda _event: self.sidebar.configure(scrollregion=self.sidebar.bbox(window)))
 
-        self._label(settings, '파우더와 베드', style='Suite.CardTitle.TLabel').pack(anchor='w')
-        self._field_grid(settings, POWDER_FIELDS)
+        self.notice_label = self._label(settings, value=self.migration, wraplength=253, justify='left')
         self.aor_panel = AorPanel(self, settings)
         self.aor_panel.frame.pack(fill='x')
-        self._roller_heading = self._label(settings, '롤러', style='Suite.CardTitle.TLabel')
-        self._roller_heading.pack(anchor='w', pady=(7, 0))
+
+        self._label(settings, '분말과 베드', style='Suite.CardTitle.TLabel').pack(anchor='w')
+        self._field_grid(settings, POWDER_FIELDS)
+        self._label(settings, '작업 롤러', style='Suite.CardTitle.TLabel').pack(anchor='w', pady=(6, 0))
         ttk.Checkbutton(settings, text='스프래딩롤러 사용', variable=self.spread_on,
                         style='Recoater.Card.TCheckbutton').pack(anchor='w', pady=(3, 0))
         self._field_grid(settings, ROLLERS)
+        self._field_grid(settings, ROLLER_SPEEDS, self.physics_fields)
+        self._label(settings, '+ 정회전 / − 역회전 / 0 고정').pack(anchor='w')
+        ttk.Checkbutton(settings, text='분말 물성과 유량 보정계수', variable=self.coefficients_open,
+                        command=self._show_coefficients, style='Recoater.Card.TCheckbutton').pack(anchor='w', pady=(6, 0))
+        self.coefficients = ttk.Frame(settings, style='Suite.Surface.TFrame')
+        self._label(self.coefficients, '피더 기준은 60 RPM · 간극 2 mm입니다. 기본 계수는 예시값입니다.',
+                    wraplength=253, justify='left').pack(anchor='w', pady=(2, 4))
+        self._field_grid(self.coefficients, PHYSICAL_FIELDS, self.physics_fields)
+        self.result_separator = ttk.Separator(settings)
+        self.result_separator.pack(fill='x', pady=7)
+        self._label(settings, '베드 예측 결과', style='Suite.CardTitle.TLabel').pack(anchor='w')
+        self._label(settings, value=self.prediction, wraplength=260, justify='left').pack(anchor='w', pady=(3, 4))
+        self.load_button = ttk.Button(settings, text='컴팩팅 가압 시작점으로 이동', command=self._jump_pressure)
+        self.load_button.pack(anchor='w', pady=(0, 4))
+        self.aor_panel.build_results(settings)
         ttk.Separator(settings).pack(fill='x', pady=7)
         self._label(settings, '두께와 단면적', style='Suite.CardTitle.TLabel').pack(anchor='w')
         self._derived_rows = {}
@@ -378,7 +387,7 @@ class RecoaterApp:
         for i, (key, label) in enumerate(fields):
             cell = ttk.Frame(grid, style='Suite.Surface.TFrame')
             cell.grid(row=i//2, column=i%2, sticky='ew', padx=(0, 5) if i%2 == 0 else 0, pady=(0, 5))
-            self._label(cell, label).pack(anchor='w')
+            self._label(cell, label, wraplength=125, justify='left').pack(anchor='w')
             entry = ttk.Entry(cell, textvariable=variables[key], width=10, justify='right')
             entry.pack(fill='x')
             entry.bind('<FocusIn>', self._reveal_field)
@@ -465,26 +474,19 @@ class RecoaterApp:
         self._last_time = time.monotonic()
         self._schedule_paint()
 
-    def _load_preset(self, params):
-        self._loading = True
-        try:
-            values = asdict(params)
-            for name, var in self.fields.items():
-                var.set(f'{values[name]:g}')
-            self._angles['uniform'] = f'{params.angle:g}'
-            self._angles['aor'] = '45'
-            self.fields['angle'].set(self._angles[self._mode])
-            self.spread_on.set(params.spread_on)
-        finally:
-            self._loading = False
-        self._reset_on_build = True
-        self._rebuild()
+    def _show_coefficients(self):
+        if self.coefficients_open.get():
+            self.coefficients.pack(fill='x', before=self.result_separator)
+        else:
+            self.coefficients.pack_forget()
+
+    def _reset_example(self):
+        self.restore_input_state({'recoater_schema': RECIPE_SCHEMA})
 
     def _schedule_rebuild(self, *_):
         if self._loading or self._closed:
             return
         self._halt()
-        self.preset.set('사용자 입력')
         self.play_button.state(['disabled'])
         # An earlier background result must not overwrite an in-progress edit.
         for task in (self._model_future, self._comparison_future):
@@ -501,31 +503,21 @@ class RecoaterApp:
         spread = self.spread_on.get()
         for name in SPREAD_FIELDS:
             self._entries[name].state(['!disabled'] if spread else ['disabled'])
-        for widget in self.spread_metrics:
+        for widget in (*self.spread_metrics, *self.spread_keys):
             if spread:
                 widget.grid()
             else:
                 widget.grid_remove()
-        for item in self.spread_keys:
+        for key in ('sweep', 'diverted'):
+            row = self._derived_rows[key]
             if spread:
-                item.grid()
+                row.pack(fill='x', pady=2)
             else:
-                item.grid_remove()
-        for row in self._derived_rows.values():
-            row.pack_forget()
-        for key, _ in DERIVED:
-            if spread or key not in {'swept', 'sweep', 'diverted'}:
-                self._derived_rows[key].pack(fill='x', pady=2)
-        aor = self.feed_mode.get() == 'aor'
-        if aor:
-            self.aor_key.grid()
-            self.aor_panel.frame.pack(fill='x', before=self._roller_heading)
-        else:
-            self.aor_key.grid_remove()
-            self.aor_panel.frame.pack_forget()
-            self.plots.select(self.plot_pages['height'])
-        for key in ('flow', 'compare'):
-            self.plots.tab(self.plot_pages[key], state='normal' if aor else 'disabled')
+                row.pack_forget()
+        if not spread and self.distribution.get() == 'spread_pressure':
+            self.distribution.set('pressure')
+        self.profile_selector.configure(values=tuple(v for k, v in DISTRIBUTIONS.items()
+                                                     if spread or k != 'spread_pressure'))
         self.sequence.set('피딩 후 앞 → 뒤로 복귀하며 스프래딩·컴팩팅' if
                           self.direction.get() == 'rear_to_front' else '같은 주행에서 피딩 → 스프래딩 → 컴팩팅')
         if not spread:
@@ -538,11 +530,13 @@ class RecoaterApp:
                 task.cancel()
         self._comparisons.clear()
         self._comparison_future = self._comparison_key = None
-        self.model = self.reference = None
+        self.model = None
         self.curve = ()
+        self.aor_panel.show_results(None)
         self.problem = '공정 조건 계산 중…'
         parameters = Parameters(**_input_numbers(self.fields), spread_on=spread,
-                                aor=AorParameters(**_input_numbers(self.aor_panel.fields)) if aor else None)
+                                physics=Physics(**_input_numbers(self.physics_fields)),
+                                aor=AorParameters(**_input_numbers(self.aor_panel.fields)))
         self._model_future = self._executor.submit(_compute_model, parameters, self.direction.get())
         self._arm_poll()
         self._paint(reset_entry=True)
@@ -559,13 +553,25 @@ class RecoaterApp:
         if self._model_future is not None and self._model_future.done():
             task, self._model_future = self._model_future, None
             try:
-                self.model, self.curve, self.reference = task.result()
+                self.model, self.curve = task.result()
                 self.distance = 0. if self._reset_on_build else min(self.distance, self.model.travel_end)
                 self._reset_on_build = False
                 self.problem = ''
             except (ValueError, ArithmeticError) as exc:
                 self.problem = str(exc) if isinstance(exc, ValueError) else '입력값의 단위와 크기를 확인하세요.'
-            self.aor_panel.show_results(self.model.aor if self.model else None)
+            if self.model:
+                self.aor_panel.show_results(self.model.aor)
+                h = self.model.history
+                angles = f'컴팩팅 {h.compact.angle:.2f}°'
+                if h.spread:
+                    angles += f' · 스프래딩 {h.spread.angle:.2f}°'
+                start = h.first_pressure()
+                self.load_button.state(['disabled'] if start is None else ['!disabled'])
+                first = '가압 없음' if start is None else f'첫 가압 x = {self.model.return_world(start):.4g} mm'
+                ratio = h.ledger[-1].raw / self.model.parameters.bed_length / self.model.parameters.layer
+                self.prediction.set(f'컴팩팅 {first}\n베드 공급 / 간극 {ratio:.4g}배\n'
+                                    f'평균 베드밀도 {quantity(h.average_density, "g/cm³")}\n'
+                                    f'평균 형성 두께 {1000*self.model.deposit:.3g} µm\n동적 안식각  {angles}')
             ready = True
         if self._comparison_future is not None and self._comparison_future.done():
             task, self._comparison_future = self._comparison_future, None
@@ -601,6 +607,22 @@ class RecoaterApp:
     def _jump_contact(self):
         if self.model is not None:
             self.seek(self.model.contact_x)
+
+    def _jump_pressure(self):
+        if self.model:
+            start = self.model.history.first_pressure()
+            if start is not None:
+                self.seek(math.nextafter(self.model.compact_start + start, math.inf))
+
+    def _profile_seek(self, event):
+        if self.model is None:
+            return
+        plot = getattr(self.canvases['profile'], '_recoater_hover_plot', None)
+        if plot is None or not plot.bounds.contains(event.x, event.y):
+            return
+        start = self.model.spread_start if self.distribution.get() == 'spread_pressure' else self.model.compact_start
+        if start is not None:
+            self.seek(start + self.model.return_distance(plot.bounds.x_at(event.x)))
 
     def _chart_seek(self, event):
         if self.model is not None:
@@ -673,6 +695,10 @@ class RecoaterApp:
             empty(self.scene, '계산 중…' if self._model_future else '공정 조건을 확인하세요.')
             for canvas in self.canvases.values():
                 empty(canvas, '')
+            self.canvases['profile']._profile_cache = None
+            self.profile_summary.set('')
+            self.load_button.state(['disabled'])
+            self.prediction.set('')
             self.flow_summary.set('')
             self.compare_summary.set('')
             self.compare_current.set('')
@@ -692,24 +718,23 @@ class RecoaterApp:
             else:
                 for var in row:
                     var.set('—')
-        formed = None
-        if state.compact_started:
-            formed = state.local.formed_height if state.local is not None else model.deposit
-        amounts = (model.feed, model.base, model.required, formed, model.balance,
-                   model.swept_thickness, state.spread_distance, state.diverted_area)
+        formed = state.local.formed_height if state.compact_started else None
+        amounts = (model.feed, model.passed_mean, formed, state.spread_distance, state.diverted_area)
         for (key, _), number in zip(DERIVED, amounts):
             self.derived[key].set('—' if number is None else format_number(number) + (' mm²' if key == 'diverted' else ' mm'))
-        self._show_status(model, state, speed_ok, in_bed)
+        self._show_status(model, state, speed_ok)
         draw_section(self.scene, model, state, self.camera.get() == 'follow')
         if self._chart_mode == 'height':
             draw_height_chart(self.chart, model, state, self.curve)
-        elif self._chart_mode == 'flow' and model.aor:
+        elif self._chart_mode == 'flow':
             view = self.flow_view.get()
             draw_discharge_chart(self.canvases['flow'], model, state, view)
             low, mean, high, contrast = discharge_readings(model, view)
             unit = 'g/s' if view == 'time' else 'mm'
             self.flow_summary.set(f'골 {low:.4g}   평균 {mean:.4g}   마루 {high:.4g} {unit}  ·  대비 {100*contrast:.3g}%')
-        elif self._chart_mode == 'compare' and self.reference:
+        elif self._chart_mode == 'profile':
+            self.profile_summary.set(draw_distribution(self.canvases['profile'], model, state, self.distribution.get()))
+        elif self._chart_mode == 'compare':
             self._draw_comparison(state)
 
     def _draw_comparison(self, state):
@@ -720,7 +745,7 @@ class RecoaterApp:
                 if self._comparison_future is not None:
                     self._comparison_future.cancel()
                 self._comparison_key = metric
-                self._comparison_future = self._executor.submit(prepare_comparison, self.model, self.reference, metric)
+                self._comparison_future = self._executor.submit(prepare_comparison, self.model, metric)
                 self._arm_poll()
             self.compare_summary.set('')
             self.compare_current.set('')
@@ -745,7 +770,7 @@ class RecoaterApp:
                                  + '  RMS ' + quantity(summary.rms, unit))
         draw_comparison_chart(canvas, data, current, view)
 
-    def _show_status(self, model, state, speed_ok, in_bed):
+    def _show_status(self, model, state, speed_ok):
         style = 'Suite.CardText.TLabel'
         if not speed_ok:
             message, style = '재생 속도에 0보다 큰 수를 입력하세요.', 'Suite.Status.Error.TLabel'
@@ -758,14 +783,13 @@ class RecoaterApp:
                 stage = '토출 완료 · 앞 → 뒤 롤러 통과'
             if self.distance >= model.travel_end:
                 stage = '완료'
-            details = []
-            if model.aor:
-                details.append('토출 ' + quantity(state.flux, 'g/s'))
-                details.append('경과 ' + quantity(state.elapsed, 's'))
+            details = ['토출 ' + quantity(state.flux, 'g/s'), '경과 ' + quantity(state.elapsed, 's')]
+            if state.compact_started:
+                h = model.history
+                load = h.sections[h.index(state.compact_distance)].formed.pressure
+                details.append('컴팩팅 ' + (quantity(load, 'kPa') if load else '가압 없음'))
             if state.contacted:
-                details.append('롤러 접촉')
-            elif state.compact_started and model.balance < -1e-12:
-                details.append('평균 공급 부족')
+                details.append('더미 접촉')
             message = '  ·  '.join((stage, *details))
         self.status_label.configure(style=style)
         self.status.set(message)
@@ -773,70 +797,56 @@ class RecoaterApp:
     def input_state(self):
         selected = self.plots.select()
         plot = next((k for k, page in self.plot_pages.items() if str(page) == selected), self._chart_mode)
+        spread = self.spread_on.get()
         metric = self.compare_metric.get()
-        if not self.spread_on.get() and metric == 'spread':
-            metric = 'compact'
-        return {'parameters': {name: var.get() for name, var in self.fields.items()},
-                'spread_on': self.spread_on.get(), 'speed': self.speed.get(), 'camera': self.camera.get(),
-                'feed_mode': self._mode, 'direction': self.direction.get(),
+        distribution = self.distribution.get()
+        return {'recoater_schema': RECIPE_SCHEMA,
+                'parameters': {name: var.get() for name, var in self.fields.items()},
+                'spread_on': spread, 'speed': self.speed.get(), 'camera': self.camera.get(),
+                'direction': self.direction.get(),
+                'physics': {name: var.get() for name, var in self.physics_fields.items()},
+                'distribution': 'pressure' if not spread and distribution == 'spread_pressure' else distribution,
                 'aor': {name: var.get() for name, var in self.aor_panel.fields.items()},
-                'angles': {**self._angles, self._mode: self.fields['angle'].get()},
-                'preset': self.preset.get(), 'calibration_open': self.aor_panel.calibration_open.get(),
-                'plot': 'height' if self._mode == 'uniform' else plot, 'flow_view': self.flow_view.get(),
-                'compare_metric': metric, 'compare_view': self.compare_view.get()}
+                'calibration_open': self.aor_panel.calibration_open.get(),
+                'coefficients_open': self.coefficients_open.get(),
+                'plot': plot, 'flow_view': self.flow_view.get(),
+                'compare_metric': 'compact' if not spread and metric == 'spread' else metric,
+                'compare_view': self.compare_view.get()}
 
     def restore_input_state(self, state):
         if not isinstance(state, dict) or not state:
             return
-        raw = state.get('parameters', {})
+        fields, feed, physics, notice = read_conditions(state)
         self._loading = True
         try:
-            if isinstance(raw, dict):
-                for name, value in raw.items():
-                    if name in self.fields and isinstance(value, str) and len(value) <= 80:
-                        self.fields[name].set(value)
-            # Pre-AOR profiles are uniform recipes. A fresh profile opens in AOR mode.
-            mode = state.get('feed_mode', 'uniform' if raw else 'aor')
-            self._mode = mode if isinstance(mode, str) and mode in FEED_MODES else 'aor'
-            self.feed_mode.set(self._mode)
+            for controls, values in ((self.fields, fields), (self.aor_panel.fields, feed),
+                                     (self.physics_fields, physics)):
+                for name, var in controls.items():
+                    var.set(values[name])
+            self.migration.set(notice)
+            if notice:
+                self.notice_label.pack(fill='x', pady=(0, 4), before=self.aor_panel.frame)
+            else:
+                self.notice_label.pack_forget()
             for key, var, choices, default in (
                 ('direction', self.direction, DIRECTIONS, 'rear_to_front'),
+                ('distribution', self.distribution, DISTRIBUTIONS, 'density'),
                 ('flow_view', self.flow_view, FLOW_VIEWS, 'time'),
                 ('compare_metric', self.compare_metric, COMPARISONS, 'flow'),
                 ('compare_view', self.compare_view, COMPARE_VIEWS, 'percent')):
                 value = state.get(key)
                 var.set(value if isinstance(value, str) and value in choices else default)
-            angles = state.get('angles', {})
-            for key in FEED_MODES:
-                value = angles.get(key) if isinstance(angles, dict) else None
-                if isinstance(value, str) and len(value) <= 80:
-                    self._angles[key] = value
-            if isinstance(raw, dict) and 'angle' in raw:
-                self._angles[self._mode] = self.fields['angle'].get()
-            self.fields['angle'].set(self._angles[self._mode])
-            aor = state.get('aor')
-            if isinstance(aor, dict):
-                for name, value in aor.items():
-                    if name in self.aor_panel.fields and isinstance(value, str) and len(value) <= 80:
-                        self.aor_panel.fields[name].set(value)
             plot = state.get('plot')
-            self._chart_mode = plot if isinstance(plot, str) and plot in self.plot_pages else 'flow'
-            if self._mode == 'uniform':
-                self._chart_mode = 'height'
-            self.plots.tab(self.plot_pages[self._chart_mode], state='normal')
+            self._chart_mode = plot if isinstance(plot, str) and plot in self.plot_pages else 'profile'
             self.plots.select(self.plot_pages[self._chart_mode])
-            if type(state.get('spread_on')) is bool:
-                self.spread_on.set(state['spread_on'])
-            if isinstance(state.get('speed'), str) and len(state['speed']) <= 80:
-                self.speed.set(state['speed'])
-            if state.get('camera') in ('follow', 'full'):
-                self.camera.set(state['camera'])
-            preset = state.get('preset')
-            if isinstance(preset, str) and preset in PRESETS:
-                self.preset.set(preset)
-            elif raw:
-                self.preset.set('사용자 입력')
+            self.spread_on.set(state.get('spread_on') is not False)
+            speed = state.get('speed')
+            self.speed.set(speed if isinstance(speed, str) and len(speed) <= 80 else '16')
+            self.camera.set('full' if state.get('camera') == 'full' else 'follow')
             self.aor_panel.set_calibration_open(state.get('calibration_open') is True)
+            self.coefficients_open.set(state.get('coefficients_open') is True)
+            self._show_coefficients()
+            self.sidebar.yview_moveto(0.)
         finally:
             self._loading = False
         self._reset_on_build = True

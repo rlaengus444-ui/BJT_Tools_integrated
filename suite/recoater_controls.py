@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from recoater_aor import AorParameters
+from recoater_model import ROLLER_EXAMPLE
 
 GEOMETRY = (
     ('tray_diameter', '원형 트레이 지름 (mm)'), ('feed_width', '유효 토출 폭 (mm)'),
@@ -13,15 +14,68 @@ GEOMETRY = (
 CALIBRATION = (
     ('active_length', '활성 사면 길이 (mm)'), ('release_tau', '방출 시간상수 τ (s)'),
     ('start_angle', '붕락 시작각 (°)'), ('stop_angle', '붕락 정지각 (°)'),
-    ('baseline_pct', '상시 흐름 비율 (%)'), ('entry_phase', '진입 위상 (°)'),
     ('measured_period', '시험 실측 주기 (s)'), ('period_variation', '주기 편차 (±%)'),
 )
-CONDITIONS = (('speed', '리코터 속도 (mm/s)'), ('outlet', '토출 두께 (mm)'), ('rpm', '피딩롤러 (RPM)'))
+CONDITIONS = (('speed', '리코터 속도 (mm/s)'), ('outlet', '토출 간극 (mm)'), ('rpm', '피딩롤러 (RPM)'))
 FLOW_METRICS = (
     ('mean_mass', '평균 질량유량 (g/s)'), ('mean_volume', '평균 체적유량 (mm³/s)'),
-    ('ideal_volume', '롤러 기하유량 (mm³/s)'), ('gain', '요구 / 기하 유량'),
+    ('ideal_volume', '롤러 기하유량 (mm³/s)'), ('gain', '평균 / 기하 유량'),
     ('period', '방출 주기 (s)'), ('pitch', '방출 간격 (mm)'),
 )
+
+RECIPE_SCHEMA = 2
+
+
+def _numbers(defaults, supplied):
+    # Missing fields are new controls. Preserve explicit empty values for validation.
+    supplied = supplied if isinstance(supplied, dict) else {}
+    result = {}
+    for key, default in defaults.items():
+        value = supplied.get(key, f'{default:g}')
+        if type(value) in (int, float):
+            value = str(value)
+        result[key] = value if isinstance(value, str) and len(value) <= 80 else ''
+    return result
+
+
+def read_conditions(state):
+    """Migrate inactive saved modes once. Never fit material data to prior targets."""
+    defaults = asdict(ROLLER_EXAMPLE)
+    feed = _numbers(defaults.pop('aor'), state.get('aor'))
+    physics = _numbers(defaults.pop('physics'), state.get('physics'))
+    defaults.pop('spread_on')
+    raw = state.get('parameters')
+    raw = raw if isinstance(raw, dict) else {}
+    old_mode = state.get('feed_mode', 'uniform' if raw else None)
+    unified = state.get('recoater_schema') == RECIPE_SCHEMA
+    angles = state.get('angles')
+    if (not unified and 'angle' not in raw and isinstance(angles, dict)
+            and isinstance(old_mode, str) and old_mode in angles):
+        raw = {**raw, 'angle': angles[old_mode]}
+    fields = _numbers(defaults, raw)
+    notice = ''
+    if not unified and old_mode in ('aor', 'uniform'):
+        # Both old modes persisted the hidden controls too. A uniform pass
+        # keeps its flat waveform, regardless of the inactive pulse settings.
+        if old_mode == 'uniform':
+            feed['baseline_pct'] = '100'
+            notice = '이전 균일 피딩을 상시 흐름 100%로 옮겼습니다. '
+        else:
+            notice = '이전 AOR 설정을 옮겼습니다. '
+        notice += '공급량과 베드밀도는 운전 조건에서 계산합니다.'
+        if 'feed_ratio' in raw:
+            try:
+                ratio = float(raw['feed_ratio'])
+            except (TypeError, ValueError, OverflowError):
+                ratio = math.nan
+            if ratio == 0:
+                feed['run_rpm'] = '0'
+                notice += ' 기존 공급량이 0이어서 운전 RPM을 0으로 두었습니다.'
+            elif not math.isfinite(ratio) or ratio < 0:
+                feed['run_rpm'] = ''
+                notice += ' 이전 피딩배수가 유효하지 않습니다. 운전 RPM을 확인하세요.'
+    return fields, feed, physics, notice
+
 
 def quantity(value, unit=''):
     if value is None or not math.isfinite(value):
@@ -35,7 +89,7 @@ class AorPanel:
         self.frame = ttk.Frame(parent, style='Suite.Surface.TFrame')
         self.fields = {k: tk.StringVar(parent, value=f'{v:g}') for k, v in asdict(AorParameters()).items()}
         self._results = []
-        app._label(self.frame, 'AOR 시험·운전', style='Suite.CardTitle.TLabel').pack(anchor='w', pady=(8, 2))
+        app._label(self.frame, '피더', style='Suite.CardTitle.TLabel').pack(anchor='w', pady=(8, 2))
         table = ttk.Frame(self.frame, style='Suite.Surface.TFrame')
         table.pack(fill='x')
         for column, text in enumerate(('설정값', '시험', '운전')):
@@ -57,17 +111,24 @@ class AorPanel:
         self.rpm_slider.pack(fill='x')
         self.fields['run_rpm'].trace_add('write', self._sync_slider)
         self._sync_slider()
-        app._field_grid(self.frame, GEOMETRY, self.fields)
+        app._field_grid(self.frame, (('baseline_pct', '상시 흐름 (%)'), ('entry_phase', '진입 위상 (°)')),
+                        self.fields)
+        app._label(self.frame, '상시 흐름 100%는 균일 공급입니다.',
+                   wraplength=254, justify='left').pack(anchor='w')
         self.calibration_open = tk.BooleanVar(parent, value=False)
-        ttk.Checkbutton(self.frame, text='아발란체 보정값', style='Recoater.Card.TCheckbutton',
+        ttk.Checkbutton(self.frame, text='피더 치수와 토출 파형 설정', style='Recoater.Card.TCheckbutton',
                         variable=self.calibration_open, command=self._toggle_calibration).pack(anchor='w')
         self._advanced = ttk.Frame(self.frame, style='Suite.Surface.TFrame')
-        app._field_grid(self._advanced, CALIBRATION, self.fields)
+        app._field_grid(self._advanced, GEOMETRY + CALIBRATION, self.fields)
         app._label(self._advanced, '실측 주기가 0이면 롤러 치수와 붕락각으로 주기를 계산합니다.',
                    wraplength=254, justify='left').pack(anchor='w')
-        self._results_title = app._label(self.frame, '시험·운전 계산값', style='Suite.CardTitle.TLabel')
-        self._results_title.pack(anchor='w', pady=(8, 2))
-        metrics = ttk.Frame(self.frame, style='Suite.Surface.TFrame')
+        self._advanced_toggle_end = ttk.Separator(self.frame)
+        self._advanced_toggle_end.pack(fill='x', pady=7)
+
+    def build_results(self, parent):
+        app = self.app
+        app._label(parent, '시험·운전 계산값', style='Suite.CardTitle.TLabel').pack(anchor='w', pady=(8, 2))
+        metrics = ttk.Frame(parent, style='Suite.Surface.TFrame')
         metrics.pack(fill='x')
         for i, title in enumerate(('계산값', '시험', '운전')):
             app._label(metrics, title).grid(row=0, column=i, sticky='w' if i == 0 else 'e')
@@ -81,7 +142,7 @@ class AorPanel:
                 pair.append(var)
             self._results.append((name, pair))
         self.tray = tk.StringVar(parent)
-        app._label(self.frame, value=self.tray, wraplength=260, justify='left').pack(anchor='w', pady=(5, 0))
+        app._label(parent, value=self.tray, wraplength=260, justify='left').pack(anchor='w', pady=(5, 0))
 
     def set_calibration_open(self, open_):
         self.calibration_open.set(open_)
@@ -89,7 +150,7 @@ class AorPanel:
 
     def _toggle_calibration(self):
         if self.calibration_open.get():
-            self._advanced.pack(fill='x', before=self._results_title)
+            self._advanced.pack(fill='x', before=self._advanced_toggle_end)
         else:
             self._advanced.pack_forget()
 

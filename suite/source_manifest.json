@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.15.0",
+  "suite_version": "1.15.1",
   "tools": [
     {
       "id": "bjt",
@@ -143,13 +143,13 @@
     {
       "id": "recoater",
       "label": "리코터 시뮬레이터",
-      "description": "피딩 방향별 AOR 토출 파형, 스프래딩·컴팩팅 단면과 연속피딩 비교",
+      "description": "피더 토출과 롤러 통과를 계산하고 위치별 베드밀도·두께·압력을 예측",
       "source": "sources/recoater_tool.py",
       "original_path": "User-supplied recoater_simulator.html (AOR waveform and tray model, native machine sequences)",
       "controller": "RecoaterApp",
       "embedded_base": false,
-      "sha256": "0e2a25658b80d00c55de4f9f556e6cd5c2d97046fd88a629c753077995ee0ad0",
-      "bytes": 42434
+      "sha256": "65e98135846f28b3053aaa2ec0c370b82870f2480e74cf1fecc3392f7408481f",
+      "bytes": 44221
     },
     {
       "id": "vld4",
@@ -898,39 +898,46 @@
       ]
     },
     {
+      "path": "recoater_physics.py",
+      "tools": [
+        "recoater"
+      ],
+      "sha256": "6546bc9da4e8d5c33ab291abbb830da3c30e9b819bac34a9f5c559f78692116d"
+    },
+    {
       "path": "recoater_model.py",
       "tools": [
         "recoater"
       ],
-      "sha256": "465ec4cf0da67a15a69c06c22167a4ec663f7fff34f3d8fe035a0bd311cdf47b"
+      "sha256": "aad8493eb5222ac11722193765b9010d97693572095712b04f8559f80fb59f03"
     },
     {
       "path": "recoater_views.py",
       "tools": [
         "recoater"
       ],
-      "sha256": "a5d8d23b1711c672b442433d56288e657a14cc599ce87bfebcbba820d29142bb"
+      "sha256": "47503c0c55c79dc07547464c635933d54537ef2ad7672abffc4e5f9633fa67c3"
     },
     {
       "path": "recoater_aor.py",
       "tools": [
         "recoater"
       ],
-      "sha256": "98450eba3e646b7da2836d5f7b9ed3400c24cb1512435055785f2d4a5e99b82a"
+      "sha256": "810f9bb1b4569e0fe05e9695ae18afa1fb6e94825b4dba895c3e54bc13be62c1"
     },
     {
       "path": "recoater_charts.py",
       "tools": [
         "recoater"
       ],
-      "sha256": "956c89fd1eb05168c2b533a88d488ec2de3fe8d945ef1af794a483fe59a2823d"
+      "sha256": "61d1df0af231c788d8dc70a8e65d02e62e7c81c77b0b8ba688be543af0adeff1"
     },
     {
       "path": "recoater_controls.py",
       "tools": [
         "recoater"
       ],
-      "sha256": "4d547eb2348175f70115ba2bb7baa0f8bf0bc8c8e987ac973a52a5b335bffafe"
+      "sha256": "e1078af73add52279acf5cae7a66c75c264797bccc4150218c4be9cebccfcebd"
     },
     {
       "path": "bjt_vld4/__init__.py",
@@ -1447,5 +1454,5 @@
     }
   ],
   "sem_revision": "1565fa4b8efda7e66b7d630c673ec1f83c8c57e0",
-  "channel": "미리보기 1"
+  "channel": "미리보기 2"
 }

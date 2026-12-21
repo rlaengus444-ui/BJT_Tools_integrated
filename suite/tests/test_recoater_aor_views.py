@@ -19,28 +19,24 @@ from recoater_model import ROLLER_EXAMPLE, build_curve, make_model
 from recoater_views import draw_height_chart, draw_section, empty, stream_bands
 
 
-def _models(direction='rear_to_front', *, ratio=2., **aor_changes):
-    inputs = replace(AOR_EXAMPLE, **aor_changes)
-    parameters = replace(ROLLER_EXAMPLE, feed_ratio=ratio, aor=inputs)
-    model = make_model(parameters, two_pass=True, feed_direction=direction)
-    reference = make_model(replace(parameters, aor=None), continuous_lead=model.lead,
-                           two_pass=True, feed_direction=direction)
-    return model, reference
+def _model(direction='rear_to_front', **aor_changes):
+    return make_model(replace(ROLLER_EXAMPLE, aor=replace(AOR_EXAMPLE, **aor_changes)),
+                      feed_direction=direction)
 
 
 class QuantitativeChartTests(unittest.TestCase):
     def test_stationary_and_zero_reference_comparisons(self):
-        model, reference = _models(run_rpm=0.)
-        data = prepare_comparison(model, reference, 'flow')
+        model = _model(run_rpm=0.)
+        data = prepare_comparison(model, 'flow')
         before = data.at_state(model.at(0.))
         self.assertEqual(before.actual, 0.)
-        self.assertGreater(before.reference, 0.)
-        self.assertEqual(before.percent, -100.)
-        self.assertEqual(data.percent.rms, 100.)
+        self.assertEqual(before.reference, 0.)
+        self.assertIsNone(before.percent)
+        self.assertIsNone(data.percent.rms)
         self.assertIsNone(data.at_state(model.at(model.turn_progress)))
 
-        model, reference = _models(ratio=0.)
-        data = prepare_comparison(model, reference, 'feed')
+        model = _model(run_outlet=0.)
+        data = prepare_comparison(model, 'feed')
         self.assertEqual(data.difference.rms, 0.)
         self.assertIsNone(data.percent.minimum)
         self.assertIsNone(data.at_state(model.at(0.)).percent)
@@ -48,13 +44,13 @@ class QuantitativeChartTests(unittest.TestCase):
     def test_both_feed_directions_use_the_same_local_comparison_coordinates(self):
         for direction in ('rear_to_front', 'front_to_rear'):
             with self.subTest(direction=direction):
-                model, reference = _models(direction)
+                model = _model(direction)
                 state = model.at(model.compact_start + 32.5)
                 feed_state = model.at(83.75)
-                self.assertEqual(prepare_comparison(model, reference, 'flow').at_state(feed_state).actual,
+                self.assertEqual(prepare_comparison(model, 'flow').at_state(feed_state).actual,
                                  feed_state.flux)
                 for metric in ('spread', 'compact', 'formed'):
-                    data = prepare_comparison(model, reference, metric)
+                    data = prepare_comparison(model, metric)
                     self.assertEqual(data.span, model.parameters.bed_length)
                     self.assertIsNone(data.at_state(model.at(0.)))
                     point = data.at_state(state)
@@ -70,17 +66,33 @@ class QuantitativeChartTests(unittest.TestCase):
                     self.assertIsNotNone(data.difference.rms)
 
     def test_steady_aor_matches_ideal_continuous_feed_for_all_metrics(self):
-        model, reference = _models(baseline_pct=100.)
+        model = _model(baseline_pct=100.)
         for metric in ('flow', 'feed', 'spread', 'compact', 'formed'):
             with self.subTest(metric=metric):
-                data = prepare_comparison(model, reference, metric)
+                data = prepare_comparison(model, metric)
                 self.assertEqual(data.difference.minimum, 0.)
                 self.assertEqual(data.difference.maximum, 0.)
                 self.assertEqual(data.difference.rms, 0.)
                 self.assertEqual(data.percent.rms, 0.)
 
+    def test_flat_reference_is_lazy_and_only_changes_waveform(self):
+        model = _model('front_to_rear', run_rpm=27, entry_phase=24)
+        prepare_comparison(model, 'flow')
+        prepare_comparison(model, 'feed')
+        self.assertNotIn('continuous_reference', vars(model))
+        prepare_comparison(model, 'formed')
+        reference = model.continuous_reference
+        self.assertEqual(model.feed_direction, reference.feed_direction)
+        self.assertEqual(model.aor.run.mean_mass, reference.aor.run.mean_mass)
+        self.assertEqual(reference.parameters, replace(model.parameters,
+                         aor=replace(model.parameters.aor, baseline_pct=100.)))
+        self.assertIs(reference, model.continuous_reference)
+        flat = _model(baseline_pct=100)
+        prepare_comparison(flat, 'compact')
+        self.assertNotIn('continuous_reference', vars(flat))
+
     def test_narrow_pulses_survive_the_display_and_stream_uses_release_times(self):
-        model, _ = _models(measured_period=1., run_rpm=AOR_EXAMPLE.test_rpm, release_tau=.004)
+        model = _model(measured_period=1., run_rpm=AOR_EXAMPLE.test_rpm, release_tau=.004)
         run = model.aor.run
         samples, dense = waveform_samples(run, run.flow_at, run.period, 0., run.period * 2, 16, run.mean_mass)
         self.assertFalse(dense)
@@ -96,7 +108,7 @@ class QuantitativeChartTests(unittest.TestCase):
         for depth, rate in bands:
             self.assertLessEqual(depth, 1.)
             self.assertAlmostEqual(rate, run.flow_at(max(0., feed_time - depth * .18)), places=9)
-        steady, _ = _models(baseline_pct=100.)
+        steady = _model(baseline_pct=100.)
         steady_run = steady.aor.run
         steady_bands = stream_bands(steady_run, .3)
         self.assertGreater(len(steady_bands), 10)
@@ -106,7 +118,7 @@ class QuantitativeChartTests(unittest.TestCase):
         # The packet emitted at .264 s is deeper in the later frame.
         for time, packets in ((.3, steady_bands), (.34545, later_bands)):
             self.assertTrue(any(math.isclose(time - depth * .18, .264) for depth, _ in packets))
-        stopped, _ = _models(run_outlet=0.)
+        stopped = _model(run_outlet=0.)
         self.assertEqual(stream_bands(stopped.aor.run, feed_time), ())
 
 
@@ -137,7 +149,7 @@ class RecoaterCanvasTests(unittest.TestCase):
         bind_chart_hover(self.canvas)
         clicks = []
         self.canvas.bind('<Button-1>', lambda event: clicks.append(event.x))
-        model, reference = _models('front_to_rear')
+        model = _model('front_to_rear')
         state = model.at(90.)
 
         draw_height_chart(self.canvas, model, state, build_curve(model))
@@ -176,7 +188,7 @@ class RecoaterCanvasTests(unittest.TestCase):
                 self.assertIn(f'피딩 직후 두께  {model.aor.run.height_at(pos):.5g} mm', label)
                 self.assertIn(f'베드 좌표 (후면=0)  {model.feed_world(pos):.5g} mm', label)
 
-        data = prepare_comparison(model, reference, 'flow')
+        data = prepare_comparison(model, 'flow')
         for view, key, series, unit in (('overlay', 'actual', 'AOR', 'g/s'),
                                         ('difference', 'difference', '편차', 'g/s'),
                                         ('percent', 'percent', '편차율', '%')):
@@ -198,9 +210,9 @@ class RecoaterCanvasTests(unittest.TestCase):
 
     def test_compact_tooltips_retain_coordinates_and_all_series_inside_canvas(self):
         bind_chart_hover(self.canvas)
-        model, reference = _models('front_to_rear')
+        model = _model('front_to_rear')
         state, curve = model.at(150.), build_curve(model)
-        comparison = prepare_comparison(model, reference, 'flow')
+        comparison = prepare_comparison(model, 'flow')
         charts = (
             ('height', lambda: draw_height_chart(self.canvas, model, state, curve)),
             ('time', lambda: draw_discharge_chart(self.canvas, model, state, 'time')),
@@ -237,7 +249,7 @@ class RecoaterCanvasTests(unittest.TestCase):
     def test_sections_keep_fixed_world_edges_and_show_stream_only_with_active_feed(self):
         for direction in ('rear_to_front', 'front_to_rear'):
             with self.subTest(direction=direction):
-                model, _ = _models(direction, measured_period=1., run_rpm=AOR_EXAMPLE.test_rpm, release_tau=.004)
+                model = _model(direction, measured_period=1., run_rpm=AOR_EXAMPLE.test_rpm, release_tau=.004)
                 length = model.parameters.bed_length
                 run = model.aor.run
                 peak = max(run.wave.cycle_knots, key=run.wave.value) * run.period
@@ -280,7 +292,7 @@ class RecoaterCanvasTests(unittest.TestCase):
                 self.assertTrue(all(math.isfinite(x) for item in self.canvas.find_all()
                                     for x in self.canvas.coords(item)))
 
-        stopped, _ = _models(run_rpm=0.)
+        stopped = _model(run_rpm=0.)
         draw_section(self.canvas, stopped, stopped.at(10.), True)
         self.assertFalse(self.canvas.find_withtag('aor-stream'))
         self.assertFalse(self.canvas.find_withtag('aor-layer-raw'))

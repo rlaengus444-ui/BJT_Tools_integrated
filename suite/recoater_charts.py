@@ -289,7 +289,7 @@ def _feeding_position(model, state):
     return None
 
 
-def prepare_comparison(model, reference, metric):
+def prepare_comparison(model, metric):
     """Compare identical sequences against an ideal feeder at the entered rate."""
     p, run = model.parameters, model.aor.run
     length = p.bed_length
@@ -297,7 +297,7 @@ def prepare_comparison(model, reference, metric):
     formed, spread = metric == 'formed', metric == 'spread'
     if metric not in ('flow', 'feed', 'spread', 'compact', 'formed'):
         raise ValueError(f'Unknown comparison metric {metric!r}')
-    same_feed = run.mean == reference.feed and (run.mean == 0 or run.wave.min == run.wave.max == 1)
+    same_feed = run.mean == 0 or run.wave.min == run.wave.max == 1
 
     if flow or feed:
         axis = '피딩 시간' if flow else '토출점 이동거리'
@@ -307,10 +307,7 @@ def prepare_comparison(model, reference, metric):
         periodic = not run.stopped and 0 < repeat < math.inf
         span = repeat if periodic else length / run.speed if flow else length
         interval = ('방출 1주기' if run.wave.block == 1 else '방출 4회의 반복 구간') if periodic else '베드 통과 구간'
-        reference_value = (reference.feed * p.aor.feed_width * run.speed * p.loose_density / 1000
-                           if flow else reference.feed)
-        if not math.isfinite(reference_value):
-            raise ValueError('연속피딩 기준을 계산할 수 없습니다. 입력 단위와 크기를 확인하세요.')
+        reference_value = run.mean_mass if flow else run.mean
         trace = run.flow_at if flow else run.height_at
 
         def value_at(x):
@@ -329,13 +326,16 @@ def prepare_comparison(model, reference, metric):
     else:
         span, axis_unit, interval = length, 'mm', '베드 전체'
         axis = '스프래딩롤러 진행거리' if spread else '컴팩팅롤러 진행거리'
+        # The comparison is the same pass with a flat supply, evaluated only on demand.
+        reference = model if same_feed else model.continuous_reference
+        positions = set(model.history.positions).union(reference.history.positions)
         if formed:
             def value_at(x):
-                actual = model.history.layer_at(x, 'formed') * p.loose_density / p.bed_density
-                return deviation_point(x, reference.deposit if same_feed else actual, reference.deposit)
+                return deviation_point(x, model.history.height_at(x, 'formed'),
+                                       reference.history.height_at(x, 'formed'))
 
             # Each solver cell has one layer thickness. Reproduce the step at its edges.
-            positions = model.history.positions
+            positions = sorted(positions)
             points = tuple(
                 deviation_point(edge, point.actual, point.reference)
                 for left, right in zip(positions, positions[1:])
@@ -348,7 +348,6 @@ def prepare_comparison(model, reference, metric):
                 actual = reference_value if same_feed else model.pile_height_at(spread, x)
                 return deviation_point(x, actual, reference_value)
 
-            positions = set(model.history.positions)
             if not spread:
                 positions.update(x for x in (model.contact_distance, reference.contact_distance) if 0 < x < length)
             points = tuple(value_at(x) for x in sorted(positions))
@@ -550,3 +549,69 @@ def draw_discharge_chart(canvas, model, state, view):
         return (*values, ('베드 좌표 (후면=0)', 'mm', model.feed_world(x), None))
 
     set_chart_hover(canvas, axes, x_label, x_unit, unit, values_at)
+
+
+DISTRIBUTIONS = {'density': '베드밀도', 'thickness': '형성 두께',
+                 'pressure': '컴팩팅 압력', 'spread_pressure': '스프래딩 압력'}
+
+
+def _profile_samples(model, metric, width):
+    history = model.history
+    length = model.parameters.bed_length
+    if metric == 'density':
+        values = [c.formed.density(history.loose) for c in history.sections]
+        unit = 'g/cm³'
+    elif metric == 'thickness':
+        values = [1000 * c.formed.height for c in history.sections]
+        unit = 'µm'
+    else:
+        values = [(c.passed if metric == 'spread_pressure' else c.formed).pressure
+                  for c in history.sections]
+        unit = 'kPa'
+    # The roller travels from the front toward zero. Use bed coordinates on screen.
+    positions = history.positions
+    points = [(model.return_world(x), values[i]) for i in reversed(range(len(values)))
+              for x in (positions[i+1], positions[i])]
+    samples = sample_plot_points(points, width, lambda pt: pt[0]/length,
+                                 lambda pt, key: pt[key], (1,))
+    defined = [v for v in values if v is not None]
+    if not defined:
+        return unit, values, (), 1., '분말 없음 · 밀도 미정'
+    low, high = min(defined), max(defined)
+    summary = f'범위 {low:.4g}~{high:.4g} {unit}'
+    if metric == 'density':
+        summary = f'체적 평균 {history.average_density:.4g}  ·  ' + summary
+    elif metric == 'thickness':
+        summary = f'평균 {model.deposit * 1000:.4g}  ·  ' + summary
+    else:
+        contact = math.fsum(b-a for a, b, v in zip(positions, positions[1:], values) if v > 0)
+        summary = f'가압 구간 {100 * contact/length:.1f}%  ·  ' + summary
+    return unit, values, samples, high * 1.1 if high else 1., summary
+
+
+def draw_distribution(canvas, model, state, metric):
+    clear_plot(canvas)
+    width = canvas.winfo_width()
+    if width < 115 or canvas.winfo_height() < 80:
+        return ''
+    cache = getattr(canvas, '_profile_cache', None)
+    if cache is None or cache[0] is not model.history or cache[1:3] != (metric, width):
+        cache = model.history, metric, width, _profile_samples(model, metric, width)
+        canvas._profile_cache = cache
+    unit, values, samples, top, summary = cache[-1]
+    length = model.parameters.bed_length
+    title = DISTRIBUTIONS[metric]
+    axes = _axes(canvas, 0., length, 0., top, '베드 위치 (뒤 → 앞, mm)', f'{title} ({unit}) · 전체 통과 예측')
+    color = '#137967' if metric in ('density', 'thickness') else '#b95718'
+    draw_series(canvas, axes, samples, color)
+    start = model.spread_start if metric == 'spread_pressure' else model.compact_start
+    if start is not None and state.phase != 'feed' and 0 <= state.x - start <= length:
+        px = axes.screen_x(model.return_world(state.x - start))
+        canvas.create_line(px, axes.top, px, axes.bottom, fill=COLORS['muted'], dash=(4, 2))
+
+    def readings(x):
+        value = values[model.history.index(model.return_distance(x))]
+        return [(title, unit, value, color)]
+
+    set_chart_hover(canvas, axes, '베드 x', 'mm', unit, readings)
+    return summary

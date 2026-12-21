@@ -1,4 +1,4 @@
-"""Offline angle-of-repose feeder and powder inventory per unit roller width.
+"""Angle-of-repose waveform and circular-tray collection for the physical feeder.
 
 Travel and outlet dimensions are in mm, time is in s, and densities are in
 g/cm³. Feed integrals and roller inventories are loose sectional areas in mm².
@@ -253,7 +253,7 @@ def _validated_aor(parameters: AorParameters, leading_offset: float) -> AorParam
         ('release_tau', '방출 시간상수'), ('test_speed', '시험 이동속도'), ('run_speed', '운전 이동속도'),
     )
     nonnegative = (
-        ('test_outlet', '시험 토출 두께'), ('run_outlet', '운전 토출 두께'), ('test_rpm', '시험 RPM'),
+        ('test_outlet', '시험 토출 간극'), ('run_outlet', '운전 토출 간극'), ('test_rpm', '시험 RPM'),
         ('run_rpm', '운전 RPM'), ('measured_period', '시험 실측 주기'), ('outlet_lead', '토출점 선행 거리'),
     )
     values = {key: _checked_input(getattr(parameters, key), label) for key, label in positive}
@@ -273,7 +273,7 @@ def _validated_aor(parameters: AorParameters, leading_offset: float) -> AorParam
     if p.outlet_lead < leading_offset:
         raise ValueError('AOR 토출점 선행 거리는 선행 롤러의 축 간 거리 이상으로 설정하세요.')
     if p.measured_period > 0 and not (p.test_rpm > 0 and p.test_outlet > 0):
-        raise ValueError('시험 실측 주기를 사용하려면 시험 RPM과 토출 두께가 양수여야 합니다.')
+        raise ValueError('시험 실측 주기를 사용하려면 시험 RPM과 토출 간극이 양수여야 합니다.')
     return p
 
 
@@ -346,17 +346,19 @@ def _tray_pass_volume(
 
 
 def make_aor_feed(
-    parameters: AorParameters, layer: float, density: float, ratio: float, leading_offset: float = 0,
+    parameters: AorParameters, density: float, *, leading_offset: float = 0,
+    metering: Callable[[float, float, float, float], float],
 ) -> AorFeed:
-    """Build test and operating waveforms and infer the test-tray mass."""
+    """Meter test and production separately; the AOR pulses redistribute each mean."""
     p = _validated_aor(parameters, leading_offset)
-    mean = _checked_scale(ratio * layer, positive=ratio > 0)
+    test_mean = metering(p.feeder_diameter, p.test_rpm, p.test_outlet, p.test_speed)
+    run_mean = metering(p.feeder_diameter, p.run_rpm, p.run_outlet, p.run_speed)
     start_slope = math.tan(p.start_angle * math.pi / 180)
     stop_slope = math.tan(p.stop_angle * math.pi / 180)
     event_area = _checked_scale(0.5 * (p.active_length * p.active_length) * (start_slope - stop_slope),
                                 positive=True)
-    test = _discharge_condition(p, p.test_speed, p.test_rpm, p.test_outlet, mean, density, event_area)
-    run = _discharge_condition(p, p.run_speed, p.run_rpm, p.run_outlet, mean, density, event_area)
+    test = _discharge_condition(p, p.test_speed, p.test_rpm, p.test_outlet, test_mean, density, event_area)
+    run = _discharge_condition(p, p.run_speed, p.run_rpm, p.run_outlet, run_mean, density, event_area)
 
     # Integrate deposition against the circular tray chord clipped to the outlet width.
     radius = _checked_scale(p.tray_diameter / 2, positive=True)
@@ -365,7 +367,7 @@ def make_aor_feed(
     tray_area = _checked_scale(math.pi * radius_squared, positive=True)
     covered_area = _checked_scale(2 * (half_width * math.sqrt(max(0.0, radius_squared - half_width * half_width)) +
                                      radius_squared * math.asin(half_width / radius)), positive=True)
-    expected_mass = _checked_scale(mean * tray_area * density / 1000)
+    expected_mass = _checked_scale(test_mean * tray_area * density / 1000)
     covered_mean_mass = _checked_scale(test.mean * covered_area * density / 1000)
     pass_mass = _checked_scale(_tray_pass_volume(test, p.tray_diameter, radius, half_width, covered_area) *
                                density / 1000)
@@ -373,153 +375,3 @@ def make_aor_feed(
     event_volume = _checked_scale(event_area * p.feed_width, positive=True)
     return AorFeed(test, run, expected_mass, covered_mean_mass, pass_mass, dwell,
                    covered_area, tray_area, event_volume, p.outlet_lead)
-
-
-@dataclass(frozen=True, slots=True)
-class _Inventory:
-    raw: float = 0.0
-    passed: float = 0.0
-    formed: float = 0.0
-    spread_pile: float = 0.0
-    compact_pile: float = 0.0
-    overflow: float = 0.0
-
-
-@dataclass(frozen=True, slots=True)
-class BedState(_Inventory):
-    pass_height: float = 0.0
-    formed_height: float = 0.0
-
-
-@dataclass(frozen=True, slots=True)
-class BedHistory:
-    """Inventory checkpoints and layer cell averages along the roller pass."""
-
-    positions: tuple[float, ...]
-    contact_x: float
-    max_spread: float
-    max_compact: float
-    _data: tuple[_Inventory, ...] = field(repr=False)
-    _advance: Callable[[_Inventory, float, float], _Inventory] = field(repr=False)
-    _loose_density: float = field(repr=False)
-    _bed_density: float = field(repr=False)
-    _steady_rates: _Inventory | None = field(repr=False)
-
-    def _cell(self, x: float) -> int:
-        return bisect_right(self.positions, x, lo=1, hi=len(self.positions) - 1)
-
-    def _inventory_at(self, x: float, i: int) -> _Inventory:
-        left, right = self.positions[i - 1], self.positions[i]
-        if x <= left:
-            return self._data[i - 1]
-        if x >= right:
-            return self._data[i]
-        return self._advance(self._data[i - 1], x - left, x)
-
-    def _rate_at(self, i: int, key: str) -> float:
-        if self._steady_rates is not None:
-            return getattr(self._steady_rates, key)
-        return ((getattr(self._data[i], key) - getattr(self._data[i - 1], key)) /
-                (self.positions[i] - self.positions[i - 1]))
-
-    def at(self, x: float) -> BedState:
-        i = self._cell(x)
-        state = self._inventory_at(x, i)
-        return BedState(
-            state.raw, state.passed, state.formed, state.spread_pile, state.compact_pile, state.overflow,
-            self._rate_at(i, 'passed'), self._rate_at(i, 'formed') * self._loose_density / self._bed_density,
-        )
-
-    def layer_at(self, x: float, key: str) -> float:
-        """Return raw, passed, or formed average thickness at loose density."""
-        if key not in ('raw', 'passed', 'formed'):
-            raise ValueError(f'Unknown bed layer {key!r}')
-        return self._rate_at(self._cell(x), key)
-
-    def pile_area_at(self, x: float, *, spreader: bool) -> float:
-        state = self._inventory_at(x, self._cell(x))
-        return state.spread_pile if spreader else state.compact_pile
-
-
-def make_bed_history(
-    run: DischargeCondition, *, length: float, clearance: float | None,
-    required: float, capacity: float, loose_density: float, bed_density: float,
-    release_tau: float, entry_phase: float, reverse_feed: bool = False,
-) -> BedHistory:
-    """Route deposited powder through the spreader and compactor at each bed cell.
-
-    If the outlet deposited on the opposing traverse, each roller encounters the
-    original fixed field in reverse order. The same local distance denotes the
-    same bed cell for both rollers, even when their axes reach it at different times.
-    """
-    cycles = 0.0 if run.stopped else _checked_scale(length / run.pitch)
-    count = math.ceil(min(16384, max(1024, cycles * 80)))
-    knots = {length * (i / count) for i in range(count + 1)}
-    steady = run.mean == 0 or run.wave.min == run.wave.max
-    if not steady and 0 < cycles < 128:
-        for event in event_starts(run.wave, entry_phase, 0, cycles):
-            for j in range(65):
-                x = event * run.pitch + j * release_tau * run.speed / 4
-                if 0 < x < length:
-                    knots.add(length - x if reverse_feed else x)
-
-    positions = [0.0]
-    tolerance = length * 1e-12
-    for x in sorted(knots):
-        if x - positions[-1] > tolerance and x < length - tolerance:
-            positions.append(x)
-    positions.append(length)
-
-    steady_rates = None
-    contact_x = math.inf
-    if steady:
-        passed_rate = run.mean if clearance is None else min(run.mean, clearance)
-        formed_rate = min(required, passed_rate)
-        steady_rates = _Inventory(run.mean, passed_rate, formed_rate,
-                                  run.mean - passed_rate, passed_rate - formed_rate)
-        if steady_rates.compact_pile > 0 and capacity <= length * steady_rates.compact_pile:
-            contact_x = capacity / steady_rates.compact_pile
-
-        def advance(left: _Inventory, dx: float, x: float) -> _Inventory:
-            remaining = steady_rates.compact_pile * x
-            return _Inventory(run.mean * x, passed_rate * x, formed_rate * x, steady_rates.spread_pile * x,
-                              min(capacity, remaining), max(0.0, remaining - capacity))
-
-    else:
-        total_raw = _checked_scale(run.area_at(length))
-
-        def advance(left: _Inventory, dx: float, x: float) -> _Inventory:
-            raw = total_raw - run.area_at(length - x) if reverse_feed else run.area_at(x)
-            incoming = max(0.0, raw - left.raw)
-            spread_stock = incoming + left.spread_pile
-            out = incoming if clearance is None else min(clearance * dx, spread_stock)
-            compact_stock = out + left.compact_pile
-            formed = min(required * dx, compact_stock)
-            remaining = max(0.0, compact_stock - formed)
-            return _Inventory(raw, left.passed + out, left.formed + formed, max(0.0, spread_stock - out),
-                              min(capacity, remaining), left.overflow + max(0.0, remaining - capacity))
-
-    data = [_Inventory()]
-    for x0, x1 in zip(positions[:-1], positions[1:]):
-        previous = data[-1]
-        current = advance(previous, x1 - x0, x1)
-        data.append(current)
-        if steady or math.isfinite(contact_x) or not math.isfinite(capacity):
-            continue
-        if current.compact_pile >= capacity > 0 or current.overflow > previous.overflow:
-            lo, hi = x0, x1
-            for _ in range(40):
-                mid = (lo + hi) / 2
-                near = advance(previous, mid - x0, mid)
-                if near.compact_pile >= capacity > 0 or near.overflow > previous.overflow:
-                    hi = mid
-                else:
-                    lo = mid
-            contact_x = hi
-
-    max_spread = _checked_scale(max(state.spread_pile for state in data))
-    max_compact = _checked_scale(max(state.compact_pile for state in data))
-    for x in (data[-1].raw, data[-1].passed, data[-1].formed, data[-1].overflow):
-        _checked_scale(x)
-    return BedHistory(tuple(positions), contact_x, max_spread, max_compact, tuple(data), advance,
-                      loose_density, bed_density, steady_rates)

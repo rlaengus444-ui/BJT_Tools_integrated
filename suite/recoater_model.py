@@ -18,9 +18,10 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 import math
 
+from recoater_physics import BedState, Physics, PhysicalHistory, roller, solve_bed
 from recoater_aor import (
-    AorFeed, AorParameters, BedHistory, BedState, _checked_input, _checked_scale, _number,
-    event_starts, make_aor_feed, make_bed_history,
+    AorFeed, AorParameters, _checked_input, _checked_scale, _number,
+    event_starts, make_aor_feed,
 )
 
 
@@ -33,8 +34,6 @@ _SECTION_SCALE_ERROR = '단면의 크기를 계산할 수 없습니다. 길이�
 class Parameters:
     layer: float
     loose_density: float
-    bed_density: float
-    feed_ratio: float
     angle: float
     bed_length: float
     compact_diameter: float
@@ -42,15 +41,14 @@ class Parameters:
     spread_diameter: float
     spacing: float
     clearance: float
-    aor: AorParameters | None = None
+    aor: AorParameters = field(default_factory=AorParameters)
+    physics: Physics = field(default_factory=Physics)
 
 
-SHEET_EXAMPLE = Parameters(
-    layer=0.10, loose_density=1.52, bed_density=1.75, feed_ratio=2,
-    angle=45, bed_length=250, compact_diameter=0, spread_on=True,
-    spread_diameter=0, spacing=5, clearance=0.18,
+ROLLER_EXAMPLE = Parameters(
+    layer=0.10, loose_density=1.52, angle=45, bed_length=250,
+    compact_diameter=20, spread_on=True, spread_diameter=20, spacing=46, clearance=0.18,
 )
-ROLLER_EXAMPLE = replace(SHEET_EXAMPLE, compact_diameter=20, spread_diameter=20, spacing=46)
 
 
 @dataclass(frozen=True)
@@ -69,19 +67,19 @@ class State(Profile):
     spreader: Profile | None
     spread_distance: float
     diverted_area: float
-    compact_started: bool = True
-    compact_distance: float = 0.0
-    fed_distance: float = 0.0
-    feeding: bool = False
-    local: BedState | None = None
-    flux: float = 0.0
-    phase: str = 'compact'
-    world_x: float = 0.0
-    compact_world_x: float = 0.0
-    spread_world_x: float | None = None
-    outlet_world_x: float | None = None
-    elapsed: float | None = None
-    feed_time: float | None = None
+    compact_started: bool
+    compact_distance: float
+    fed_distance: float
+    feeding: bool
+    local: BedState
+    flux: float
+    phase: str
+    world_x: float
+    compact_world_x: float
+    spread_world_x: float | None
+    outlet_world_x: float
+    elapsed: float
+    feed_time: float
 
     @property
     def progress(self) -> float:
@@ -181,12 +179,8 @@ class Model:
     rc: float
     rs: float
     feed: float
-    base: float
-    required: float
-    balance: float
-    excess: float
+    passed_mean: float
     deposit: float
-    swept_thickness: float
     contact_x: float
     contact_height: float
     capacity: float
@@ -194,12 +188,10 @@ class Model:
     tangent_z: float
     _compact: _PileGeometry = field(repr=False)
     _spread: _PileGeometry | None = field(repr=False)
-    aor: AorFeed | None
-    history: BedHistory | None = field(repr=False)
-    two_pass: bool
+    aor: AorFeed
+    history: PhysicalHistory = field(repr=False)
     feed_direction: str
-    lead: float | None
-    start_x: float
+    lead: float
     travel_end: float
     turn_progress: float | None
     feed_end: float
@@ -216,7 +208,7 @@ class Model:
 
     def feed_world(self, distance: float) -> float:
         """Convert local feeding distance to fixed bed coordinates."""
-        if self.two_pass and self.feed_direction == 'front_to_rear':
+        if self.feed_direction == 'front_to_rear':
             return float(self.parameters.bed_length) - distance
         return distance
 
@@ -225,7 +217,7 @@ class Model:
 
     def return_world(self, distance: float) -> float:
         """Convert a roller's front-to-rear travel distance to world coordinates."""
-        return float(self.parameters.bed_length) - distance if self.two_pass else distance
+        return float(self.parameters.bed_length) - distance
 
     def return_distance(self, world_x: float) -> float:
         return self.return_world(world_x)
@@ -236,22 +228,23 @@ class Model:
         length = float(p.bed_length)
         if key == 'raw':
             distance = min(length, max(0.0, self.feed_distance(world_x)))
-            return self.feed if self.aor is None else self.aor.run.height_at(distance)
+            return self.aor.run.height_at(distance)
         if key not in ('passed', 'formed'):
             raise ValueError(f'Unknown bed layer {key!r}')
-        if self.history is None:
-            return self.base if key == 'passed' else self.deposit
         distance = min(length, max(0.0, self.return_distance(world_x)))
-        height = self.history.layer_at(distance, key)
-        return height if key == 'passed' else height * p.loose_density / p.bed_density
+        return self.history.height_at(distance, key)
 
-    def _compact_profile(self, area: float, contacted: bool = False) -> Profile:
-        known_height = self.contact_height if contacted or area == self.capacity else None
-        return self._compact.profile(area, known_height)
+    @cached_property
+    def continuous_reference(self) -> Model:
+        """Only a comparison needs a second solve; all other conditions stay fixed."""
+        settings = replace(self.parameters.aor, baseline_pct=100.)
+        return make_model(replace(self.parameters, aor=settings), feed_direction=self.feed_direction)
+
+    def _compact_profile(self, area: float) -> Profile:
+        return self._compact.profile(area, self.contact_height if area == self.capacity else None)
 
     def _spread_profile_at(self, distance: float) -> Profile:
-        area = (self.history.pile_area_at(distance, spreader=True) if self.history is not None else
-                self.swept_thickness * distance)
+        area = self.history.pile_area_at(distance, spreader=True)
         return self._spread.profile(area)
 
     def pile_height_at(self, is_spreader: bool, bed_position: float) -> float:
@@ -261,8 +254,7 @@ class Model:
             if self._spread is None:
                 raise ValueError('스프래딩롤러가 비활성화되어 있습니다.')
             return self._spread_profile_at(distance).height
-        area = (self.history.pile_area_at(distance, spreader=False) if self.history is not None else
-                min(distance * self.excess, self.capacity))
+        area = self.history.pile_area_at(distance, spreader=False)
         return self._compact_profile(area).height
 
     def at(self, distance: float) -> State:
@@ -271,7 +263,7 @@ class Model:
         if not math.isfinite(distance):
             raise ValueError('컴팩팅 진행거리에 유한한 수를 입력하세요.')
         length = float(self.parameters.bed_length)
-        x = min(max(self.start_x, distance), self.travel_end)
+        x = min(max(0., distance), self.travel_end)
         outbound = self.turn_progress is not None and x < self.turn_progress
         returning = self.turn_progress is not None and not outbound
         compact_position = length if x == self.travel_end else x - self.compact_start
@@ -284,31 +276,22 @@ class Model:
             compact_world_x = outlet_world_x + self.lead
             world_x = outlet_world_x
         else:
-            phase = 'compact' if returning or self.lead is None else 'combined'
+            phase = 'compact' if returning else 'combined'
             compact_world_x = self.return_world(compact_position)
-            outlet_world_x = None
-            if self.lead is not None:
-                outlet_position = x - (self.turn_progress or self.start_x)
-                outlet_world_x = self.return_world(outlet_position)
+            outlet_world_x = self.return_world(x - (self.turn_progress or 0.))
             world_x = compact_world_x
-        spread_world_x = None
-        if self._spread is not None:
-            spacing = float(self.parameters.spacing)
-            spread_world_x = compact_world_x - spacing if self.two_pass else compact_world_x + spacing
+        spread_world_x = compact_world_x - self.parameters.spacing if self._spread is not None else None
 
-        fed_distance = (min(max(0.0, x - self.start_x), length)
-                        if self.lead is not None and not returning else length)
-        feeding = self.lead is not None and not returning and x < self.feed_end and self.feed > 0
-        elapsed = (x - self.start_x) / self.aor.speed if self.aor is not None else None
-        feed_time = fed_distance / self.aor.speed if self.aor is not None else None
+        fed_distance = min(x, length)
+        feeding = x < self.feed_end and self.feed > 0
+        elapsed = x / self.aor.speed
+        feed_time = fed_distance / self.aor.speed
 
-        local = self.history.at(compact_distance) if self.history is not None else None
-        supplied_area = compact_distance * self.excess
-        pile_area = local.compact_pile if local is not None else min(supplied_area, self.capacity)
-        contacted = compact_started and x >= self.contact_x and self._spread is not None
-        if contacted and local is not None:
-            contacted = pile_area >= self.capacity - 1e-10 * max(1.0, self.capacity)
-        compact = self._compact_profile(pile_area, contacted and local is None)
+        local = self.history.at(compact_distance)
+        pile_area = local.compact_pile
+        contacted = (compact_started and self._spread is not None and x >= self.contact_x
+                     and pile_area >= self.capacity - 1e-10 * max(1.0, self.capacity))
+        compact = self._compact_profile(pile_area)
 
         spread_distance = 0.0
         spreader = None
@@ -319,9 +302,9 @@ class Model:
             height=compact.height, rise=compact.rise, peak_x=compact.peak_x,
             toe_x=compact.toe_x, pile_area=pile_area, x=x, contacted=contacted,
             spreader=spreader, spread_distance=spread_distance,
-            diverted_area=local.overflow if local is not None else max(0.0, supplied_area - pile_area),
+            diverted_area=local.overflow,
             compact_started=compact_started, compact_distance=compact_distance, fed_distance=fed_distance,
-            feeding=feeding, local=local, flux=self.aor.run.flow_at(feed_time) if feeding and self.aor else 0.0,
+            feeding=feeding, local=local, flux=self.aor.run.flow_at(feed_time) if feeding else 0.0,
             phase=phase, world_x=world_x, compact_world_x=compact_world_x, spread_world_x=spread_world_x,
             outlet_world_x=outlet_world_x, elapsed=elapsed, feed_time=feed_time,
         )
@@ -332,85 +315,72 @@ class Model:
 
     @cached_property
     def max_compact(self) -> Profile:
-        return self._compact_profile(self.history.max_compact) if self.history is not None else self.end
+        return self._compact_profile(self.history.max_compact)
 
     @cached_property
     def max_spread(self) -> Profile | None:
-        if self.history is not None and self._spread is not None:
+        if self._spread is not None:
             return self._spread.profile(self.history.max_spread)
-        return self.end.spreader
+        return None
 
 
-def make_model(
-    parameters: Parameters, continuous_lead: float | None = None, *,
-    two_pass: bool = False, feed_direction: str = 'rear_to_front',
-) -> Model:
-    """Build and validate a section model from the supplied process conditions."""
+def make_model(parameters: Parameters, *, feed_direction: str = 'rear_to_front') -> Model:
+    """Solve one metered feed and roller pass in bed coordinates."""
     p = parameters
-    layer = _checked_input(p.layer, '레이어 두께')
+    layer = _checked_input(p.layer, '컴팩팅 간극')
     loose_density = _checked_input(p.loose_density, '겉보기 밀도')
-    bed_density = _checked_input(p.bed_density, '베드밀도')
-    feed_ratio = _checked_input(p.feed_ratio, '피딩배수', allow_zero=True)
+    cfg = p.physics
+    if not isinstance(p.aor, AorParameters) or not isinstance(cfg, Physics):
+        raise ValueError('피더 운전 조건과 분말 계수를 확인하세요.')
+    cfg.validate(loose_density, p.spread_on)
     bed_length = _checked_input(p.bed_length, '베드 길이')
-    compact_diameter = _checked_input(p.compact_diameter, '컴팩팅롤러 지름', allow_zero=True)
+    compact_diameter = _checked_input(p.compact_diameter, '컴팩팅롤러 지름')
     angle = _number(p.angle)
     if not math.isfinite(angle) or not 0 < angle < 90:
         raise ValueError(_ANGLE_ERROR)
     spread_diameter = spacing = clearance = 0.0
     if p.spread_on:
-        spread_diameter = _checked_input(p.spread_diameter, '스프래딩롤러 지름', allow_zero=True)
+        spread_diameter = _checked_input(p.spread_diameter, '스프래딩롤러 지름')
         spacing = _checked_input(p.spacing, '롤러 축 간 수평거리', allow_zero=True)
-        clearance = _checked_input(p.clearance, '스프래딩 하단 간극', allow_zero=True)
+        clearance = _checked_input(p.clearance, '스프래딩 하단 간극')
 
     if feed_direction not in ('rear_to_front', 'front_to_rear'):
         raise ValueError('피딩 방향을 확인하세요.')
-    aor = make_aor_feed(p.aor, layer, loose_density, feed_ratio, spacing) if p.aor is not None else None
-    lead = aor.lead if aor is not None else continuous_lead
-    if lead is not None:
-        lead = _checked_input(lead, '토출점 선행 거리', allow_zero=True)
-    elif two_pass:
-        lead = spacing
-    if two_pass and lead < spacing:
-        raise ValueError('토출점 선행 거리는 선행 롤러의 축 간 거리 이상으로 설정하세요.')
-
-    reverse_feed = two_pass and feed_direction == 'rear_to_front'
+    aor = make_aor_feed(p.aor, loose_density, leading_offset=spacing, metering=cfg.thickness)
+    lead = aor.lead
+    reverse_feed = feed_direction == 'rear_to_front'
     turn_progress = bed_length if reverse_feed else None
-    start_x = 0.0 if two_pass or lead is None else -lead
-    compact_start = (turn_progress or 0.0) + lead if two_pass else 0.0
+    compact_start = (turn_progress or 0.0) + lead
     spread_start = compact_start - spacing if p.spread_on else None
     travel_end = _checked_scale(compact_start + bed_length, positive=True)
-    feed_end = _checked_scale(start_x + bed_length)
     _checked_scale(travel_end - compact_start, positive=True)
-    travel = _checked_scale(travel_end - start_x, positive=True)
-    if aor is not None:
-        _checked_scale(travel / aor.speed, positive=True)
-        feed_duration = _checked_scale(bed_length / aor.speed, positive=True)
-        if not aor.run.stopped:
-            _checked_scale(feed_duration / aor.run.period)
+    _checked_scale(travel_end / aor.speed, positive=True)
+    feed_duration = _checked_scale(bed_length / aor.speed, positive=True)
+    if not aor.run.stopped:
+        _checked_scale(feed_duration / aor.run.period)
+    for rpm in (cfg.compact_rpm, cfg.spread_rpm if p.spread_on else 0.):
+        _checked_scale(6 * rpm * (travel_end / aor.speed))
 
-    angle_rad = angle * math.pi / 180
-    slope = _checked_scale(math.tan(angle_rad), positive=True)
-    rc = _checked_scale(compact_diameter / 2, positive=compact_diameter > 0)
-    rs = _checked_scale(spread_diameter / 2, positive=spread_diameter > 0)
-    feed = aor.run.mean if aor is not None else _checked_scale(feed_ratio * layer, positive=feed_ratio > 0)
+    static_slope = _checked_scale(math.tan(angle * math.pi / 180), positive=True)
+    rc = _checked_scale(compact_diameter / 2, positive=True)
+    rs = _checked_scale(spread_diameter / 2, positive=p.spread_on)
+    compactor = roller(cfg, compact_diameter, cfg.compact_rpm, aor.speed, layer, static_slope)
+    spreader = (roller(cfg, spread_diameter, cfg.spread_rpm, aor.speed, clearance, static_slope)
+                if p.spread_on else None)
+    slope = compactor.slope
+    angle_rad = math.atan(slope)
+    feed = aor.run.mean
+    # Nominal pile datum for tangent geometry only. Actual layer heights come
+    # from the pressure solve below, including unloading after each roller.
     base = min(feed, clearance) if p.spread_on else feed
-    swept_thickness = feed - base
-    required = _checked_scale(layer * bed_density / loose_density, positive=True)
-    balance = base - required
-    excess = max(0.0, balance)
-    available_deposit = _checked_scale(base * loose_density / bed_density, positive=base > 0)
-    deposit = min(layer, available_deposit)
-    _checked_scale(excess * bed_length, positive=excess > 0)
-    _checked_scale(swept_thickness * bed_length, positive=swept_thickness > 0)
-
     compact = _PileGeometry(base, layer, rc, slope)
-    spread = _PileGeometry(feed, clearance, rs, slope) if p.spread_on else None
-    contact_distance = contact_height = capacity = math.inf
+    spread = _PileGeometry(feed, clearance, rs, spreader.slope) if spreader else None
+    contact_height = capacity = math.inf
     tangent_x = tangent_z = math.nan
     if spread is not None:
         axis_distance = math.hypot(spacing, clearance + rs - layer - rc)
         geometry_tolerance = 1e-10 * max(1.0, rc + rs, spacing)
-        if rc > 0 and rs > 0 and axis_distance < rc + rs - geometry_tolerance:
+        if axis_distance < rc + rs - geometry_tolerance:
             raise ValueError('두 롤러의 외경이 겹칩니다. 지름, 축 간 수평거리, 하단 간극을 확인하세요.')
         tangent_x = spacing - rs * math.sin(angle_rad)
         tangent_z = _checked_scale(clearance + rs * (1 - math.cos(angle_rad)))
@@ -422,31 +392,22 @@ def make_model(
         if intercept <= peak_intercept(base):
             contact_height = base
         else:
-            contact_height = (intercept if rc == 0 else
-                              _inverse_increasing(peak_intercept, intercept, base, intercept))
+            contact_height = _inverse_increasing(peak_intercept, intercept, base, intercept)
         if tangent_x < compact.wall(contact_height) - geometry_tolerance:
             raise ValueError('스프래딩 접점이 컴팩팅롤러 앞에 오도록 축 간 거리와 지름을 확인하세요.')
         capacity = _checked_scale(compact.area_at_height(contact_height), positive=contact_height > base)
-        if excess > 0 and aor is None:
-            contact_distance = _checked_scale(capacity / excess, positive=capacity > 0)
 
-    history = None
-    if aor is not None:
-        history = make_bed_history(
-            aor.run, length=bed_length, clearance=clearance if p.spread_on else None,
-            required=required, capacity=capacity, loose_density=loose_density, bed_density=bed_density,
-            release_tau=float(p.aor.release_tau), entry_phase=float(p.aor.entry_phase) / 360,
-            reverse_feed=reverse_feed,
-        )
-        contact_distance = history.contact_x
-
+    history = solve_bed(aor.run, cfg, bed_length, loose_density, compactor, spreader,
+                        capacity, reverse_feed, release_tau=float(p.aor.release_tau),
+                        entry_phase=float(p.aor.entry_phase)/360)
+    contact_distance = history.contact_x
+    passed_mean, deposit = (area / bed_length for area in history.areas[-1])
     model = Model(
-        parameters=p, slope=slope, rc=rc, rs=rs, feed=feed, base=base, required=required,
-        balance=balance, excess=excess, deposit=deposit, swept_thickness=swept_thickness,
+        parameters=p, slope=slope, rc=rc, rs=rs, feed=feed, passed_mean=passed_mean, deposit=deposit,
         contact_x=compact_start + contact_distance, contact_height=contact_height, capacity=capacity,
         tangent_x=tangent_x, tangent_z=tangent_z, _compact=compact, _spread=spread,
-        aor=aor, history=history, two_pass=two_pass, feed_direction=feed_direction, lead=lead,
-        start_x=start_x, travel_end=travel_end, turn_progress=turn_progress, feed_end=feed_end,
+        aor=aor, history=history, feed_direction=feed_direction, lead=lead,
+        travel_end=travel_end, turn_progress=turn_progress, feed_end=bed_length,
         compact_start=compact_start, spread_start=spread_start, contact_distance=contact_distance,
     )
     for profile in (model.end, model.end.spreader, model.max_compact, model.max_spread):
@@ -466,16 +427,15 @@ def build_curve(model: Model) -> tuple[tuple[float, float | None, float | None],
         knots = {model.compact_start + length * index / intervals for index in range(intervals)}
     else:
         knots = {model.compact_start + length * (index / intervals) for index in range(intervals)}
-    knots.update((model.start_x, model.travel_end, model.feed_end, model.contact_x))
+    knots.update((0., model.travel_end, model.feed_end, model.contact_x))
     if model.turn_progress is not None:
         knots.add(model.turn_progress)
     if model.spread_start is not None:
-        knots.add(max(model.start_x, model.spread_start + length))
-        if model.spread_start >= model.start_x:
-            spacing = model.compact_start - model.spread_start
-            knots.update(model.spread_start + spacing * index / 40 for index in range(40))
+        knots.add(model.spread_start + length)
+        spacing = model.compact_start - model.spread_start
+        knots.update(model.spread_start + spacing * index / 40 for index in range(40))
 
-    if model.aor is not None and not model.aor.run.stopped:
+    if not model.aor.run.stopped:
         run, p = model.aor.run, model.parameters.aor
         cycles = length / run.pitch
         if cycles < 140 and run.mean and run.wave.min != run.wave.max:
@@ -490,7 +450,7 @@ def build_curve(model: Model) -> tuple[tuple[float, float | None, float | None],
 
     points = []
     for x in sorted(knots):
-        if not model.start_x <= x <= model.travel_end:
+        if not 0 <= x <= model.travel_end:
             continue
         state = model.at(x)
         compact_height = state.height if state.compact_started else None
