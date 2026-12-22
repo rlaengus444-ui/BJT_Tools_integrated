@@ -2,7 +2,7 @@
   "id": "recoater",
   "title": "리코터 시뮬레이터",
   "subtitle": "피더와 롤러 설정부터 위치별 베드밀도·두께·압력 확인까지",
-  "document_version": "1.15.1 통합 개정",
+  "document_version": "1.15.2 통합 개정",
   "document_date": "2026-12-21",
   "sections": [
     {

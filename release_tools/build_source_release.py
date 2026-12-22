@@ -59,8 +59,8 @@ def main():
     items = list(app_files(app))
     payload = make_zip(items, timestamp)
     checksum = hashlib.sha256(payload).hexdigest()
-    launcher = args.launcher_output or (app.parent / 'BJT_통합프로그램.pyw')
-    original = (args.launcher_template or launcher).read_text(encoding='utf-8')
+    launcher = args.launcher_output or (args.output / 'BJT_통합프로그램.pyw')
+    original = (args.launcher_template or Path(__file__).with_name('BJT_1.12.0.py.in')).read_text(encoding='utf-8')
     original = re.sub(r"PAYLOAD_SHA256 = '[^']*'", f"PAYLOAD_SHA256 = '{checksum}'", original)
     start = original.index('PAYLOAD = b"""')
     end = original.index('"""', start + len('PAYLOAD = b"""')) + 3

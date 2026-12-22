@@ -34,7 +34,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 RELATIVE_SOURCE = Path("suite/sources/260914_BJT_model_to_lattice_STL_all_in_one.py")
 sys.path.insert(0, str(ROOT / "suite/tests"))
-from bjt_kernel_support import load_definitions, load_embedded_definitions
+from bjt_kernel_support import load_stl_definitions, load_stl_writer, stl_source
 
 SCENARIOS = ("writer-contiguous", "writer-strided", "stats", "edge-sort")
 SEED = 20261028
@@ -82,10 +82,10 @@ def array_sha(array):
 
 
 def load_writer(source):
-    core = load_embedded_definitions(source, "_RECON_CORE_B64", ["CancelledError", "check_cancel", "BinarySTLWriter"], {
+    core = load_stl_writer(source, {
         "np": np, "Path": Path, "struct": struct, "os": os,
     })
-    kernels = load_definitions(source, ["_AIO_FAST_EXACT_RECORD_DTYPE", "_aio_fast_writer_check_limit", "_aio_fast_write_triangle_soup"], {
+    kernels = load_stl_definitions(source, ["_AIO_FAST_EXACT_RECORD_DTYPE", "_aio_fast_writer_check_limit", "_aio_fast_write_triangle_soup"], {
         "np": np, "recon_core": SimpleNamespace(check_cancel=core["check_cancel"]),
     })
     return core["BinarySTLWriter"], kernels["_aio_fast_write_triangle_soup"]
@@ -93,22 +93,28 @@ def load_writer(source):
 
 def load_sort_phase(source):
     """Compile the actual verifier's key creation/sort/gather statements only."""
+    source = stl_source(source)
     tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
     verifier = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_bjt_verify_edges")
     bucket = next(node for node in ast.walk(verifier) if isinstance(node, ast.For)
                   and isinstance(node.target, ast.Name) and node.target.id == "bucket")
-    start = next(i for i, node in enumerate(bucket.body) if isinstance(node, ast.Assign)
-                 and any(isinstance(target, ast.Name) and target.id == "words" for target in node.targets))
-    stop = next(i for i, node in enumerate(bucket.body) if isinstance(node, ast.AugAssign)
+    def computes_keys(node):
+        return isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "words" for target in node.targets)
+
+    statements = next((node.body for node in bucket.body if isinstance(node, ast.If)
+                       and any(computes_keys(item) for item in node.body)), bucket.body)
+    start = next(i for i, node in enumerate(statements) if computes_keys(node))
+    stop = next(i for i, node in enumerate(statements) if isinstance(node, ast.AugAssign)
                 and isinstance(node.target, ast.Name) and node.target.id == "totals")
     function = ast.FunctionDef(
         name="edge_sort_phase", args=ast.arguments(posonlyargs=[], args=[ast.arg(arg="rows")],
                                                    kwonlyargs=[], kw_defaults=[], defaults=[]),
-        body=[*bucket.body[start:stop], ast.Return(value=ast.Name(id="rows", ctx=ast.Load()))],
+        body=[*statements[start:stop], ast.Return(value=ast.Name(id="rows", ctx=ast.Load()))],
         decorator_list=[],
     )
     module = ast.fix_missing_locations(ast.Module(body=[function], type_ignores=[]))
-    namespace = load_definitions(source, ["_BJT_EDGE_DTYPE", "_BJT_EDGE_FIELDS"], {"np": np})
+    namespace = load_stl_definitions(source, ["_BJT_EDGE_DTYPE", "_BJT_EDGE_FIELDS"], {"np": np})
     exec(compile(module, str(source), "exec"), namespace)
     return namespace["_BJT_EDGE_DTYPE"], namespace["edge_sort_phase"]
 
@@ -159,7 +165,7 @@ def run_worker(args):
                        "input_strides_bytes": list(triangles.strides), "input_storage_bytes": triangles.nbytes,
                        "chunk_size": args.chunk_size}
         elif args.scenario == "stats":
-            namespace = load_definitions(source, ["CancelledError", "check_cancel", "binary_stl_stats"], {
+            namespace = load_stl_definitions(source, ["CancelledError", "check_cancel", "binary_stl_stats"], {
                 "np": np, "hashlib": hashlib, "struct": struct,
             })
             generate_stl(path, args.triangles, args.chunk_size)
@@ -193,7 +199,8 @@ def run_worker(args):
             details = {"edge_rows": len(rows), "row_bytes": dtype.itemsize, "input_row_storage_bytes": rows.nbytes,
                        "duplicates": "every seventh row has a duplicate; direction/contact metadata retained"}
         result = {
-            "scenario": args.scenario, "source_sha256": file_sha(source), "triangles": args.triangles,
+            "scenario": args.scenario, "source_sha256": file_sha(source),
+            "stl_source_sha256": file_sha(stl_source(source)), "triangles": args.triangles,
             "setup_seconds": setup_seconds, "elapsed_seconds": elapsed,
             "rss_before_operation_bytes": before["current_rss_bytes"],
             "process_peak_rss_bytes": after["process_peak_rss_bytes"],
@@ -249,6 +256,14 @@ def main():
         if baseline is None:
             baseline = Path(temp) / "baseline.py"
             baseline.write_bytes(subprocess.check_output(["git", "show", f"{args.baseline_ref}:{RELATIVE_SOURCE.as_posix()}"], cwd=ROOT))
+            if b"from bjt_model import" in baseline.read_bytes():
+                package = baseline.parent / "bjt_model"
+                package.mkdir()
+                files = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", args.baseline_ref,
+                                                 "--", "suite/bjt_model"], cwd=ROOT, text=True).splitlines()
+                for path in files:
+                    (package / Path(path).name).write_bytes(
+                        subprocess.check_output(["git", "show", f"{args.baseline_ref}:{path}"], cwd=ROOT))
         results = []
         for scenario in args.scenarios:
             for repetition in range(1, args.repeat + 1):

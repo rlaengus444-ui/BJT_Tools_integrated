@@ -1,7 +1,6 @@
 """Snapshot BJT assets and record dynamic imports without touching production."""
 from __future__ import annotations
 import ast
-import base64
 import hashlib
 import importlib.metadata
 import json
@@ -74,7 +73,8 @@ for path in SOURCE.iterdir():
     if path.is_file() and (path.suffix.lower() in ('.py', '.pyw', '.json') or
                            path.name in PRODUCT_DOCUMENTS):
         shutil.copy2(path, STAGE / path.name)
-for name in ('sources', 'manuals', 'chitu_overlap', 'powdernest', 'powdernest_native', 'ir_feedback', 'bjt_vld4'):
+PRODUCT_PACKAGES = ('bjt_model', 'bjt_vld4', 'chitu_overlap', 'ir_feedback', 'powdernest', 'powdernest_native')
+for name in ('sources', 'manuals', *PRODUCT_PACKAGES):
     shutil.copytree(SOURCE / name, STAGE / name, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.nbi', '*.nbc'))
 # Development-only, opt-in frozen verification. These fixtures create files in
@@ -214,19 +214,15 @@ def inspect(tree):
             if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                 imports.add(node.args[0].value)
 
-package_paths = (path for name in ('chitu_overlap', 'powdernest', 'ir_feedback', 'bjt_vld4')
-                 for path in (STAGE / name).rglob('*.py'))
+package_paths = tuple(path for name in PRODUCT_PACKAGES for path in (STAGE / name).rglob('*.py'))
 for path in (*STAGE.glob('*.py'), *(STAGE / 'sources').glob('*.py'), *package_paths):
-    tree = ast.parse(path.read_text(encoding='utf-8-sig'))
-    inspect(tree)
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in ('_LATTICE_CORE_B64', '_RECON_CORE_B64'):
-            inspect(ast.parse(zlib.decompress(base64.b64decode(ast.literal_eval(node.value))).decode('utf-8')))
-# IR is loaded through the tool manifest. Its relative imports do not appear in
-# the absolute-import scan above; register every production package module so a
-# frozen loader never falls back to a developer's Python installation.
-for path in (STAGE / 'ir_feedback').rglob('*.py'):
+    inspect(ast.parse(path.read_text(encoding='utf-8-sig')))
+# The model and IR packages are loaded through the tool manifest. Register
+# their relative modules, which the absolute-import scan cannot see.
+for path in package_paths:
     relative = path.relative_to(STAGE).with_suffix('')
+    if relative.parts[0] not in ('bjt_model', 'ir_feedback'):
+        continue
     parts = relative.parts[:-1] if relative.name == '__init__' else relative.parts
     imports.add('.'.join(parts))
 # Tool sources are executed as data, so their standard-library imports are also

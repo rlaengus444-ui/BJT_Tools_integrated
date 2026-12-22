@@ -26,7 +26,7 @@ def interpreter():
     for path in (runtime_root/'.sem-env'/'Scripts'/'python.exe',
                  BASE/'.sem-env'/'Scripts'/'python.exe',
                  Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'Programs' /
-                 'SEM_Analyzer_20261216_8_3' / 'venv' / 'Scripts' / 'python.exe',
+                 'SEM_Analyzer_R10' / 'Scripts' / 'python.exe',
                  BASE/'.sem-env'/'bin'/'python'):
         if path.is_file():
             return path
@@ -103,6 +103,7 @@ class SemControl:
         self.settings = {}
         self.is_busy = self.ready = self.saving = self.dirty = False
         self.last_state = {}
+        self._run_id = object()
         self.pending_load = False
         self._resume = None
         self._closed = False
@@ -113,7 +114,7 @@ class SemControl:
         outer.pack(fill='both', expand=True)
         top = tk.Frame(outer, bg='#142d46', padx=24, pady=19)
         top.pack(fill='x')
-        tk.Label(top, text='SEM  /  SiSiC     •     수정 8  3차본', fg='#86d5ff', bg='#142d46',
+        tk.Label(top, text='SEM  /  SiSiC     •     ' + json.loads((BASE/'source_manifest.json').read_text('utf8'))['sem_label'], fg='#86d5ff', bg='#142d46',
                  font=('맑은 고딕', 10, 'bold')).pack(anchor='w')
         tk.Label(top, text='SEM 이미지 분석', fg='white', bg='#142d46',
                  font=('맑은 고딕', 19, 'bold')).pack(anchor='w', pady=3)
@@ -168,6 +169,7 @@ class SemControl:
             self._closed = self.ready = self.dirty = False
             self._problem = ''
             self.last_state = {}
+            self._run_id = object()
             try:
                 self.session = Session(self.settings, hidden=self.suite.test_mode)
             except (RuntimeError, OSError) as exc:
@@ -218,6 +220,8 @@ class SemControl:
         return False
 
     def _state(self, item):
+        if item.get('result_id', 0) < self.last_state.get('result_id', 0):
+            return
         self.settings = item['settings']
         was = self.is_busy
         self.is_busy, self.saving, self.dirty = item['busy'], item['saving'], item['dirty']
@@ -228,12 +232,24 @@ class SemControl:
         self.summary.configure(text=item['summary'] or '영역과 설정을 확인한 후 분석 실행을 누르세요.')
         self.engine.configure(text=' · '.join([item['engine'], 'OpenCV 4.13.0', '미저장 결과 있음' if self.dirty else '연결됨']))
         self.cancel_button.state(['!disabled' if self.is_busy and not self.saving else 'disabled'])
-        new_result = item.get('result_id', 0) != self.last_state.get('result_id', 0)
+        jobs = self.suite.studio.tasks
+        result_id = item.get('result_id', 0)
+        old = self.last_state.get('result_id', 0)
+        action = item.get('activity')
+        token = (self._run_id, item.get('analysis_id'))
+        label = {'save': '엑셀 저장', 'compare': '원본 대조'}.get(action, '분석')
         if self.is_busy and not was:
-            self.suite.studio.job('sem', '시작', text)
-        elif not self.is_busy and (was or new_result):
+            jobs.event('sem', '시작', f'{label} · {text}')
+        elif not self.is_busy and result_id > old:
             state = item.get('outcome') or '종료'
-            self.suite.studio.job('sem', state, text)
+            detail = f"{item['name']} · 기본 통계 {item.get('included', 0)}/{total}장 · {text}"
+            if action == 'review':
+                jobs.review_sem(token, item['revision'], state, detail)
+            else:
+                measured = (action == 'analysis' and item.get('analysis_id') == result_id and result_id > old)
+                row = jobs.event('sem', state, detail if measured else f'{label} · {text}')
+                if measured:
+                    row.token = token
         self.last_state = item
 
     def poll(self):
@@ -250,6 +266,9 @@ class SemControl:
                 self.suite.studio.remember('sem', msg['paths'])
             elif kind == 'state':
                 self._state(msg)
+            elif kind == 'accumulation':
+                self.suite.studio.tasks.accumulation_sem(
+                    self._run_id, msg['included'], msg['total'])
             elif kind in ('problem', 'fatal'):
                 self._problem = msg['detail']
                 self.status_var.set(self._problem)

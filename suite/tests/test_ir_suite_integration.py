@@ -29,9 +29,9 @@ from suite_loader import read_manifest, verify_sources
 
 
 NON_IR_SOURCE_HASHES = {
-    'bjt': '3c7bdfe680b93b3d90032438242d43c51cafc06a8050ea88a35bcdd76ca92fc1',
-    'arrange': 'c54db31c568de7b5c0ccbb77c407fb44dec9ca272c0338edaf4796a8fd15d414',
-    'overlay': 'f6b821f471d2a8372c558025e3293331917766571a3eb2ddc595f0651e9bdd86',
+    'bjt': 'dbf0b7bf03140dceab4dd918048222d2f4ff1a42dafb2085321f5415d62a3291',
+    'arrange': '027a245fc161b5e9d117f371d40ca93be9ba4b4a68a4d1cff025cb564ac1b29b',
+    'overlay': '90931a34d66f37f2141a4319e58924023fcbbf300dfa5cccafeb890ca6c50a3a',
     'exchanger': '88542f8f0b86fcd088b4b74d0e7caa128abe0d8fc40a86f74de9588d861de6a7',
     'alignment': '7a6815494f1b4a4dc86084a0753674e44acdd01e611abda23594c3a5cb69e0fd',
     'thermal': 'f0417aa7d0f0a0856e8ba7aab44f95a494510a864a03e057c304ca46f883bedf',

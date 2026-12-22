@@ -1,12 +1,14 @@
 # BJT 통합도구
 
-## BJT Studio 1.15.0 미리보기 1
+## BJT Studio 1.15.2 미리보기 3
 
-[Windows x64 ZIP 다운로드](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.15.0/BJT_1.15.0_Windows_x64.zip) · [릴리스와 SHA-256](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.15.0) · [사용 안내](suite/사용_안내.txt)
+[Windows x64 ZIP 다운로드](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/download/v1.15.2/BJT_1.15.2_Windows_x64.zip) · [릴리스와 SHA-256](https://github.com/rlaengus444-ui/BJT_Tools_integrated/releases/tag/v1.15.2) · [사용 안내](suite/사용_안내.txt)
 
 ZIP 전체를 새 폴더에 풀고 `BJT_통합프로그램.exe`를 실행하세요. BJT와 SEM에 필요한 두 Python 실행 환경이 들어 있습니다. IR의 Excel 모드에는 Microsoft Excel 데스크톱이 필요합니다. M2 변환기는 제거했고 슬라이싱 검사에서는 TIFF를 제외합니다. SEM에서는 TIFF를 계속 지원합니다.
 
-슬라이싱 편집기에서 배치·합성, 빠른 합성, 교체·복구를 사용할 수 있습니다. 통합검사에는 번호·형식·위치·교체 경계·A/B 대조를 모았습니다. SEM은 [수정 8 3차본](https://github.com/rlaengus444-ui/sem-analysis/tree/1565fa4b8efda7e66b7d630c673ec1f83c8c57e0)을 포함합니다. 분석 창은 검증된 별도 Python 환경에서 동작합니다.
+슬라이싱 편집기에서 배치·합성, 빠른 합성, 교체·복구를 사용할 수 있습니다. 통합검사에는 번호·형식·위치·교체 경계·A/B 대조를 모았습니다. SEM은 [수정 10](https://github.com/rlaengus444-ui/sem-analysis/tree/7d40155927118453b3dd56f383fa18f92730d283)을 포함합니다. 분석 창은 검증된 별도 Python 환경에서 동작합니다.
+
+현재 소스는 루트의 두 실행 파일과 `suite/run_suite.py`에서 같은 도구 16개를 엽니다. 구형 단일 파일 원본은 `release_tools/BJT_1.12.0.py.in`에 보존했습니다. 배포 전에 `python release_tools/check_release.py`로 소스와 버전을 확인하세요.
 
 ## 이전 버전 안내
 

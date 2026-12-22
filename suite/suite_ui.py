@@ -16,8 +16,10 @@ from tkinter import messagebox, ttk
 from suite_loader import BASE_DIR, ToolLoader, read_manifest
 from suite_theme import ThemeManager, COLORS
 from suite_layout import adapt_tool_layout
-from suite_state import SettingsStore, capture_inputs, restore_inputs, settings_path as default_settings_path
+from suite_state import SettingsConflict, SettingsStore, capture_inputs, restore_inputs
+from suite_state import settings_path as default_settings_path
 from tk_lifecycle import collect_closed_dialogs
+from studio_activity import activity
 
 
 class ScopedBindings:
@@ -190,8 +192,7 @@ class SuiteApp:
         path = settings_path if settings_path is not None else (None if test_mode else default_settings_path())
         if path is not None and settings_path is None and not test_mode:
             preview = path.with_name('settings-1.15.json')
-            self.settings_store = SettingsStore(preview if preview.exists() else path)
-            self.settings_store.path = preview
+            self.settings_store = SettingsStore(preview, legacy_path=path)
         else:
             self.settings_store = SettingsStore(path)
         self._settings_closed_saved = False
@@ -201,10 +202,6 @@ class SuiteApp:
         self.version = manifest['suite_version']
         self.channel = manifest.get('channel', '')
         self.specs = {item['id']: item for item in manifest['tools']}
-        # Import only settings for tools shipped in this preview. The original
-        # settings file is read-only and remains available to earlier versions.
-        inputs = self.settings_store.data['tools']
-        self.settings_store.data['tools'] = {k: v for k, v in inputs.items() if k in self.specs}
         self.theme = ThemeManager(root)
         self.theme.apply()
         self.pages = {}
@@ -232,6 +229,7 @@ class SuiteApp:
         self.bindings = ScopedBindings(self)
         collect_closed_dialogs(root)
         self._build()
+        self.settings_store.mark_studio_view()
         if self.settings_store.load_error:
             self.status.set('저장된 설정을 읽지 못해 기본값으로 시작했습니다.')
             self._write_error('Input settings load: ' + self.settings_store.load_error)
@@ -331,6 +329,7 @@ class SuiteApp:
                 if len(labels) == 3 and all(isinstance(item, tk.Label) for item in labels):
                     children[0].pack_forget()
         self.studio.mount(key, controller)
+        self.settings_store.track_tool(key, capture_inputs(key, controller))
         self.loading.discard(key)
         self.failures.pop(key, None)
         self.status.set(self.specs[key]['label'] + ' · 준비되었습니다.')
@@ -413,6 +412,12 @@ class SuiteApp:
             if not silent and not self.test_mode:
                 messagebox.showinfo('입력 저장', '현재 입력을 저장했습니다.', parent=self.root)
             return True
+        except SettingsConflict as exc:
+            self.status.set('입력 설정 충돌 · ' + str(exc))
+            self._write_error(traceback.format_exc())
+            if not silent and not self.test_mode:
+                messagebox.showwarning('입력 설정 충돌', str(exc), parent=self.root)
+            return False
         except (OSError, ValueError, TypeError, tk.TclError) as exc:
             self._write_error(traceback.format_exc())
             if not silent and not self.test_mode:
@@ -489,32 +494,7 @@ class SuiteApp:
 
     @staticmethod
     def busy(key, controller):
-        if controller is None:
-            return False
-        busy = getattr(controller, 'is_busy', False)
-        if (busy() if callable(busy) else busy):
-            return True
-        for attr in ('running', 'busy', '_overlay_busy', 'is_running', 'is_playing', 'saving'):
-            if getattr(controller, attr, False) is True:
-                return True
-        for name in ('worker', 'worker_thread', '_suite_export_worker'):
-            worker = getattr(controller, name, None)
-            if isinstance(worker, threading.Thread) and worker.is_alive():
-                return True
-        if key == 'compare':
-            preview = getattr(controller, 'preview_future', None)
-            return preview is not None and preview.running()
-        if key == 'exchanger':
-            return bool(getattr(controller, 'is_running', False))
-        if key == 'arrange':
-            if getattr(controller, 'stl_import_active', False):
-                return True
-            button = getattr(controller, 'export_button', None)
-            try:
-                return button is not None and str(button.cget('state')) == 'disabled'
-            except tk.TclError:
-                return False
-        return False
+        return activity(key, controller).busy
 
     @staticmethod
     def signal_stop(controller):
@@ -529,41 +509,25 @@ class SuiteApp:
         return stopped
 
     def can_stop(self, key):
-        ctl = self.controllers.get(key)
-        if self.closing or key == 'exchanger' or not self.busy(key, ctl):
-            return False
-        if key == 'arrange' and ctl.stl_import_active:
-            return False
-        if key == 'nesting' and ctl.task_kind == 'export':
-            return False
-        if key == 'sem':
-            return not getattr(ctl, 'saving', False)
-        if key == 'compare' and not ctl.running:
-            return False
-        return key in ('ir_feedback','recoater') or any(
-            isinstance(getattr(ctl, event, None), threading.Event)
-            for event in ('cancel_event', 'stop_event', 'export_cancel'))
+        return not self.closing and bool(activity(key, self.controllers.get(key)).action)
 
     def stop_current(self):
         return self.stop_key(self.active_tool())
 
     def stop_key(self, key):
-        if not self.can_stop(key):
-            return
-        controller = self.controllers[key]
+        if self.closing:
+            return False
+        controller = self.controllers.get(key)
+        current = activity(key, controller)
+        if not current.stop(controller):
+            return False
         if key == 'ir_feedback':
-            controller.disconnect()
             self.status.set('IR 피드백 연결 해제 요청 · CSV·플롯을 저장합니다.')
-            return
-        if key == 'sem':
-            controller.stop_analysis()
-        elif key == 'recoater':
-            controller.pause()
-        elif key == 'inspection':
-            controller.stop()
+        elif current.action == 'pause':
+            self.status.set('리코터 그래프 재생 일시정지')
         else:
-            self.signal_stop(controller)
-        self.status.set(self.specs[key]['label'] + ' · 중단 요청 후 정리 중입니다.')
+            self.status.set(self.specs[key]['label'] + ' · 중단 요청 후 정리 중입니다.')
+        return True
 
     def _set_closing(self, closing):
         self.closing = closing
@@ -607,10 +571,9 @@ class SuiteApp:
         self._pending_tool_closes = set()
         if not self._start_ir_close():
             return
-        if 'sem' in self.controllers:
-            self.controllers['sem'].stop_analysis()
-        for controller in self.controllers.values():
-            self.signal_stop(controller)
+        for key, controller in self.controllers.items():
+            if key not in ('ir_feedback', 'recoater'):
+                activity(key, controller).stop(controller)
         self._finish_close()
 
     def _start_ir_close(self):

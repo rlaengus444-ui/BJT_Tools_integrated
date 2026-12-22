@@ -66,6 +66,7 @@ def main(argv=None):
 
 
 def start():
+    noninteractive = len(sys.argv) > 1 and sys.stderr is not None
     try:
         return main()
     except SystemExit:
@@ -81,6 +82,8 @@ def start():
             pass
         if sys.stderr is not None:
             print(trace, file=sys.stderr)
+        if noninteractive:
+            return 1
         try:
             import tkinter as tk
             from tkinter import messagebox
@@ -94,4 +97,6 @@ def start():
 
 
 if __name__ == '__main__':
+    # The embedded Windows runtime deliberately omits the script directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     raise SystemExit(start())

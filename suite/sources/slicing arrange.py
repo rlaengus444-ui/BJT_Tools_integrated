@@ -2468,7 +2468,7 @@ class SliceLayoutApp:
         try:
             from slice_file_safety import reserve_folders
             parents = {path.parent for source in sources.values() for path in source.images}
-            with reserve_folders("배치·합성", read=parents, write=[output_folder]) as refresh:
+            with reserve_folders("배치·합성", read=parents, write=[output_folder], recover_stacks=True) as refresh:
                 result = self._write_stack(canvas_size, dpi, sources, placements, output_folder,
                                            length_mode, merge_mode, refresh)
         except Exception:
@@ -2485,28 +2485,50 @@ class SliceLayoutApp:
 
         if self.export_cancel.is_set():
             return "cancelled", 0
-        from slice_file_safety import OutputPlan, CompletedStack, check_stack_destination
+        from slice_file_safety import input_stamps
+        from slice_stack_publish import staged_stack
 
-        for sid in {p.source_id for p in active}:
-            source = sources[sid]
-            if source.kind == "folder" and source.original_path is not None:
-                current = list_images(source.folder)
-                if current != source.images:
-                    raise RuntimeError(f"입력 레이어 목록이 바뀌었습니다. 폴더를 다시 추가하세요. {source.folder}")
-        output_folder.mkdir(parents=True, exist_ok=True)
-        refresh()
         output_names = output_names_from_sources(sources, active, total)
         used = {p.source_id for p in active}
+        active_inputs = tuple(path for sid in used for path in sources[sid].images)
+
+        def check_lists():
+            for sid in used:
+                source = sources[sid]
+                if source.kind == "folder" and source.original_path is not None:
+                    if list_images(source.folder) != source.images:
+                        raise RuntimeError(f"입력 레이어 목록이 바뀌었습니다. 폴더를 다시 추가하세요. {source.folder}")
+
+        check_lists()
+        original = input_stamps(active_inputs)
+
+        def validate_inputs():
+            check_lists()
+            if input_stamps(active_inputs) != original:
+                raise RuntimeError("합성 중 입력 레이어 파일이 바뀌었습니다. 입력 폴더를 확인하세요.")
+
+        def check_cancelled():
+            if self.export_cancel.is_set():
+                raise concurrent.futures.CancelledError()
+
         # Hidden or unplaced originals also need protection, but their
         # removal must not prevent export of unrelated visible layers.
-        plan = OutputPlan(
-            (path for sid, source in sources.items() for path in source.images
-             if sid in used or path.is_file()),
-            (output_folder / name for name in output_names),
-        )
-        check_stack_destination(output_folder, output_names, IMAGE_EXTENSIONS)
+        protected = (path for sid, source in sources.items() for path in source.images
+                     if sid in used or path.is_file())
         worker_count = recommended_export_workers(canvas_size)
+        with staged_stack(output_folder, protected, output_names, IMAGE_EXTENSIONS, refresh=refresh) as stage:
+            completed_count = self._stage_layers(stage, canvas_size, dpi, sources, active,
+                                                 merge_mode, output_names, worker_count)
+            try:
+                stack = stage.publish(refresh=refresh, validate_inputs=validate_inputs,
+                                      check_cancelled=check_cancelled)
+            except concurrent.futures.CancelledError:
+                return "cancelled", completed_count
+        return "finished", (str(output_folder), total, worker_count, stack)
+
+    def _stage_layers(self, stage, canvas_size, dpi, sources, active, merge_mode, output_names, worker_count):
         self.export_queue.put(("workers", worker_count))
+        total = len(output_names)
 
         def process_layer(layer_index: int) -> Tuple[int, str]:
             if self.export_cancel.is_set():
@@ -2514,14 +2536,12 @@ class SliceLayoutApp:
             merged = compose_layer(canvas_size, sources, active, layer_index, merge_mode)
             if self.export_cancel.is_set():
                 raise concurrent.futures.CancelledError()
-            output_path = output_folder / output_names[layer_index]
-            plan.write(output_path, lambda temporary: save_merged_image(merged, temporary, dpi))
-            return layer_index, output_path.name
+            name = output_names[layer_index]
+            stage.write_layer(name, lambda temporary: save_merged_image(merged, temporary, dpi))
+            return layer_index, name
 
         completed_count = 0
-        # Bound the number of queued layers. A cancelled write may already
-        # be committing its output, so always drain the pool before emitting
-        # a terminal event and count every file that actually reached disk.
+        # Bound the number of queued layers and drain workers before discarding staging.
         futures = set()
         next_layer = 0
         with concurrent.futures.ThreadPoolExecutor(
@@ -2548,15 +2568,12 @@ class SliceLayoutApp:
                         self.export_cancel.set()
                         raise
                     completed_count += 1
-                    percent = round(completed_count * 100 / total)
+                    percent = round(completed_count * 99 / total)
                     self.export_queue.put(
                         ("progress", (percent, completed_count, total, output_name, layer_index + 1))
                     )
 
-        if self.export_cancel.is_set():
-            return "cancelled", completed_count
-        stack = CompletedStack.capture(output_folder, (output_folder / name for name in output_names))
-        return "finished", (str(output_folder), total, worker_count, stack)
+        return completed_count
 
     def _poll_export_queue(self) -> None:
         keep_polling = True
@@ -2569,11 +2586,12 @@ class SliceLayoutApp:
                     percent, current, total, name, source_layer = payload
                     self.progress_var.set(percent)
                     self.status_var.set(
-                        f"고속 합성 중: {current}/{total} 완료 · 원본 레이어 {source_layer} · {name}"
+                        f"고속 합성 중: 임시 저장 {current}/{total}장 · 원본 레이어 {source_layer} · {name}"
                     )
                 elif event == "finished":
                     folder, total, worker_count, self.completed_stack = payload
                     self._finish_export_ui()
+                    self.progress_var.set(100)
                     if hasattr(self, "_task_event"):
                         self._task("완료", f"레이어 합성 {total}장 · {folder}")
                         self._recent([folder], "output")
@@ -2584,7 +2602,7 @@ class SliceLayoutApp:
                 elif event == "cancelled":
                     self._finish_export_ui()
                     self._task("중단", f"합성 중단 · {payload}장 처리")
-                    self.status_var.set(f"사용자가 합성을 취소했습니다. 완료된 레이어: {payload}장")
+                    self.status_var.set(f"합성을 취소했습니다. 임시 저장 {payload}장")
                     keep_polling = False
                 elif event == "error":
                     self._finish_export_ui()
@@ -2604,7 +2622,7 @@ class SliceLayoutApp:
 
     def cancel_export(self) -> None:
         self.export_cancel.set()
-        self.status_var.set("현재 레이어 저장 후 취소합니다.")
+        self.status_var.set("합성 취소를 요청했습니다.")
 
 
 def main() -> int:

@@ -18,7 +18,8 @@ def main():
     if not sem.is_file() or not (rt/'opengl32.dll').is_file():
         raise RuntimeError("필수 파일이 없습니다. 전체 ZIP을 새 폴더에 압축 해제하세요.")
     os.environ['BJT_SEM_PYTHON'] = str(sem)
-    os.environ['NUMBA_CACHE_DIR'] = str(Path(os.environ['LOCALAPPDATA'])/'BJT'/'studio1150')
+    version = json.loads((base/'source_manifest.json').read_text('utf8'))['suite_version']
+    os.environ['NUMBA_CACHE_DIR'] = str(Path(os.environ['LOCALAPPDATA'])/'BJT'/('studio'+version.replace('.', '')))
     import suite_runtime, run_suite
     def check():
         from importlib.util import find_spec

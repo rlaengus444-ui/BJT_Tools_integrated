@@ -6,22 +6,16 @@ worker state, log contents and temporary preview caches never enter this file.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import asdict
-from datetime import datetime, timezone
-import json
+from dataclasses import asdict, fields
 import math
-import os
 from pathlib import Path
-import shutil
 import sys
-import tempfile
 import tkinter as tk
 
 from layer_formats import excluded
+from suite_input_schema import INPUT_SCHEMAS, supports_tool_state, upgrade_tool_state
+from suite_settings_store import SettingsConflict, SettingsStore, settings_path
 
-
-SCHEMA_VERSION = 1
-MAX_SETTINGS_BYTES = 64 * 1024 * 1024
 
 # These are output/view status variables, rather than user inputs. In
 # particular, a restored progress value must never imply that a job has run.
@@ -36,73 +30,6 @@ OUTPUT_VARIABLES = {
     # constraint, not a user-editable oxygen boundary condition.
     'o2_bottom_access_var',
 }
-
-
-def settings_path() -> Path:
-    """Use a writable user profile, never the EXE's installation directory."""
-    if os.name == 'nt':
-        base = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
-    else:
-        base = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
-    return base / 'BJT_Tools' / 'settings.json'
-
-
-class SettingsStore:
-    def __init__(self, path: Path | str | None):
-        self.path = Path(path) if path is not None else None
-        self.data = {'schema_version': SCHEMA_VERSION, 'tools': {}}
-        self.load_error = None
-        if self.path is None:
-            return
-        try:
-            if not self.path.exists():
-                return
-            if self.path.stat().st_size > MAX_SETTINGS_BYTES:
-                raise ValueError('설정 파일이 너무 큽니다.')
-            data = json.loads(self.path.read_text(encoding='utf-8-sig'))
-            if (not isinstance(data, dict) or data.get('schema_version') != SCHEMA_VERSION
-                    or not isinstance(data.get('tools'), dict)):
-                raise ValueError('지원하지 않는 설정 파일입니다.')
-            self.data = data
-        except (OSError, UnicodeError, ValueError, TypeError) as exc:
-            self.load_error = str(exc)
-
-    def tool_state(self, key):
-        value = self.data['tools'].get(key, {})
-        return value if isinstance(value, dict) else {}
-
-    def set_tool(self, key, state):
-        self.data['tools'][key] = state
-
-    def save(self):
-        if self.path is None:
-            return
-        encoded = json.dumps(self.data, ensure_ascii=False, indent=2,
-                             allow_nan=False).encode('utf-8')
-        if len(encoded) > MAX_SETTINGS_BYTES:
-            raise ValueError('입력 설정이 저장 가능한 크기를 초과했습니다.')
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        # Preserve a damaged original for recovery instead of silently replacing it.
-        if self.load_error and self.path.exists():
-            stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
-            backup = self.path.with_name(self.path.name + '.corrupt-' + stamp)
-            shutil.copy2(self.path, backup)
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile(mode='wb', prefix='.settings-', suffix='.tmp',
-                                             dir=self.path.parent, delete=False) as stream:
-                temporary = Path(stream.name)
-                stream.write(encoded)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, self.path)
-            self.load_error = None
-        finally:
-            if temporary is not None:
-                try:
-                    temporary.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
 
 def _variables(controller):
@@ -126,10 +53,43 @@ def _variables(controller):
     return found
 
 
+def _control(controller, path):
+    value = controller
+    for part in path.split('.'):
+        value = value.get(part) if isinstance(value, dict) else getattr(value, part, None)
+    return value
+
+
+def _bound_controls(key, controller, section, control_type, fallback):
+    schema = INPUT_SCHEMAS.get(key)
+    if schema is None:
+        return fallback(controller)
+    bindings = {name: _control(controller, path) for name, path in getattr(schema, section).items()}
+    missing = [name for name, value in bindings.items() if not isinstance(value, control_type)]
+    if missing:
+        if type(controller).__module__ == '_bjt_suite_' + key:
+            raise TypeError(f'{key}: 입력 설정 연결을 찾을 수 없습니다. ' + ', '.join(missing))
+        # Partial controllers used by standalone callers and tests can still
+        # use the legacy snapshot behavior.
+        return fallback(controller)
+    return bindings
+
+
 def _raw(variable):
     # IntVar.get() fails while the user has typed an empty/partial number.
     # Tcl's underlying value preserves that input text without coercion.
     return str(variable._tk.globalgetvar(variable._name))
+
+
+def _captured_variable(controller, name, variable):
+    text = _raw(variable)
+    pending = getattr(controller, '_suite_invalid_inputs', {})
+    if name in pending:
+        previous, displayed = pending[name]
+        if text == displayed:
+            return previous
+        del pending[name]
+    return text
 
 
 @contextmanager
@@ -203,11 +163,16 @@ def _input_widgets(controller):
 
 
 def capture_inputs(key, controller):
-    if key in ('ir_feedback', 'recoater', 'vld4', 'sem'):
-        return {'variables': {}, 'inputs': _plain(controller.input_state())}
-    variables = {name: _raw(variable) for name, variable in _variables(controller).items()}
+    schema = INPUT_SCHEMAS.get(key)
+    if schema is not None and schema.native:
+        return {'schema_version': schema.version, 'variables': {}, 'inputs': _plain(controller.input_state())}
+    bindings = _bound_controls(key, controller, 'variables', tk.Variable, _variables)
+    variables = {name: _captured_variable(controller, name, variable) for name, variable in bindings.items()}
     state = {'variables': variables, 'inputs': {}}
-    unbound = {name: widget.get() for name, widget in _input_widgets(controller).items()}
+    if schema is not None:
+        state['schema_version'] = schema.version
+    entry_bindings = _bound_controls(key, controller, 'entries', tk.Misc, _input_widgets)
+    unbound = {name: widget.get() for name, widget in entry_bindings.items()}
     if unbound:
         state['entries'] = unbound
     inputs = state['inputs']
@@ -224,7 +189,7 @@ def capture_inputs(key, controller):
         inputs['right_paths'] = _plain(controller.right.paths)
     elif key == 'thermal':
         # Tree cells are kept as text: no profile sorting or validation on exit.
-        inputs['oven_profile'] = [list(controller.profile_tree.item(iid, 'values'))
+        inputs['oven_profile'] = [list(map(str, controller.profile_tree.item(iid, 'values')))
                                   for iid in controller.profile_tree.get_children()]
         inputs['tc_path'] = str(controller.tc_path) if controller.tc_path else None
         if controller.tc_time_min is not None and controller.tc_center_c is not None:
@@ -314,11 +279,13 @@ def _restore_collections(key, controller, inputs):
                         controller.cal_status.config(text='Thermocouple data loaded. Fit uses the currently entered oven profile.')
     elif key == 'arrange' and 'sources' in inputs:
         module = sys.modules[type(controller).__module__]
+        source_fields = {field.name for field in fields(module.SourceSet)}
+        placement_fields = {field.name for field in fields(module.Placement)}
         sources = {}
         for name, item in inputs.get('sources', {}).items():
             if not isinstance(name, str) or not isinstance(item, dict):
                 continue
-            source = dict(item)
+            source = {key: value for key, value in item.items() if key in source_fields}
             source['folder'] = Path(source['folder'])
             source['images'] = [Path(p) for p in _paths(source['images'])]
             if source.get('original_path'):
@@ -328,7 +295,8 @@ def _restore_collections(key, controller, inputs):
         placements = {}
         for name, item in inputs.get('placements', {}).items():
             if isinstance(item, dict) and item.get('source_id') in sources:
-                placements[name] = module.Placement(**item)
+                placements[name] = module.Placement(**{key: value for key, value in item.items()
+                                                       if key in placement_fields})
         controller.sources = sources
         controller.placements = placements
         controller.source_by_folder = {str(k): v for k, v in inputs.get('source_by_folder', {}).items()
@@ -347,11 +315,16 @@ def restore_inputs(key, controller, state):
     """Apply data without launching jobs; return recoverable-field warnings."""
     if not isinstance(state, dict):
         return []
-    if key in ('ir_feedback', 'recoater', 'vld4', 'sem'):
+    if not supports_tool_state(key, state):
+        return [f'{key}: 이 버전에서 읽을 수 없는 입력 설정입니다.']
+    state = upgrade_tool_state(key, state)
+    schema = INPUT_SCHEMAS.get(key)
+    if schema is not None and schema.native:
         controller.restore_input_state(state.get('inputs', {}))
         return []
     warnings = []
-    variables = _variables(controller)
+    invalid = {}
+    variables = _bound_controls(key, controller, 'variables', tk.Variable, _variables)
     saved = state.get('variables', {})
     if isinstance(saved, dict):
         with _without_variable_traces(variables.values()):
@@ -361,11 +334,13 @@ def restore_inputs(key, controller, state):
                     continue
                 if not _numeric_variable_valid(variable, value):
                     warnings.append(name + ': 숫자 입력이 올바르지 않아 기본값을 사용했습니다.')
+                    invalid[name] = str(value)
                     continue
                 variable.set(value)
     entries = state.get('entries', {})
     if isinstance(entries, dict):
-        for name, widget in _input_widgets(controller).items():
+        bindings = _bound_controls(key, controller, 'entries', tk.Misc, _input_widgets)
+        for name, widget in bindings.items():
             value = entries.get(name)
             if isinstance(value, str):
                 try:
@@ -395,4 +370,7 @@ def restore_inputs(key, controller, state):
             # A partially entered numeric StringVar is still restored exactly;
             # the normal Run validation will explain it when the user proceeds.
             pass
+    # Preserve the raw input for a later save while keeping the startup view
+    # safe for callbacks that read a typed Tk variable.
+    controller._suite_invalid_inputs = {name: (value, _raw(variables[name])) for name, value in invalid.items()}
     return warnings

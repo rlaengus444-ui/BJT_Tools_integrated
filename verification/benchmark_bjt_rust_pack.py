@@ -20,23 +20,25 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "suite/tests"))
-from bjt_kernel_support import load_definitions, load_embedded_definitions
+from bjt_kernel_support import load_stl_definitions, load_stl_writer, model_source_files, stl_source
 from benchmark_bjt_rust_edges import OperationRSS, file_sha, CORNERS, FACES
 
 
 def load_writer(source, backend):
-    core = load_embedded_definitions(source, "_RECON_CORE_B64", ["CancelledError", "check_cancel", "BinarySTLWriter"],
-                                      {"np": np, "Path": Path, "os": os, "struct": struct})
+    core = load_stl_writer(source, {"np": np, "Path": Path, "os": os, "struct": struct})
     names = ["_AIO_FAST_EXACT_RECORD_DTYPE", "_aio_fast_writer_check_limit", "_aio_fast_write_triangle_soup"]
-    if backend == "rust":
+    has_grid_writer = "def _bjt_write_grid_triangle_soup(" in stl_source(source).read_text(encoding="utf-8")
+    if backend == "rust" or has_grid_writer:
         names += ["_bjt_native_edge_backend", "_bjt_write_grid_triangle_soup"]
-    namespace = load_definitions(source, names, {"np": np, "Path": Path, "__file__": str(source),
+    namespace = load_stl_definitions(source, names, {"np": np, "Path": Path, "__file__": str(source),
                                  "recon_core": SimpleNamespace(check_cancel=core["check_cancel"])})
     if backend == "rust":
         native = namespace["_bjt_native_edge_backend"]("rust")
         if not native.can_pack_grid:
             raise RuntimeError("frozen library lacks triangle packing")
         return core["BinarySTLWriter"], namespace["_bjt_write_grid_triangle_soup"], native
+    if has_grid_writer:
+        return core["BinarySTLWriter"], namespace["_bjt_write_grid_triangle_soup"], None
     # Compile the actual pre-Rust class's xyz mapping/write statements, rather
     # than copying a competing numerical implementation into the benchmark.
     tree = ast.parse(source.read_text(encoding="utf-8"))
@@ -138,6 +140,8 @@ def main():
         if metadata.is_file():
             copies["candidate/native/bjt_mesh_native.build.json"] = metadata
         artifacts = {}
+        for side, source in (("baseline", args.baseline_source), ("candidate", args.source)):
+            copies.update({f"{side}/bjt_model/{path.name}": path for path in model_source_files(source)})
         for relative, original in copies.items():
             data = original.read_bytes()
             target = snapshot / relative

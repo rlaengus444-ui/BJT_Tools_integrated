@@ -3,6 +3,7 @@
 import cv2
 import numpy as np
 
+from semkit.orientation import refine_upper
 from semkit.shading import encode_field, refine_profile, shading_model
 
 
@@ -201,6 +202,37 @@ def _supported_drift(samples):
     return fit
 
 
+def _intermediate_drift(raw, samples, check):
+    """Check if sparse grains in small tiles have biased a strong common gradient.
+
+    Fitting extra models to unstructured tiles can create spurious corrections.
+    First require substantial parallel slopes in the *unfiltered* small tiles.
+    On a denser layout than the coarse reference, keep the same independent
+    spatial tests as the primary estimate, with an extra upper-band check.
+    """
+    scale = min(raw.shape)
+    if scale < 10 * 48:
+        return
+    values, x, _ = samples
+    levels = np.linalg.lstsq(x, values[:, [0, 2]], rcond=None)[0]
+    gap = levels[0, 1] - levels[0, 0]
+    if levels[0, 0] <= 5 or gap < 5 or min(np.linalg.norm(levels[1:], axis=0)) < 0.55 * gap:
+        return
+    slopes = levels[1:] / levels[0]
+    magnitude = np.linalg.norm(slopes[:, 0])
+    if np.linalg.norm(slopes[:, 1] - slopes[:, 0]) > 0.30 * magnitude:
+        return
+    check()
+    # Geometric midpoint between the ten- and five-row/column tests.
+    result = _supported_drift(field_samples(raw, cell=scale // 7, modal=True))
+    if not result or result[2][1] > 0.55:
+        return
+    disagreement = np.linalg.norm(slopes - result[0][:, None], axis=0)
+    if disagreement[0] > 0.20 * magnitude or disagreement[1] > 0.30 * magnitude:
+        return
+    return result
+
+
 def _coarse_bands(raw, samples, check, *, modal=False):
     """For sparse Si, confirm drift on a second layout, then use only the common gain."""
     scale = min(raw.shape)
@@ -216,11 +248,14 @@ def _coarse_bands(raw, samples, check, *, modal=False):
         check()
         samples = field_samples(raw, modal=True)
     first = _supported_drift(samples)
+    intermediate = first is None and modal
+    if intermediate:
+        first = _intermediate_drift(raw, samples, check)
     if not first:
         return
     check()
     other = _supported_drift(field_samples(raw, cell=scale // 5, modal=modal))
-    if not other or other[2][1] > 0.68:
+    if not other or other[2][1] > (0.55 if intermediate else 0.68):
         return
     slope, levels, _, delta, initial = first
     if np.linalg.norm(slope - other[0]) > 0.18 * np.linalg.norm(slope):
@@ -236,7 +271,7 @@ def _coarse_bands(raw, samples, check, *, modal=False):
         after=float(delta.mean()),
         coarse=True,
         modal=modal,
-        reason="두 구역 크기에서 공통 밝기 변화 확인",
+        reason="세 구역 크기에서 공통 밝기 변화 확인" if intermediate else "두 구역 크기에서 공통 밝기 변화 확인",
     )
 
 
@@ -690,13 +725,8 @@ def _spatial_render(a, sigma, shift, fit, check):
 
 def _noisy_review(a, proposal, check):
     """Only for held, noise-dominated frames lacking both outer peaks."""
-    z, (lo, hi), info = proposal
+    _, (_, hi), info = proposal
     sigma, mid, edge = info["sigma"], info["mid"], info["edge"]
-    floor = int(z.min())
-    if lo <= floor:
-        # No supported dark pixels yet. The comparison is strictly < lo.
-        # Keep it empty unless real dark interiors are corroborated below.
-        proposal = z, (floor, hi), dict(info, empty_dark=True)
     check()
     radius = 2.3
     pilot = cv2.GaussianBlur(a.astype("f"), (0, 0), radius)
@@ -721,7 +751,7 @@ def _noisy_review(a, proposal, check):
     new_lo = int(np.floor((middle + dark) * 0.5 + shift)) + 1
     if not int(trial.min()) < new_lo < hi <= int(trial.max()):
         return proposal
-    return trial, (new_lo, hi), dict(info, dark=dark, faint=True, spatial_fit=fit)
+    return trial, (new_lo, hi), dict(info, dark=dark, faint=True, spatial_fit=fit, empty_dark=False)
 
 
 def provisional(a, sigma, check, *, review=False):
@@ -764,7 +794,7 @@ def provisional(a, sigma, check, *, review=False):
     return revised if revised is not None else proposal
 
 
-def _estimate_bands(a, sigma, check, ps, *, review, sparse_peak=False):
+def _estimate_bands(a, sigma, check, ps, *, review, sparse_peak=False, core_cells=None):
     g, h, pk, m, b, has_high = ps
     gap = b - m
     if not has_high:
@@ -779,8 +809,20 @@ def _estimate_bands(a, sigma, check, ps, *, review, sparse_peak=False):
     h4, w4 = d.shape[0] // 4, d.shape[1] // 4
     d = d[: h4 * 4, : w4 * 4].reshape(4, h4, 4, w4)
     hit = np.minimum(*[(abs(d - k) < 0.27 * gap).mean(axis=(1, 3)) for k in (m, b)])
-    if np.count_nonzero(hit > 0.027) < 6:
-        return
+    if core_cells is None:
+        if np.count_nonzero(hit > 0.027) < 6:
+            return
+    else:
+        # A small population cannot reliably occupy a fixed fraction of six
+        # tiles. Require distinct, supported interiors in three cells with
+        # transitions to the middle level and span both axes of the field.
+        present = core_cells & (hit > 0)
+        if (
+            present.sum() < 3
+            or np.count_nonzero(present.any(axis=0)) < 2
+            or np.count_nonzero(present.any(axis=1)) < 2
+        ):
+            return
     check()
     v = stable_floats(a, sigma, sigma / gap)
     check()
@@ -816,7 +858,30 @@ def _estimate_bands(a, sigma, check, ps, *, review, sparse_peak=False):
         adjustment = 0
     if not lo < hi < 256 or m < 2:
         return
+    upper_fit = None
+    if (
+        review
+        and has_high
+        and not sparse_peak
+        and not adjustment
+        and dark is not None
+        and n >= 128
+        and 0.55 <= sigma / gap <= 1.2
+        and abs(target - midcut) <= 0.10 * gap
+        and m - 0.5 * gap + shift >= lo
+    ):
+        # Only for independently supported, noise-limited upper levels. Keep
+        # the entire dark region outside the cross-fade, including rounding.
+        upper_fit = (float(m), float(b), float(target))
+        refine_upper(a, v, upper_fit, sigma, check)
     z = np.clip(np.rint(v + shift), 0, 255).astype("B")
+    # With no independent dark mode, a cut below the observed minimum
+    # cannot classify any C. Display the floor and flag the ambiguity.
+    # The dark comparison is strict (<), so this creates no dark pixels.
+    floor = int(z.min()) if review and dark is None else None
+    empty_dark = floor is not None and lo <= floor < hi
+    if empty_dark:
+        lo = floor
     check()
     return (
         z,
@@ -829,8 +894,10 @@ def _estimate_bands(a, sigma, check, ps, *, review, sparse_peak=False):
             dark=None if dark is None else float(dark),
             peak=bool(has_high),
             sparse_peak=sparse_peak,
+            empty_dark=empty_dark,
             faint=faint,
             upper_step=adjustment,
+            upper_fit=upper_fit,
             shift=float(shift),
             sigma=float(sigma),
             ratio=float(sigma / gap),
@@ -868,6 +935,94 @@ def _shoulder_cut(v, mid, high):
     # the local mode weights toward equality, and cap their influence.
     correction = variance * np.log((1 - prior) / prior) / (3 * (b - a))
     return float(0.5 * (a + b) + np.clip(correction, -0.05 * gap, 0.05 * gap))
+
+
+def sparse_review(a, base, sigma, check, *, residual=0.0):
+    """Recover a faint upper band only after both ordinary estimates have failed.
+
+    A dominant SiC-like population can span both cuts while sparse bright
+    interiors have no separate histogram maximum. Require the same minor
+    population in disjoint areas, then reuse the usual raw transition tests.
+    """
+    if base is None or sigma < 2 or a.size < 16384 or min(a.shape) < 96:
+        return
+    check()
+    pilot = cv2.GaussianBlur(a.astype(np.float32), (0, 0), 1.35)
+    hist = cv2.calcHist([pilot], [0], None, [256], [-0.5, 255.5]).ravel().astype(float)
+    h = cv2.GaussianBlur(hist[None, :], (0, 0), 0.8, borderType=cv2.BORDER_REPLICATE)[0]
+    peak = int(h.argmax())
+    if peak < 2 or peak >= 254:
+        return
+    # A fixed denoising strength may leave most of the shot noise in the
+    # fallback image. Then even well-spaced cuts may split the same mode.
+    # Only waive the early return. Spatial coverage, multiple agreeing cores
+    # and transition checks below remain mandatory.
+    if base[0] < peak - 0.4 * sigma and base[1] > peak + 0.25 * sigma:
+        if residual < max(2, 0.5 * sigma):
+            return
+    denom = h[peak - 1] + h[peak + 1] - 2 * h[peak]
+    if denom >= 0:
+        return
+    mid = peak + 0.5 * (h[peak - 1] - h[peak + 1]) / denom
+    # Only when there is one narrow dominant level. Broad gradients,
+    # conventional two-phase scenes and isolated specular points fail here.
+    low, high = np.searchsorted(hist.cumsum(), [0.25 * a.size, 0.75 * a.size])
+    if max(high - mid, mid - low) > 0.35 * sigma:
+        return
+    check()
+    smooth = cv2.GaussianBlur(pilot, (0, 0), 1.7)
+    cores = cv2.erode(
+        np.uint8(smooth > mid + max(3.0, 0.55 * sigma)),
+        np.ones((5, 5), "B"),
+        borderType=cv2.BORDER_CONSTANT,
+        borderValue=0,
+    )
+    del smooth
+    minimum = max(64, 0.001 * a.size)
+    if cv2.countNonZero(cores) < minimum:
+        return
+    check()
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(cores, connectivity=8)
+    valid = stats[:, cv2.CC_STAT_AREA] >= 10
+    valid[0] = False
+    if np.count_nonzero(valid) < 3:
+        return
+    y, x = np.nonzero(valid[labels])
+    del labels
+    if len(y) < minimum:
+        return
+    # Bright grains may be distributed unevenly. Give each occupied cell
+    # one vote, then compare with the pixel-weighted center. A single large
+    # grain must not determine the level of the smaller, independent ones.
+    cell = 4 * (4 * y // a.shape[0]) + (4 * x // a.shape[1])
+    core_cells = np.bincount(cell, minlength=16).reshape(4, 4) >= 10
+    if np.count_nonzero(core_cells) < 3:
+        return
+    check()
+    levels = pilot[y, x]
+    centers = [np.median(levels[cell == i]) for i in np.flatnonzero(core_cells)]
+    center = float(np.median(centers))
+    gap = center - mid
+    if not max(4.0, 0.72 * sigma) <= gap <= 2.0 * sigma:
+        return
+    agree = np.abs(np.asarray(centers) - center) <= 0.15 * gap
+    if 3 * np.count_nonzero(agree) < 2 * len(centers) or abs(np.median(levels) - center) > 0.15 * gap:
+        return
+    check()
+    peaks = np.flatnonzero((h >= np.r_[-1.0, h[:-1]]) & (h > np.r_[h[1:], -1.0]))
+    candidate = _estimate_bands(
+        a,
+        sigma,
+        check,
+        (pilot, h, peaks, mid, mid + gap, True),
+        review=True,
+        sparse_peak=True,
+        core_cells=core_cells,
+    )
+    if candidate is not None:
+        info = candidate[2]
+        if info["edges"] >= 64 and abs(info["edge"] - mid - 0.5 * gap) <= 0.12 * gap:
+            return candidate
 
 
 def protect_sparse_bright(a, base, sigma, check):
@@ -912,8 +1067,14 @@ def unsupported_shadows(raw, z, cut, refs, sigma):
 def replay_provisional(a, params, check):
     check()
     sigma, ratio, shift, *fit = params
-    if fit:
+    # The older three-level fit stores dark, mid, high and cut. The
+    # directional upper fit stores only mid, high and cut.
+    if len(fit) == 4:
         return _spatial_render(a, sigma, shift, fit, check)
+    if len(fit) not in (0, 3):
+        raise ValueError("보류 영상 재현 조건이 올바르지 않습니다.")
     result = stable_floats(a, sigma, ratio)
+    if fit:
+        refine_upper(a, result, fit, sigma, check)
     check()
     return np.clip(np.rint(result + shift), 0, 255).astype("B")

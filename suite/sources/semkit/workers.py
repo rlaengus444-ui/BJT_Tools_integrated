@@ -133,9 +133,15 @@ def _review_best(item, refs, offset):
     notes = []
     if item.get("edge_contact"):
         notes.append(item["edge_contact"])
+    if item.get("peak_warning"):
+        notes.append(item["peak_warning"])
     if item.get("reference_source", "").startswith("고명도"):
         notes.append(item["reference_source"])
-    if info.get("aligned"):
+    if item.get("cross_unavailable"):
+        notes.append("원본 대조 불가")
+    if item.get("audit", {}).get("warning"):
+        notes.append(item["audit"]["warning"])
+    if info.get("aligned") and not info.get("corroborated"):
         notes.append(f"원본 대조 · {info.get('adjusted', 'Si')} 경계 보정")
     if info["applied"]:
         notes.append("미세 조직 복원")
@@ -146,10 +152,11 @@ def _review_best(item, refs, offset):
     elif item["balance"].get("reason") == "보정 시 명암 범위 초과":
         notes.append("명암 범위 초과")
     decision = item.get("decision", {})
-    if decision.get("reason") and (decision.get("moves") or decision["reason"].startswith("저대비")):
-        notes.append(decision["reason"])
-    elif item["reference_source"].startswith("저대비"):
-        notes.append("저대비")
+    if not info.get("corroborated"):
+        if decision.get("reason") and (decision.get("moves") or decision["reason"].startswith("저대비")):
+            notes.append(decision["reason"])
+        elif item["reference_source"].startswith("저대비"):
+            notes.append("저대비")
     warning = reference_warning(refs, info["bounds"], offset)
     if warning:
         notes.append(warning.removeprefix("검토 필요 · "))
@@ -199,6 +206,7 @@ class GroupMeasurement(NamedTuple):
     source_digest: bytes
     approved: bool = False
     calibration: str = ""
+    source_audit: dict | None = None
 
 
 def _measure_group_file(path, rect, settings, cancelled, progress):
@@ -251,16 +259,18 @@ def _measure_group_file(path, rect, settings, cancelled, progress):
             )
             meta = report_metadata(reports, winner)
             selection = (winner, meta, refs, offset)
-            blocked = winner == FALLBACK
+            blocked = winner == FALLBACK and meta.get("local_status", "hold") == "hold"
             record = meta.get("balance", {})
             calibration = batch_coefficients(record)
             report_source = meta.get("reference_source", "")
             balance = (
                 "꺼짐"
                 if not settings["balance"]
-                else "적용"
-                if record.get("applied")
-                else "미적용 · " + record.get("reason", "보정 불필요")
+                else (
+                    "적용"
+                    if record.get("applied")
+                    else "미적용 · " + record.get("reason", "보정 불필요")
+                )
             )
             if winner == FALLBACK:
                 deferred = meta
@@ -273,7 +283,13 @@ def _measure_group_file(path, rect, settings, cancelled, progress):
                     mode = "국소 잡음 보정 (보류)"
                     if meta["provisional"].get("ridge_pixels"):
                         mode += " · 미세 Si 복원"
-                review.append(meta.get("guidance") or "통과 후보 없음 · 노이즈만 감소")
+                if not blocked:
+                    mode = mode.replace("(보류)", "(교차 확인)")
+                if meta.get("local_status") != "ok":
+                    note = meta.get("guidance") or "통과 후보 없음 · 노이즈만 감소"
+                    if warning := meta.get("audit", {}).get("warning"):
+                        note += " · " + warning
+                    review.append(note)
             else:
                 item = reports[winner]
                 bounds = item["recovery"]["bounds"]
@@ -363,6 +379,7 @@ def _measure_group_file(path, rect, settings, cancelled, progress):
         bool(review) and not blocked,
         source_digest,
         calibration=calibration,
+        source_audit=selection[1].get("audit") if selection is not None else None,
     )
 
 

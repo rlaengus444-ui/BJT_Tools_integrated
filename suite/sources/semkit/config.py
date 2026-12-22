@@ -9,7 +9,7 @@ except (ImportError, OSError):
     TkinterDnD = None
 
 
-APP_TITLE = "SEM 이미지 분석 · 정밀 최적 분석  |  2026.12.16 수정 8 · 3차본"
+APP_TITLE = "SEM 이미지 분석 · 정밀 최적 분석  |  2026.12.20 수정 10 · 미량 C 대조"
 SUPPORTED_FILETYPES = [
     ("지원 이미지", "*.png *.jpg *.jpeg *.gif *.bmp *.tif *.tiff *.webp"),
     ("PNG", "*.png"),

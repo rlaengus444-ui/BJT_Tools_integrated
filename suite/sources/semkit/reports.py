@@ -36,6 +36,116 @@ def _dark_note(cell):
     cell.comment.height = 90
 
 
+def _write_carbon_comparison(book, entries):
+    """Export raw counts at the automatic cuts, separate from any later manual edits."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    entries = [(index, title, record, bounds) for index, title, record, bounds in entries if record]
+    if not entries:
+        return
+    grid = book.create_sheet("C 원본 대조")
+    grid.append(
+        [
+            "결과 행",
+            "파일 제목",
+            "C 자동 분율(%)",
+            "C 원본 대조(%)",
+            "절대 차이(%p)",
+            "상대 차이(%)",
+            "위치 일치 Dice(%)",
+            "대조 시 주의 사항",
+            "분석 픽셀",
+            "C 자동 픽셀",
+            "C 대조 픽셀",
+            "C 공통 픽셀",
+            "자동만 C",
+            "대조만 C",
+            "C 자동 경계",
+            "Si 자동 경계",
+            "Si·SiC 최대 차이(%p)",
+            "비교 조건",
+            "대조 C 중 자동 미검출(%)",
+            "자동 C 중 대조 미검출(%)",
+        ]
+    )
+    grid.freeze_panes = "C2"
+    grid.sheet_view.showGridLines = False
+    grid.row_dimensions[1].height = 32
+    for cell, width in zip(
+        grid[1],
+        (11, 43, 19, 20, 18, 17, 22, 46, 16, 17, 17, 16, 14, 14, 16, 16, 25, 47, 30, 30),
+        strict=True,
+    ):
+        cell.fill = PatternFill("solid", fgColor="155649")
+        cell.font = Font(color="FFFFFF", bold=True)
+        cell.alignment = Alignment(vertical="center", horizontal="center")
+        grid.column_dimensions[get_column_letter(cell.column)].width = width
+    _dark_note(grid["C1"])
+    from openpyxl.comments import Comment
+
+    for key, title, other in (("S1", "원본 대조", "자동 분석"), ("T1", "자동 분석", "원본 대조")):
+        grid[key].comment = Comment(
+            f"{title}에서 C로 분류한 위치 중 {other}에서 C로 분류하지 않은 비율입니다. "
+            "분모가 0이면 비워 둡니다. 두 추정 방법 사이의 차이이며 실제 검출 오류율은 아닙니다.",
+            "SEM 분석기",
+        )
+    column_count = grid.max_column
+    for output_row, (i, name, audit, applied) in enumerate(entries, 2):
+        n = audit["size"]
+        c = audit["measured"][0]
+        source = audit["reference"][0]
+        hit = audit["intersection"]
+        warning = audit["warning"]
+        pair = audit["bounds"]
+        note = "8비트 자동 경계 · 마스크 적용 전"
+        if applied and tuple(pair) != tuple(applied):
+            note = "경계 변경 전 대조값 · 저장된 분율과 다를 수 있음"
+        grid.append(
+            [
+                i,
+                name,
+                100 * c / n,
+                100 * source / n,
+                100 * abs(c - source) / n,
+                audit["relative"],
+                None if audit["dice"] is None else 100 * audit["dice"],
+                warning or None,
+                n,
+                c,
+                source,
+                hit,
+                c - hit,
+                source - hit,
+                *pair,
+                audit["si_delta"],
+                note,
+                100 * (source - hit) / source if source else None,
+                100 * (c - hit) / c if c else None,
+            ]
+        )
+        line = output_row
+        for cell in next(grid.iter_rows(min_row=line, max_row=line, max_col=column_count)):
+            if isinstance(cell.value, str):
+                cell.data_type = "s"
+            if cell.column in (3, 4, 5, 6, 7, 17, 19, 20):
+                cell.number_format = "0.0000"
+            if line % 2 == 0:
+                cell.fill = PatternFill("solid", fgColor="F0F7F5")
+        if warning:
+            grid.cell(line, 8).fill = PatternFill("solid", fgColor="FFEAC3")
+    grid.auto_filter.ref = grid.dimensions
+
+
+def _automatic_records(rows):
+    for i, row in enumerate(rows, 2):
+        selection = row.get("__selection")
+        if selection and selection[2]:
+            winner, reports, _ = selection
+            meta = report_metadata(reports, winner)
+            yield i, row["파일 제목"], meta.get("audit"), row.get("__input", ())[2:4]
+
+
 def phase_columns(rows, default):
     """Rows are in brightness order, even when users rename the phases between images."""
     names = {tuple(row.get("__names", default)) for row in rows}
@@ -98,7 +208,12 @@ def _blocked(row):
     return bool(
         row.get("__default_bounds")
         or row.get("__failed")
-        or (selection and selection[2] and selection[0] == FALLBACK)
+        or (
+            selection
+            and selection[2]
+            and selection[0] == FALLBACK
+            and report_metadata(selection[1], selection[0]).get("local_status", "hold") == "hold"
+        )
     )
 
 
@@ -359,11 +474,12 @@ class PercentReport:
                 first = report_metadata(reports, winner)
                 dec = first.get("decision", {})
                 status = dec.get("reason") or ("재평가 적용" if dec.get("moves") else "선택 유지")
+                local = "보류" if first.get("local_status", "hold") == "hold" else "국소 교차 확인"
                 audit.append(
                     [
                         num,
                         row["파일 제목"],
-                        "보류" if winner == FALLBACK else status,
+                        local if winner == FALLBACK else status,
                         dec.get("gap"),
                         first.get("noise_sigma"),
                         dec.get("primary", SHORT.get(winner)),
@@ -379,15 +495,17 @@ class PercentReport:
                 audit.cell(audit_index, 2).data_type = "s"
                 for k, meta in reports.items():
                     state = (
-                        "선택 보류"
+                        ("선택 보류" if local == "보류" else local)
                         if winner == FALLBACK
-                        else "선택"
-                        if winner == k
-                        else "제외"
-                        if meta["reason"]
-                        else "후보"
+                        else "선택" if winner == k else "제외" if meta["reason"] else "후보"
                     )
-                    status = "미리보기" if not used else "선택 보류" if winner == FALLBACK else "분석"
+                    status = (
+                        "미리보기"
+                        if not used
+                        else (
+                            ("선택 보류" if local == "보류" else local) if winner == FALLBACK else "분석"
+                        )
+                    )
                     parts = _score_contributions(meta)
                     scores.append(
                         [
@@ -420,11 +538,11 @@ class PercentReport:
                         tag = (
                             "제외"
                             if trial["reason"]
-                            else "선택"
-                            if preferred and winner == k
-                            else "방식별 최고"
-                            if preferred
-                            else "후보"
+                            else (
+                                "선택"
+                                if preferred and winner == k
+                                else "방식별 최고" if preferred else "후보"
+                            )
                         )
                         metrics = _score_contributions(trial)
                         grid.append(
@@ -603,6 +721,7 @@ class PercentReport:
                 if png is None:
                     raise ValueError("분석 결과 이미지가 없습니다.")
                 _attach_analysis_png(sheet, image_column_letter, row_index, png)
+        _write_carbon_comparison(workbook, _automatic_records(rows))
         commit_book(workbook, path, (r.get("__path") for r in rows))
 
 
@@ -821,8 +940,16 @@ class GroupReport:
         config.append(["고명도 보조 사용", opts.highlights])
         config.append(["미세 밝은 점 보정", s.get("gray_pairs", False)])
         config.append(["16비트 TIFF 분석 상한", s.get("tiff_limit") or "자동"])
-        config.append(["흐린 영상 미세 복원", opts.restore_details])
+        config.append(["미세 복원 · C 원본 확인", opts.restore_details])
         config.append(["집계 대상", summary.scope])
         config.append(["표준편차", "표본 표준편차 · 2장 미만은 공란"])
         _format_batch(sheet, [self.rows.get(i) for i in range(len(self.paths))], config)
+        _write_carbon_comparison(
+            book,
+            (
+                (i + 2, Path(p).name, getattr(row, "source_audit", None), getattr(row, "bounds", None))
+                for i, p in enumerate(self.paths)
+                if (row := self.rows.get(i)) is not None
+            ),
+        )
         commit_book(book, path, self.paths)

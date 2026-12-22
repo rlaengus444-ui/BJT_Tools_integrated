@@ -18,6 +18,7 @@ from bjt_kernel_support import load_definitions
 SUITE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUITE))
 SOURCE = SUITE / "sources" / "260914_BJT_model_to_lattice_STL_all_in_one.py"
+MODEL_PACKAGE = SUITE / "bjt_model"
 
 
 class ShellResourceTests(unittest.TestCase):
@@ -59,15 +60,18 @@ class ShellResourceTests(unittest.TestCase):
 class OutputSafetyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.kernel = load_definitions(SOURCE, [
+        stage = threading.local()
+        common = load_definitions(MODEL_PACKAGE / "common.py",
+                                  ["check_cancel", "CancelledError", "_bjt_timed"],
+                                  dict(_BJT_STAGE_LOCAL=stage, time=time))
+        cls.kernel = load_definitions(MODEL_PACKAGE / "pipeline.py", [
             "run_pipeline", "_bjt_unprofiled_pipeline", "_bjt_new_slice_folder",
-            "_bjt_output_plan", "_bjt_render_stl", "check_cancel", "CancelledError"
-        ], dict(Path=Path, os=os, tempfile=tempfile, json=json, time=time, struct=struct,
-                _BJT_STAGE_LOCAL=threading.local(), _AIO_LATTICE_ACCEL_DISABLED=False,
+            "_bjt_output_plan", "_bjt_render_stl",
+        ], dict(Path=Path, os=os, tempfile=tempfile, json=json, struct=struct,
                 _bjt_environment_report=lambda: dict(python_bits=64, logical_cpus=1, available_ram_bytes=1),
                 format_bytes=str, format_seconds=str, APP_NAME="BJT", APP_VERSION="test",
                 StageLogger=Mock(), validate_pipeline=Mock(), copy_or_link_images=Mock(),
-                recon_core=SimpleNamespace(Params=SimpleNamespace)))
+                recon_core=SimpleNamespace(Params=SimpleNamespace), **common))
         cls.payload = bytes(80) + b"\x01\0\0\0" + bytes(50)
 
     def setUp(self):
@@ -88,7 +92,8 @@ class OutputSafetyTests(unittest.TestCase):
         self.verify = Mock(return_value=dict(triangles=1, bytes=134, degenerate_triangles=0,
                                               bounds_min=[], bounds_max=[], extents=[]))
         self.kernel.update(slice_model_to_images=Mock(),
-                           lattice_core=SimpleNamespace(Params=SimpleNamespace, run_conversion=Mock()),
+                           lattice_core=SimpleNamespace(Params=SimpleNamespace, run_conversion=Mock(),
+                                                        acceleration_fallback_reason=lambda: None),
                            _aio_v37_final_fast_verify=self.verify)
         self.kernel["recon_core"].reconstruct_streaming = self.render
 

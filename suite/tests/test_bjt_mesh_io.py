@@ -12,24 +12,25 @@ from unittest.mock import patch
 
 import numpy as np
 
-from bjt_kernel_support import load_definitions, load_embedded_definitions
+from bjt_kernel_support import load_definitions
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "sources" / "260914_BJT_model_to_lattice_STL_all_in_one.py"
+SOURCE = Path(__file__).resolve().parents[1] / "bjt_model" / "stl.py"
+CANCEL = load_definitions(SOURCE.with_name("common.py"), ["CancelledError", "check_cancel"])
 NAMES = [
-    "CancelledError", "check_cancel", "_AIO_FAST_EXACT_RECORD_DTYPE",
+    "_AIO_FAST_EXACT_RECORD_DTYPE",
     "_aio_fast_writer_check_limit", "_aio_fast_write_triangle_soup",
     "_BJT_EDGE_DTYPE", "_BJT_EDGE_FIELDS", "_bjt_edges_and_buckets",
     "_bjt_edge_counts", "_bjt_native_edge_backend", "_bjt_verify_edges", "_bjt_write_grid_triangle_soup",
 ]
 KERNEL = load_definitions(SOURCE, NAMES, {
     "np": np, "Path": Path, "tempfile": tempfile, "shutil": shutil, "__file__": str(SOURCE),
-    "format_bytes": str,
+    "format_bytes": str, **CANCEL,
 })
-CORE = load_embedded_definitions(SOURCE, "_RECON_CORE_B64", ["CancelledError", "check_cancel", "BinarySTLWriter"], {
+CORE = load_definitions(SOURCE, ["CancelledError", "check_writer_cancel", "BinarySTLWriter"], {
     "np": np, "Path": Path, "struct": struct, "os": os,
 })
-KERNEL["recon_core"] = SimpleNamespace(check_cancel=CORE["check_cancel"])
+KERNEL["check_writer_cancel"] = CORE["check_writer_cancel"]
 WRITER = CORE["BinarySTLWriter"]
 if os.environ.get("BJT_TEST_NATIVE_NUMBA") == "1":
     from numba import njit
@@ -175,21 +176,21 @@ class TriangleSoupWriterTests(unittest.TestCase):
         writer = WRITER(self.path)
         event = threading.Event()
         checks = []
-        original = KERNEL["recon_core"]
+        original = KERNEL["check_writer_cancel"]
 
         def cancel_after_one_chunk(cancel_event):
             checks.append(True)
             if len(checks) == 2:
                 cancel_event.set()
-            CORE["check_cancel"](cancel_event)
+            original(cancel_event)
 
-        KERNEL["recon_core"] = SimpleNamespace(check_cancel=cancel_after_one_chunk)
+        KERNEL["check_writer_cancel"] = cancel_after_one_chunk
         try:
             with self.assertRaises(CORE["CancelledError"]):
                 KERNEL["_aio_fast_write_triangle_soup"](writer, self.triangles, cancel_event=event, chunk_size=2)
             self.assertEqual(writer.tri_count, 0)
         finally:
-            KERNEL["recon_core"] = original
+            KERNEL["check_writer_cancel"] = original
             writer.close(False)
         self.assertEqual(len(checks), 2)
         self.assertFalse(writer.temp_path.exists())

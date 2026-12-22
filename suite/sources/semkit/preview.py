@@ -60,17 +60,17 @@ class PreviewControls:
         return BoundaryOptions(
             dark_rise=bool(self.dark_rise_boundary_correction_var.get()),
             isolated=isolated,
-            bright_radius=max(
-                0, min(30, self._safe_int_from_var(self.bright_isolated_correction_radius_var, 5))
-            )
-            if isolated
-            else 5,
+            bright_radius=(
+                max(0, min(30, self._safe_int_from_var(self.bright_isolated_correction_radius_var, 5)))
+                if isolated
+                else 5
+            ),
             second=second,
             white=second and bool(self.white_mask_var.get()),
             gray=gray,
-            gray_radius=max(1, min(20, self._safe_int_from_var(self.gray_mask_radius_var, 3)))
-            if gray
-            else 3,
+            gray_radius=(
+                max(1, min(20, self._safe_int_from_var(self.gray_mask_radius_var, 3))) if gray else 3
+            ),
             gray_pairs=bool(gray and self.gray_pairs_var.get()),
             restore_details=bool(self.restore_details_var.get()),
             highlights=bool(
@@ -90,18 +90,25 @@ class PreviewControls:
 
     def _recovery_state(self):
         record = self._recovery_record()
-        if not record:
+        carbon = report_metadata(self._reports, self._winner).get("carbon")
+        if not record and not carbon:
             return "해당 없음"
         if not self._processing_used:
             return "미리보기만"
+        if carbon:
+            return "복원 및 C 확인" if record and record["applied"] else "C 원본 확인"
         return "복원 적용" if record["applied"] else "복원 생략"
 
     def _recovery_summary(self):
         record = self._recovery_record()
+        carbon = report_metadata(self._reports, self._winner).get("carbon")
+        change = f"C +{carbon['added']:,} / −{carbon['removed']:,}픽셀" if carbon else ""
         if not record:
-            return ""
+            return change
         width = record["width"]
         desc = f"경계 폭 {width:.2f}px" if width is not None else record["reason"]
+        if change:
+            desc += " · " + change
         if record.get("ridge_only"):
             return desc + " · 미세 Si 복원"
         return desc + (" · C·Si 복원" if record["applied"] else " · 복원 생략")
@@ -132,14 +139,29 @@ class PreviewControls:
             return "전처리는 미리보기에만 적용됩니다. 원본으로 측정합니다."
         if self._balance_state() == "미리보기만":
             return "보정은 미리보기에만 적용됩니다. 측정에는 원본 경계를 사용합니다."
-        if self._processing_used and (note := self._reports.get(self._winner, {}).get("edge_contact")):
-            return "검토 필요 · " + note
+        if self._processing_used:
+            item = self._reports.get(self._winner, {})
+            if note := item.get("edge_contact") or item.get("peak_warning"):
+                return "검토 필요 · " + note
         reference = self._reports.get(self._winner, {}).get("reference_source", "")
         if reference.startswith("고명도"):
             return "검토 필요 · " + reference
+        meta = report_metadata(self._reports, self._winner)
+        audit = meta.get("audit", {})
+        if self._processing_used and meta.get("cross_unavailable"):
+            return "검토 필요 · 원본 대조 불가"
         if self._winner == FALLBACK:
-            guidance = report_metadata(self._reports, self._winner).get("guidance", "")
-            return "검토 필요 · " + (guidance or "통과한 후보가 없어 노이즈만 줄였습니다.")
+            if meta.get("local_status") == "ok":
+                try:
+                    if self._get_threshold_values() == audit["bounds"]:
+                        return "국소 교차 확인 · C 위치와 분율은 평가 상세에서 확인하세요."
+                except (KeyError, ValueError, TypeError):
+                    pass
+                return "검토 필요 · 자동 경계 변경 후에는 교차 확인 결과를 사용할 수 없습니다."
+            guidance = meta.get("guidance") or "통과한 후보가 없어 노이즈만 줄였습니다."
+            if audit.get("warning"):
+                guidance += " · " + audit["warning"]
+            return "검토 필요 · " + guidance
         try:
             bounds = self._get_threshold_values()
         except (ValueError, TypeError):
@@ -148,7 +170,12 @@ class PreviewControls:
         if warning.startswith("검토 필요"):
             return warning
         record = self._recovery_record()
+        checked = bool(record and record.get("corroborated") and bounds == record.get("bounds"))
         if self._processing_used and record:
+            if (audit or meta.get("carbon")) and bounds != record["bounds"]:
+                return "검토 필요 · 수동 경계로 측정합니다. 원본 대조 수치는 자동 경계 기준입니다."
+            if audit.get("warning"):
+                return "검토 필요 · " + audit["warning"] + " · 원본과 분석사진을 비교하세요."
             if record["applied"]:
                 manual = bounds != record["bounds"]
                 return (
@@ -156,22 +183,24 @@ class PreviewControls:
                     if manual
                     else "검토 필요 · 평가 상세에서 C·Si 복원 전후 분율을 확인하세요."
                 )
-            if record.get("aligned"):
+            if record.get("aligned") and not checked:
                 name = record.get("adjusted", "Si")
                 return f"검토 필요 · 원본 대조 후 {name} 경계를 조정했습니다. 두 화면을 비교하세요."
             if record.get("reason") == "흐림 감지 · 미세 복원 꺼짐":
                 return "검토 필요 · " + record["reason"]
             if record["width"] is None:
                 return "검토 필요 · " + record["reason"] + " · 복원 생략"
-        if self._processing_used:
+        if self._processing_used and not checked:
             decision = self._reports.get(self._winner, {}).get("decision", {})
             if decision.get("reason") and (
                 decision.get("moves") or decision["reason"].startswith("저대비")
             ):
                 return "검토 필요 · " + decision["reason"] + ". 평가 상세와 원본을 확인하세요."
-        if self._processing_used and self._reports.get(self._winner, {}).get(
-            "reference_source", ""
-        ).startswith("저대비"):
+        if (
+            self._processing_used
+            and not checked
+            and self._reports.get(self._winner, {}).get("reference_source", "").startswith("저대비")
+        ):
             return "검토 필요 · 저대비 보조 기준 사용. 미세 조직과 표면 자국을 확인하세요."
         if self._processing_used and self._balance_record().get("reason") == "보정 시 명암 범위 초과":
             return "검토 필요 · 명암 범위 초과 후 보정 실패. 원본 영역으로 비교했습니다."
@@ -179,6 +208,8 @@ class PreviewControls:
             return "검토 필요 · 위치별 밝기 보정 후 상 경계를 확인하세요."
         if warning:
             return warning
+        if checked:
+            return "원본을 두 영역으로 나눠 세 상의 밝기와 경계 안정성을 확인했습니다."
         return "세 후보의 대표 밝기가 각각의 분류 구간에 들어갑니다."
 
     def _update_phase_text(self):
@@ -230,9 +261,13 @@ class PreviewControls:
         self._restore_check.configure(state="normal" if enabled and kind == BEST else "disabled")
         if hasattr(self, "_highlight_check"):
             self._highlight_check.configure(state="normal" if enabled and kind == BEST else "disabled")
-        levels = GUIDE_LEVELS if kind == GUIDED else BILATERAL_LEVELS if kind == BILATERAL else NLM_LEVELS
+        levels = (
+            GUIDE_LEVELS if kind == GUIDED else BILATERAL_LEVELS if kind == BILATERAL else NLM_LEVELS
+        )
         self._pass_combo.configure(state="readonly" if enabled and kind == GUIDED else "disabled")
-        self._h_combo.configure(values=tuple(map(str, levels)), state="readonly" if manual else "disabled")
+        self._h_combo.configure(
+            values=tuple(map(str, levels)), state="readonly" if manual else "disabled"
+        )
         self._boost_combo.configure(state="readonly" if manual else "disabled")
         if kind != self._last_kind:
             if self._last_kind in SHORT:
@@ -350,13 +385,18 @@ class PreviewControls:
                     "GuidedEpsilon",
                     str(
                         _guided_epsilon(
-                            self._reports[GUIDED]["noise_sigma"] if self._reports else self._manual_sigma,
+                            (
+                                self._reports[GUIDED]["noise_sigma"]
+                                if self._reports
+                                else self._manual_sigma
+                            ),
                             actual,
                         )
                     ),
                 )
             elif kind == FALLBACK:
                 metadata.add_itxt("Provisional", json.dumps(info["provisional"], ensure_ascii=False))
+                metadata.add_text("LocalStatus", info.get("local_status", "hold"))
             else:
                 metadata.add_text("Bilateral_sigmaColor" if kind == BILATERAL else "NLM_h", str(actual))
             metadata.add_itxt("PhaseReferences", self._ref_info())
@@ -502,12 +542,15 @@ class PreviewControls:
             state.first,
             state.thresholds,
             input_label=(
-                "복원 후"
-                if self._recovery_record() and self._recovery_record().get("applied")
-                else "전처리 후"
-            )
-            if self._processing_used
-            else "원본",
+                (
+                    "복원 후"
+                    if (self._recovery_record() or {}).get("applied")
+                    or report_metadata(self._reports, self._winner).get("carbon")
+                    else "전처리 후"
+                )
+                if self._processing_used
+                else "원본"
+            ),
         )
         if state.thresholds is not None:
             lo, hi = state.thresholds
@@ -544,15 +587,24 @@ class PreviewControls:
         return (float if kind == GUIDED else int)(self._noise_var.get())
 
     def _actual_passes(self):
-        return self._reports[GUIDED]["iterations"] if self._winner == GUIDED else int(self._pass_var.get())
+        return (
+            self._reports[GUIDED]["iterations"] if self._winner == GUIDED else int(self._pass_var.get())
+        )
 
     def _applied_name(self):
         kind, strength, amount = self._actual_parameters()
         if self._winner == FALLBACK:
             if kind == FALLBACK:
                 evidence = report_metadata(self._reports, self._winner)["provisional"]
-                return "선택 보류 · 국소 잡음 보정" + (
-                    " · 미세 Si 복원" if evidence.get("ridge_pixels") else ""
+                prefix = (
+                    "국소 교차 확인"
+                    if report_metadata(self._reports, self._winner).get("local_status", "hold") != "hold"
+                    else FALLBACK
+                )
+                return (
+                    prefix
+                    + " · 국소 잡음 보정"
+                    + (" · 미세 Si 복원" if evidence.get("ridge_pixels") else "")
                 )
             return FALLBACK + " · 유사 패턴 평균 (h=8, 선명화 0)"
         prefix = "정밀 · " if self._winner else ""
@@ -576,9 +628,11 @@ class PreviewControls:
             return
         edges = any(r.get("boundary") for r in self._reports.values())
         lines = [
-            "분리도 25 · 균일도 15 · 선명도 10 · 형상 20 · 안정성 10 · C–SiC 15 · SiC–Si 5"
-            if edges
-            else "분리도 30점 · 균일도 20점 · 선명도 20점 · 형상 20점 · 안정성 10점",
+            (
+                "분리도 25 · 균일도 15 · 선명도 10 · 형상 20 · 안정성 10 · C–SiC 15 · SiC–Si 5"
+                if edges
+                else "분리도 30점 · 균일도 20점 · 선명도 20점 · 형상 20점 · 안정성 10점"
+            ),
             "기존 자동 경계로 평가합니다. 점수는 성분 분석 정확도가 아닙니다.",
         ]
         if edges:
@@ -599,26 +653,59 @@ class PreviewControls:
                         f"잡음 추정값 {item['noise_sigma']:.2f}   정규화 계수 ε {item['epsilon']:.2f}"
                     )
             if item.get("parts"):
-                lines.append("  /  ".join(f"{v:.2f}" for v in _score_contributions(item) if v is not None))
+                lines.append(
+                    "  /  ".join(f"{v:.2f}" for v in _score_contributions(item) if v is not None)
+                )
             if item["reason"]:
                 lines.append("제외 · " + item["reason"])
         lines.append("\n전체 조합은 엑셀의 ‘강도별 평가’ 시트에서 확인하세요.")
         counters = report_metadata(self._reports, self._winner)
-        lines.append(f"밝기 기준  {counters['reference_source']}")
+        lines.append(
+            "밝기 기준  "
+            + counters["reference_source"].replace(
+                " · 원본 대조 · 자동 경계 C", "\n원본 대조 · 자동 경계 C"
+            )
+        )
+        if counters.get("audit"):
+            lines.extend(
+                [
+                    "원본 대조 수치는 자동 경계 기준입니다. C 위치 일치는 두 영역이 겹치는 정도(Dice)입니다.",
+                    "상대 차이는 대조 C를 기준으로 계산합니다. 대조 C가 없으면 상대 차이를 계산하지 않습니다.",
+                ]
+            )
         if counters.get("edge_contact"):
             lines.append(counters["edge_contact"])
         if provisional := counters.get("provisional"):
             signal = "두 밝기 피크" if provisional["peak"] else "밝은 피크 불명확 · 주변 경계 이용"
-            lines.append(f"참고용 분류 · {signal} · 경계 표본 {provisional['edges']:,}개")
-            lines.append("기본 평균과 표준편차에서 제외합니다.")
+            if provisional.get("minority"):
+                lines.append("참고용 분류 · 반복되는 조직 내부를 대조했습니다. 상 배정을 확인하세요.")
+            else:
+                lines.append(f"국소 분류 · {signal} · 경계 표본 {provisional['edges']:,}개")
+            status = counters.get("local_status", "hold")
+            if status == "ok":
+                lines.append("원본 교차 확인 통과 · 자동 경계에서 기본 평균에 포함합니다.")
+            elif status == "review":
+                lines.append("원본을 확인하고 검토 승인 시 기본 평균에 포함할 수 있습니다.")
+            else:
+                lines.append("기본 평균과 표준편차에서 제외합니다.")
         if counters.get("recovery", {}).get("aligned"):
             info = counters["recovery"]
             for n, phase in enumerate(("C 후보", "Si")):
                 if info["base"][n] != info["bounds"][n]:
-                    lines.append(f"원본 경계 대조 · {phase} 경계 {info['base'][n]} → {info['bounds'][n]}")
+                    lines.append(
+                        f"원본 경계 대조 · {phase} 경계 {info['base'][n]} → {info['bounds'][n]}"
+                    )
+        if counters.get("peak_warning"):
+            lines.append(counters["peak_warning"])
         decision = counters.get("decision", {})
         if decision.get("reason"):
             lines.append(decision["reason"])
+        if decision.get("isolated"):
+            before, after = decision["isolated"]
+            support = min(decision["support"])
+            lines.append(
+                f"SiC·Si 고립점 {before:,} → {after:,}픽셀 · 변경 위치의 원본 이웃 지지율 {support:.1%} 이상"
+            )
         if decision.get("moves"):
             lines.append(
                 f"재평가 후보 {decision['alternate']} · 기본 자동 경계 기준(선택 보정·복원 전) C / SiC / Si 변화(%p) "
@@ -728,7 +815,9 @@ class PreviewControls:
         self._invalidate_analysis()
         self._preview_key = self._processed_frame = self._compare_base = self._refs = None
         self._winner, self._reports, self._offset = "", {}, 0
-        self._histogram_counts = self._histogram_base_valley_values = self._histogram_valley_values = None
+        self._histogram_counts = self._histogram_base_valley_values = self._histogram_valley_values = (
+            None
+        )
         self._selection_failed = self._processing_used = self._pending_manual = False
         self.image_data = self._source_frame
         self._mode_label = "계산 중"

@@ -96,22 +96,22 @@ class RustGridPackingTests(unittest.TestCase):
                 writer.close(False)
         writer = fixtures.WRITER(path)
         event = threading.Event()
-        original = fixtures.KERNEL["recon_core"]
+        original = fixtures.KERNEL["check_writer_cancel"]
         checks = []
 
         def check(cancel_event):
             checks.append(True)
             if len(checks) == 2:
                 cancel_event.set()
-            fixtures.CORE["check_cancel"](cancel_event)
+            original(cancel_event)
 
-        fixtures.KERNEL["recon_core"] = SimpleNamespace(check_cancel=check)
+        fixtures.KERNEL["check_writer_cancel"] = check
         try:
             with self.assertRaises(fixtures.CORE["CancelledError"]):
                 fixtures.KERNEL["_bjt_write_grid_triangle_soup"](writer, q, coord, cancel_event=event, chunk_size=2, backend="rust")
             self.assertEqual(writer.tri_count, 0)
         finally:
-            fixtures.KERNEL["recon_core"] = original
+            fixtures.KERNEL["check_writer_cancel"] = original
             writer.close(False)
         self.assertFalse(writer.temp_path.exists())
         self.assertEqual(path.read_bytes(), b"existing")

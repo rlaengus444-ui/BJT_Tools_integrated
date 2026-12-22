@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from suite_theme import COLORS
+from studio_activity import activity
 
 
 @dataclass
@@ -20,6 +21,9 @@ class Job:
     percent: float | None = None
     end: float | None = None
     idle_at: float | None = None
+    token: object = None
+    revision: int = 0
+    worker: object = None
 
     def elapsed(self, now):
         seconds = max(0, int((self.end or now) - self.start))
@@ -73,6 +77,11 @@ class Tasks:
     def event(self, key, state, detail, quiet=False):
         now = time.monotonic()
         row = self.active.get(key)
+        if row and state == '시작':
+            worker = activity(key, self.app.controllers.get(key)).identity
+            if row.idle_at is not None or (row.worker is not None and worker is not row.worker):
+                self.event(key, '종료', row.text, quiet=True)
+                row = None
         if not row:
             if quiet and state != '시작':
                 return
@@ -82,6 +91,7 @@ class Tasks:
             self.history.insert(0, row)
         row.text = ' '.join(str(detail).split())[:600]
         if state == '시작':
+            row.worker = activity(key, self.app.controllers.get(key)).identity
             self.ended.discard(key)
             row.idle_at = None
             row.status = '진행 중'
@@ -89,6 +99,8 @@ class Tasks:
             self.active.pop(key, None)
             self.ended.add(key)
             row.end = now
+            # A finished Future can own a full model and all numeric arrays.
+            row.worker = None
             row.status = state
             if state in ('완료','확인 필요'):
                 row.percent = 100.
@@ -99,6 +111,32 @@ class Tasks:
             self.history[:] = [r for i, r in enumerate(self.history) if i < 100 or r.end is None]
         self.refresh()
 
+        return row
+
+    def review_sem(self, token, revision, outcome, detail):
+        # Updating a completed run must not create another job or finish an
+        # unrelated save. Ignore delayed updates for expired/replaced rows.
+        row = next((r for r in self.history if r.key == 'sem' and r.token == token), None)
+        if row is None or row.end is None or row.revision >= revision:
+            return
+        row.status, row.text, row.revision = outcome, detail, revision
+        self.app.status.set('SEM · ' + outcome + ' · ' + detail[:110])
+        self.refresh()
+
+    def accumulation_sem(self, run, count, total):
+        # A running analysis or export keeps its own row and timing.
+        token = (run, 'accumulation')
+        row = next((r for r in self.history if r.key == 'sem' and r.token == token), None)
+        if not row:
+            self.serial += 1
+            now = time.monotonic()
+            row = Job(self.serial, 'sem', now, time.strftime('%H:%M:%S'), '', '', end=now, token=token)
+            self.history.insert(0, row)
+        row.text = f'누적 결과 · 기본 통계 {count}/{total}장'
+        row.status = ('완료' if count == total else '확인 필요') if total else '비움'
+        row.revision += 1
+        self.refresh()
+
     def _update_header(self):
         count = len(self.active)
         self.studio.jobs_button.configure(text='작업 관리자' + (f'  {count}' if count else ''))
@@ -106,15 +144,22 @@ class Tasks:
     def tick(self):
         now = time.monotonic()
         for key, ctl in tuple(self.app.controllers.items()):
-            if self.app.busy(key, ctl):
+            current = activity(key, ctl)
+            if current.busy:
+                row = self.active.get(key)
+                if row and (row.idle_at is not None or
+                            (row.worker is not None and current.identity is not row.worker)):
+                    self.event(key, '종료', row.text, quiet=True)
+                    self.ended.discard(key)
                 if key not in self.active and key not in self.ended:
-                    # Catch ancillary actions with no explicit completion signal.
-                    self.event(key, '시작', message_of(ctl) or self.app.specs[key]['label'])
+                    self.event(key, '시작', current.phase)
                 if key in self.active:
                     row = self.active[key]
                     row.idle_at = None
+                    row.worker = current.identity
                     row.percent = progress_of(ctl)
-                    row.text = message_of(ctl) or row.text
+                    text = message_of(ctl)
+                    row.text = current.phase + (' · ' + text if text else '')
             else:
                 self.ended.discard(key)
                 if row := self.active.get(key):
@@ -168,8 +213,11 @@ class Tasks:
         row = self._selected()
         self.detail.set((row.text or '작업 상태 대기') if row else '작업을 선택하면 상세 상태가 표시됩니다.')
         allowed = row and row.end is None and self.app.can_stop(row.key)
+        if allowed and row.worker is not None:
+            allowed = row.worker is activity(row.key, self.app.controllers.get(row.key)).identity
         self.stop_button.configure(state='normal' if allowed else 'disabled',
-                                   text='연결 해제' if row and row.key == 'ir_feedback' else '선택 작업 중단')
+                                   text='연결 해제' if row and row.key == 'ir_feedback' else
+                                   '재생 일시정지' if row and row.key == 'recoater' else '선택 작업 중단')
         self.open_button.configure(state='normal' if row else 'disabled')
 
     def _open(self, _=None):
@@ -180,9 +228,16 @@ class Tasks:
     def _stop(self):
         row = self._selected()
         if row and self.active.get(row.key) is row and self.app.can_stop(row.key):
-            self.app.stop_key(row.key)
+            current = activity(row.key, self.app.controllers.get(row.key))
+            if row.worker is not None and row.worker is not current.identity:
+                return
+            if not self.app.stop_key(row.key):
+                return
             if self.active.get(row.key) is row:
-                row.status = '중단 요청'
+                if current.action == 'pause':
+                    self.event(row.key, '일시정지', '그래프 재생 일시정지', quiet=True)
+                else:
+                    row.status = '중단 요청'
             self.refresh()
 
     def refresh(self):
@@ -196,7 +251,7 @@ class Tasks:
             values = (row.clock, self.app.specs[row.key]['label'], row.status, progress, row.elapsed(now), row.text)
             if iid not in prev:
                 self.tree.insert('', i, iid=iid, values=values)
-            elif row.end is None or self.tree.set(iid, 'state') != row.status:
+            elif row.end is None or self.tree.set(iid, 'state') != row.status or row.revision:
                 self.tree.item(iid, values=values)
             prev.discard(iid)
         if prev:

@@ -9,6 +9,7 @@ from tkinter import ttk
 
 import studio_profiles
 import studio_workflow as workflow
+from studio_activity import activity
 from studio_jobs import Tasks
 from studio_recent import Recent
 from suite_theme import COLORS as C
@@ -428,7 +429,19 @@ class Studio:
         return 'break'
 
     def mount(self, key, controller):
-        controller._task_event = lambda state, text: self._notify(key, self.job, state, text)
+        def emit(state, text):
+            # Bind messages posted off-thread to the run that posted them.
+            sender = None if threading.get_ident() == self.suite.ui_thread else threading.current_thread()
+            def deliver(tool):
+                if self.suite.controllers.get(tool) is not controller:
+                    return
+                if isinstance(sender, threading.Thread):
+                    current = activity(tool, controller).identity
+                    if isinstance(current, threading.Thread) and current is not sender:
+                        return
+                self.job(tool, state, text)
+            self._notify(key, deliver)
+        controller._task_event = emit
         controller._recent = lambda paths, role='source': self._notify(key, self.remember, paths, role)
         self.recent.observe(key, controller, init=True)
         if key in self.pending:

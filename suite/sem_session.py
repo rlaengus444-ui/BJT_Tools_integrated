@@ -64,17 +64,16 @@ detached = False
 
 
 class ResultStatus:
-    # A single frame may finish between two progress ticks. Compare immutable
-    # snapshots, not translated labels alone. A held row never counts as passed.
+    """Track analysis revisions separately from transient comparison and save work."""
+
     def __init__(self):
-        self.seq = 0
-        self.single = self.group = None
-        self.group_outcome = None
-        self.terminal = None
+        self.seq = self.analysis_id = self.revision = 0
+        self.single = self.group = self.stamp = self.terminal = None
+        self.kind = self.pending = self.outcome = None
+        self.included = self.total = 0
 
     @staticmethod
     def _message_outcome(status):
-        # Never classify a file name, path or row count as an error.
         label = status.partition(' · ')[0]
         if label == '저장 완료':
             return '완료'
@@ -91,30 +90,94 @@ class ResultStatus:
             self.single = None
         if busy:
             self.terminal = None
+            self.pending = ('save' if getattr(app, '_saving', False) or getattr(group, 'saving', False)
+                            else 'compare' if getattr(group, '_compare_stop', None) else 'analysis')
+            self.kind = self.pending
             return None
-        outcome = self._message_outcome(status)
-        if outcome:
+
+        previous, self.pending = self.pending, None
+        message = self._message_outcome(status)
+        # A fast save may finish between heartbeats. Never inspect the file name.
+        if message or previous == 'compare':
+            action = ('save' if status.startswith(('저장', '첨부 생성')) else
+                      'compare' if status.startswith(('사진 대조', '원본 대조')) else previous or 'analysis')
             if self.terminal != status:
                 self.seq += 1
-                self.terminal = status
-            return outcome
+                self.terminal, self.kind = status, action
+            return message or '완료'
         self.terminal = None
         if group and group.rows:
-            from semkit.reports import group_summary
-            if group.rows is not self.group:
-                self.seq += 1
+            # SEM sets summary exactly when an analysis or review changes its
+            # inclusion counts. Avoid scanning thousands of rows on idle ticks.
+            stamp = group.summary.get() if hasattr(group, 'summary') else tuple(
+                (i, getattr(r, 'approved', False)) for i, r in group.rows.items())
+            fresh = group.rows is not self.group
+            if fresh or self.stamp != stamp:
+                from semkit.reports import group_summary
                 self.group = group.rows
                 stats = group_summary(group.rows, len(group.paths))
-                self.group_outcome = ('오류' if stats.measured < len(group.paths) else
-                                      '확인 필요' if stats.count < stats.measured else '완료')
-            return self.group_outcome
+                self.included, self.total = stats.count, len(group.paths)
+                self.outcome = ('오류' if stats.measured < self.total else
+                                '확인 필요' if stats.count < stats.measured else '완료')
+                self._record(fresh, stamp)
+            return self.outcome
         if not group and app._snapshot:
             from semkit.reports import include_snapshot
-            if app._snapshot is not self.single:
-                self.seq += 1
+            fresh = self.single is not app._snapshot
+            stamp = include_snapshot(app._snapshot)
+            if fresh or self.stamp != stamp:
                 self.single = app._snapshot
-            return '완료' if include_snapshot(app._snapshot) else '확인 필요'
+                self.included, self.total = int(stamp), 1
+                self.outcome = '완료' if stamp else '확인 필요'
+                self._record(fresh, stamp)
+            return self.outcome
         return None
+
+    def _record(self, fresh, stamp):
+        self.stamp = stamp
+        self.seq += 1
+        if fresh:
+            self.analysis_id = self.seq
+            self.revision = 0
+            self.kind = 'analysis'
+        else:
+            self.revision += 1
+            self.kind = 'review'
+
+
+class StudioSignals:
+    """Capture UI transitions synchronously, including jobs shorter than one heartbeat."""
+
+    _studio_snapshot = None
+    _studio_totals = None
+
+    def connect_studio(self, snapshot, totals):
+        self._studio_snapshot, self._studio_totals = snapshot, totals
+        self.status_var.trace_add('write', self._status_changed)
+
+    def _status_changed(self, *_):
+        if self._studio_snapshot and not self._closing:
+            self._studio_snapshot()
+
+    def load_images(self, paths):
+        old = self._group_dialog
+        super().load_images(paths)
+        group = self._group_dialog
+        if group and group is not old:
+            status = group.status
+            trace = status.trace_add('write', self._status_changed)
+
+            def release(event):
+                if event.widget is group.window:
+                    status.trace_remove('write', trace)
+            group.window.bind('<Destroy>', release, add='+')
+
+    def refresh_batch_tree(self):
+        super().refresh_batch_tree()
+        if self._studio_totals:
+            from semkit.reports import snapshot_summary
+            stats = snapshot_summary(self.batch_results)
+            self._studio_totals(stats.count, stats.total)
 
 
 def run():
@@ -129,7 +192,10 @@ def run():
     root = TkinterDnD.Tk() if TkinterDnD else tk.Tk()
     root.withdraw()
     collect_closed_dialogs(root)
-    app = ColorAreaAnalyzerApp(root, settings_dir=None)
+    class StudioAnalyzer(StudioSignals, ColorAreaAnalyzerApp):
+        pass
+
+    app = StudioAnalyzer(root, settings_dir=None)
     _sem_help_menu(root)
     _sem_restore_hooks(root, app)
     events = queue.SimpleQueue()
@@ -164,7 +230,7 @@ def run():
 
     root.report_callback_exception = report
 
-    def snapshot():
+    def snapshot(*, transition=False):
         nonlocal previous, prev_paths
         group = app._group_dialog
         paths = group.paths if group else app.image_path
@@ -175,9 +241,18 @@ def run():
         busy = (app.is_busy or app._saving or bool(group and group.busy)
                 or any(not j.done() for j in tuple(app._submitted)))
         status = (group.status if group else app.status_var).get()
+        if transition and not busy:
+            # Tk publishes the start caption before installing its Future.
+            # Do not turn the gap between preparation and analysis into a job.
+            if not group and status == '분석 중…':
+                busy = True
+            elif not (group.rows if group else app._snapshot) and not results._message_outcome(status):
+                return
         outcome = results.read(app, group, busy, status)
         packet = dict(busy=bool(busy), settings=app.input_state(), engine=engine,
                       status=status, result_id=results.seq, outcome=outcome,
+                      activity=results.kind, analysis_id=results.analysis_id,
+                      revision=results.revision, included=results.included,
                       summary=(group.summary if group else app.summary_var).get(),
                       total=len(group.paths) if group else int(app.image_path is not None),
                       done=len(group.rows) if group else int(bool(app.results)),
@@ -188,6 +263,14 @@ def run():
         if packet != previous:
             send('state', **packet)
             previous = packet
+
+    previous_totals = (0, 0)
+
+    def totals(count, total):
+        nonlocal previous_totals
+        if previous_totals != (count, total):
+            previous_totals = (count, total)
+            send('accumulation', included=count, total=total)
 
     def tick():
         nonlocal close_wait, close_checks, initialized
@@ -209,6 +292,7 @@ def run():
                 if action == 'init' and not initialized:
                     app.restore_input_state(item['settings'])
                     initialized = True
+                    app.connect_studio(lambda: snapshot(transition=True), totals)
                     if not hidden:
                         root.deiconify()
                         if sys.platform == 'win32':

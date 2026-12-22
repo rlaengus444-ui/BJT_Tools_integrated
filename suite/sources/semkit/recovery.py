@@ -5,9 +5,16 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from semkit.boundary_support import (
+    confirm_bright_cut,
+    dark_cut,
+    supported_bright_cut,
+    tile_parity,
+)
 from semkit.evidence import provisional, spatial_sites
 from semkit.filters import (
     FALLBACK,
+    weak_bright_gap,
 )
 from semkit.images import (
     ImageData,
@@ -43,7 +50,15 @@ BLUR_WIDTH_PX = 2.7
 MIN_EDGE_SAMPLES = 100
 
 
-def _edge_width(raw, selected, pair, refs, check):
+def _profile_width(profiles, t):
+    profile = np.median(profiles, axis=0)
+    if profile[0] >= 0.2 or profile[-1] <= 0.8 or np.any(np.diff(profile) < -0.04):
+        return None
+    left, right = np.interp([0.2, 0.8], np.maximum.accumulate(profile), t)
+    return float(right - left)
+
+
+def _edge_width(raw, selected, pair, refs, check, *, record=None):
     """Median normal profile at SiC/Si boundaries in the balanced, unsharpened ROI."""
     h, w = raw.shape
     if min(h, w) < 15:
@@ -88,11 +103,26 @@ def _edge_width(raw, selected, pair, refs, check):
     n = int(use.sum())
     if n < MIN_EDGE_SAMPLES:
         return None, n
-    profile = np.median((signal[use] - low[use, None]) / (high[use] - low[use])[:, None], axis=0)
-    if profile[0] >= 0.2 or profile[-1] <= 0.8 or np.any(np.diff(profile) < -0.04):
-        return None, n
-    left, right = np.interp([0.2, 0.8], np.maximum.accumulate(profile), t)
-    return float(right - left), n
+    profiles = (signal[use] - low[use, None]) / (high[use] - low[use])[:, None]
+    width = _profile_width(profiles, t)
+    # Within one profile sample of the trigger, a small ROI change can
+    # toggle the entire restoration. Require four disjoint spatial subsets
+    # to agree. Keep the measured width for diagnostics, never round it up.
+    if record is not None and width is not None and (
+        BLUR_WIDTH_PX <= width < BLUR_WIDTH_PX + float(t[1] - t[0])
+    ):
+        check()
+        sites = 2 * tile_parity(h)[y[use]] + tile_parity(w)[x[use]]
+        region_widths = []
+        for k in range(4):
+            region = profiles[sites == k]
+            value = _profile_width(region, t) if len(region) >= MIN_EDGE_SAMPLES // 4 else None
+            region_widths.append(value)
+        record["region_widths"] = region_widths
+        if any(v is None or v < BLUR_WIDTH_PX for v in region_widths):
+            record.update(uncertain_blur=True, measured_width=width)
+            return None, n
+    return width, n
 
 
 def _filament_evidence(axis, tx, ty, radius, mid, gap, sigma):
@@ -470,7 +500,7 @@ def restore_review_ridges(raw, z, pair, info, options, check):
     ):
         return z
     refs = (0, info["mid"], info["high"])
-    width, count = _edge_width(raw, z, pair, refs, check)
+    width, count = _edge_width(raw, z, pair, refs, check, record=info)
     info.update(width=width, width_samples=count)
     if width is None or width < BLUR_WIDTH_PX:
         return z
@@ -645,7 +675,7 @@ def _profile_cut(raw, selected, current, target, levels):
     return max(left, min(right, int(np.floor(mean)) + 1))
 
 
-def _align_bright_cut(pair, refs, offset, width, options, proof, selected, raw):
+def _align_bright_cut(pair, refs, offset, width, options, proof, selected, raw, check=None):
     """Only adjust the automatic cut, before any recovery, and keep both raw edge tests."""
     if (
         not proof
@@ -668,9 +698,22 @@ def _align_bright_cut(pair, refs, offset, width, options, proof, selected, raw):
     if width >= BLUR_WIDTH_PX and abs(target - hi) >= max(2, 0.05 * gap):
         return lo, target
     if proof["gain"] > 0.10:
-        # Only act on a large displacement, halve it on a sharp field.
+        # On a sharp field the default is a partial correction.
         left, right = sorted((target, hi))
         fraction = cv2.countNonZero(cv2.inRange(selected, left, right - 1)) / selected.size
+        # On a sharp image a half-step can retain the bias of the chosen
+        # filter. Trust the two-axis estimate only when a separately fitted
+        # profile and pixels actually changing class support the same cut.
+        if (
+            proof["support"] >= 500
+            and proof["bias"] >= 0.2
+            and fraction >= 0.02
+            and abs(target - 0.5 - (mid + high) / 2) <= 0.05 * gap
+        ):
+            verified = _profile_cut(raw, selected, hi, target, refs[1:])
+            if verified is not None and abs(verified - target) <= 1:
+                if confirm_bright_cut(raw, selected, hi, target, refs, check or (lambda: None)) == target:
+                    return lo, target
         # Many sharp transitions with a consistent large shift can indicate
         # a very asymmetric separation even before the blur threshold.
         if proof["support"] >= 500 and abs(target - hi) > 0.06 * gap and gap >= 1.5 * (refs[1] - refs[0]):
@@ -704,7 +747,7 @@ def _check_weak_cut(raw, selected, refs, offset, pair, sigma, options, check):
     lo, hi = pair
     _, mid, bright = refs
     gap = bright - mid
-    if gap <= 0 or gap > 2.5 * sigma:
+    if gap <= 0 or not weak_bright_gap(refs, sigma):
         return pair
     midpoint = int(np.floor((mid + bright) * 0.5)) + 1 - offset
     if midpoint == hi or not max(lo, mid - offset) < midpoint <= bright - offset:
@@ -735,8 +778,28 @@ def _check_weak_cut(raw, selected, refs, offset, pair, sigma, options, check):
             continue
         after = cv2.countNonZero(cv2.compare(selected, target, cv2.CMP_GE))
         if abs(after - before) > 0.005 * raw.size and 2 * abs(supported - after) < abs(supported - before):
+            if gap > 2.5 * sigma:
+                # For moderate noise, also require the pixels actually moving
+                # between classes to be supported in two parts of the field.
+                if confirm_bright_cut(raw, selected, hi, target, refs, check) == hi:
+                    continue
             return lo, target
     return pair
+
+
+def _cross_check_cuts(raw, selected, pair, refs, offset, width, meta, options, check):
+    """Use only un-restored pixels. Never move a cut twice in the same pass."""
+    sigma = meta["noise_sigma"]
+    proof = meta.get("upper_check")
+    base = meta["bounds"]
+    lo, hi = _check_intermediate_spread(raw, selected, pair, refs, offset, width, options, proof, sigma)
+    # A doubtful blur estimate rules out restoration, but the dark interiors
+    # can still be tested against raw pixels independently of the Si edges.
+    if lo == base[0]:
+        lo = dark_cut(raw, selected, lo, refs, offset, sigma, check)
+    if hi == base[1] and width is not None and width < BLUR_WIDTH_PX and not weak_bright_gap(refs, sigma):
+        hi = supported_bright_cut(raw, selected, hi, refs, offset, proof, sigma, check)
+    return lo, hi
 
 
 def _finish_precision(raw, result, options, check):
@@ -769,17 +832,17 @@ def _finish_precision(raw, result, options, check):
         info["reason"] = "경계와 상 기준 불일치"
         return result
     check()
-    width, n = _edge_width(raw, selected, pair, refs, check)
+    automatic = options.restore_details and not (options.dark_rise or options.isolated or options.second)
+    width, n = _edge_width(raw, selected, pair, refs, check, record=info if automatic else None)
     check()
     info.update(width=width, samples=n)
     guard = _guard_wide_middle(pair, refs, offset, width, options) if width is not None else pair
     if guard != pair:
         pair = guard
-        lo, hi = pair
         info.update(bounds=pair, notes="강한 흐림 · 중간 상 과대 분류 방지")
     else:
         aligned = _align_bright_cut(
-            pair, refs, offset, width, options, meta.get("upper_check"), selected, raw
+            pair, refs, offset, width, options, meta.get("upper_check"), selected, raw, check
         )
         if aligned == pair and width is not None:
             aligned = _check_weak_cut(
@@ -787,27 +850,31 @@ def _finish_precision(raw, result, options, check):
             )
         if aligned != pair:
             pair = aligned
-            lo, hi = pair
             info.update(bounds=pair, notes="원본 경계 대조 · Si 경계 보정", aligned=True)
-    constrained = _check_intermediate_spread(
-        raw, selected, pair, refs, offset, width, options, meta.get("upper_check"), meta["noise_sigma"]
-    )
-    if constrained != pair:
-        pair = constrained
-        lo, hi = pair
-        name = "두 상" if lo != base[0] and hi != base[1] else "C 후보" if lo != base[0] else "Si"
-        info.update(bounds=pair, notes=f"원본 대조 · {name} 경계 보정", aligned=True, adjusted=name)
+    sigma = meta["noise_sigma"]
+    if width is not None and width >= BLUR_WIDTH_PX and options.restore_details:
+        limited = _limit_blur_spread(pair, refs, offset, sigma, options)
+        if limited != pair:
+            pair = limited
+            info.update(bounds=pair, notes="흐림 · 명암 차이와 잡음을 반영한 경계 보정")
+    if automatic and (width is not None or info.get("uncertain_blur")):
+        proposal = _cross_check_cuts(raw, selected, pair, refs, offset, width, meta, options, check)
+        if proposal != pair:
+            pair = proposal
+            name = "C 후보" if pair[0] != base[0] else "Si"
+            if pair[0] != base[0] and pair[1] != base[1]:
+                name = "두 상"
+            info.update(bounds=pair, notes=f"원본 대조 · {name} 경계 보정", aligned=True, adjusted=name)
+    if info.get("uncertain_blur"):
+        info["reason"] = "위치별 흐림 판정 불일치"
+        return result
     if width is None or width < BLUR_WIDTH_PX:
         info["reason"] = "경계 근거 부족" if width is None else "흐림 기준 미만"
         return result
     if not options.restore_details:
         info["reason"] = "흐림 감지 · 미세 복원 꺼짐"
         return result
-    limited = _limit_blur_spread(pair, refs, offset, meta["noise_sigma"], options)
-    if limited != pair:
-        pair = limited
-        lo, hi = pair
-        info.update(bounds=pair, notes="흐림 · 명암 차이와 잡음을 반영한 경계 보정")
+    lo, hi = pair
     out = _restore_blurred(raw, selected, refs, meta["noise_sigma"], offset, pair, check)
     check()
 

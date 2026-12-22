@@ -17,7 +17,7 @@ def test_empty_template_checksum_is_replaced_and_standalone_is_in_source_zip(tmp
     (app/'run_suite.py').write_text('def start():\n    return 0\n')
     manuals=app/'manuals';manuals.mkdir();(manuals/'index.html').write_text('manual')
     separate=tmp_path/'standalone';separate.mkdir();(separate/'PowderNest.py').write_text('# separate reference\n')
-    template=(ROOT/'BJT_통합프로그램.py').read_text()
+    template=(ROOT/'release_tools'/'BJT_1.12.0.py.in').read_text()
     tree=ast.parse(template)
     lines=template.splitlines(keepends=True)
     for node in reversed(tree.body):

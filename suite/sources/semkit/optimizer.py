@@ -8,12 +8,14 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from semkit import noise_control
 from semkit.evidence import (
     _paired_indices,
     dark_edge_note,
     estimate_field,
     map_planes,
     protect_sparse_bright,
+    sparse_review,
     provisional,
     replay_provisional,
     spatial_sites,
@@ -45,6 +47,7 @@ from semkit.filters import (
     fallback_evidence,
     guard_deferred_dark_cut,
     refine_deferred,
+    weak_bright_gap,
 )
 from semkit.kernel import (
     NLM_LEVELS,
@@ -65,8 +68,12 @@ from semkit.recovery import (
     restore_review_ridges,
 )
 from semkit.shading import map_shading
+from semkit.minority import minority_estimate, supported_shadow
+from semkit.validation import refine_carbon, assess_fixed
+from semkit.carbon import CarbonProbe, verify_carbon
 from semkit.thresholds import (
     calculate_histogram_valley_thresholds,
+    elevated_dark_mode,
 )
 
 
@@ -90,19 +97,31 @@ def _nested_histograms(z):
     return inside[::-1]
 
 
-def _nested_check(z, shift, refs, accelerator=None, retry=None):
+def _nested_check(z, shift, refs, accelerator=None, retry=None, *, validate_peaks=False):
     # Recompute original automatic thresholds on nested crops of the SAME candidate.
     histograms = _nested_histograms(z)
     hist = histograms[-1]
     thresholds = []
     c, m, s = refs
-    # A high black floor can cause a virtual zero peak to replace a real one.
-    # Retry only a dark cut overlapping the independently measured SiC core.
+    # On resolved unshifted inputs, a real dark mode takes precedence over
+    # an artificial zero peak only when *all three* local modes independently
+    # match the source anchors. Recheck them separately on each nested crop.
+    supported = refs if validate_peaks and not shift else None
     for counts in histograms:
-        cut = calculate_histogram_valley_thresholds(counts, 255, accelerator=accelerator)
-        if retry is not None and cut is not None and cut[0] >= m - 0.14 * min(m - c, s - m):
+        cut = calculate_histogram_valley_thresholds(
+            counts, 255, accelerator=accelerator, supported=supported, check_midpoints=validate_peaks
+        )
+        if (
+            retry is not None
+            and cut is not None
+            and (cut[0] >= m - 0.14 * min(m - c, s - m) or (retry.get("dark_core") and cut[0] <= c))
+        ):
             revised = calculate_histogram_valley_thresholds(
-                counts, 255, accelerator=accelerator, supported=refs
+                counts,
+                255,
+                accelerator=accelerator,
+                supported=refs,
+                use_dark_core=retry.get("dark_core", False),
             )
             if revised is not None and revised != cut:
                 retry["floor_check"] = True
@@ -115,14 +134,16 @@ def _nested_check(z, shift, refs, accelerator=None, retry=None):
     # intervals intersect. Counts of unions and differences need only a CDF.
     cumulative = hist.cumsum()
     total = int(cumulative[-1])
-    a0, b0 = int(cumulative[a - 1]), int(cumulative[b - 1])
+    # Dark labels are strictly below the cut. A zero cut has no dark
+    # pixels, even when a nonzero source offset passes the anchor test.
+    a0, b0 = int(cumulative[a - 1]) if a else 0, int(cumulative[b - 1])
     c, m, s = refs
     drift = 0.0
     for j, pair in enumerate(thresholds):
         lo, hi = pair
         if not c < lo + shift <= m < hi + shift <= s:
             return (a, b), 1.0, ("부분 영역 " if j else "") + "상 기준 불일치"
-        left, right = int(cumulative[lo - 1]), int(cumulative[hi - 1])
+        left, right = int(cumulative[lo - 1]) if lo else 0, int(cumulative[hi - 1])
         union_dark = max(a0, left)
         union_middle = max(b0, right) - min(a0, left)
         union_light = total - min(b0, right)
@@ -133,9 +154,13 @@ def _nested_check(z, shift, refs, accelerator=None, retry=None):
     return (a, b), drift, "" if drift <= 0.35 else "영역에 따라 분류 급변"
 
 
-def _score_candidate(z, shift, reference, accelerator=None, batch=False, retry=None):
+def _score_candidate(
+    z, shift, reference, accelerator=None, batch=False, retry=None, *, validate_peaks=False
+):
     refs, cores, islands, edge, original_gradient, guide = reference
-    pair, drift, reason = _nested_check(z, shift, refs, accelerator, retry)
+    pair, drift, reason = _nested_check(
+        z, shift, refs, accelerator, retry, validate_peaks=validate_peaks
+    )
     if pair is None or (batch and reason):
         return dict(score=None, reason=reason)
     a, b = pair
@@ -146,6 +171,14 @@ def _score_candidate(z, shift, reference, accelerator=None, batch=False, retry=N
     mu, sd = np.empty(3, np.float32), np.empty(3, np.float32)
     agree = [0.0] * 3
     retained = [0.0] * 2
+    # A batch saves no score for a rejected candidate. Check small islands
+    # before gathering full interiors. Keep complete diagnostics in the viewer.
+    tiny = [
+        np.count_nonzero(z.ravel()[islands[0]] < a) / islands[0].size if islands[0].size else None,
+        np.count_nonzero(z.ravel()[islands[1]] >= b) / islands[1].size if islands[1].size else None,
+    ]
+    if batch and any(v is not None and v < 0.75 for v in tiny):
+        return dict(score=None, reason="작은 구조 또는 상 내부 손실")
     # Each core has integer intensities. A strict 'greater' comparison for
     # the bright phase becomes the complement of a 'below' count.
     c_floor = int(np.ceil(np.float32((c + m) * 0.5)))
@@ -162,6 +195,8 @@ def _score_candidate(z, shift, reference, accelerator=None, batch=False, retry=N
         else:
             agree[i] = (n - x) / n
             retained[1] = (n - y) / n
+        if batch and (agree[i] < 0.85 or (i != 1 and retained[i // 2] < 0.90)):
+            return dict(score=None, reason="작은 구조 또는 상 내부 손실")
         mu[i] = values.mean()
         values -= mu[i]
         np.square(values, out=values)
@@ -169,10 +204,6 @@ def _score_candidate(z, shift, reference, accelerator=None, batch=False, retry=N
         del values
     gap = np.maximum(0, np.diff(mu))
     sep = np.mean(gap / (gap + sd[:-1] + sd[1:] + 1.0))
-    tiny = [
-        np.count_nonzero(z.ravel()[islands[0]] < a) / islands[0].size if islands[0].size else None,
-        np.count_nonzero(z.ravel()[islands[1]] >= b) / islands[1].size if islands[1].size else None,
-    ]
     if not reason and (
         min(agree) < 0.85 or min(retained) < 0.90 or any(v is not None and v < 0.75 for v in tiny)
     ):
@@ -191,10 +222,20 @@ def _score_candidate(z, shift, reference, accelerator=None, batch=False, retry=N
         # f is no longer needed after smoothing. Reuse it for dx and magnitude.
         gradient = gradient_at_edges(smooth, edge, f, dy, accelerator)
     ratio = gradient / np.maximum(original_gradient, 1.0)
-    sharp = float(np.mean(np.minimum(ratio / 1.3, 1.0)))
-    deviation = abs(smooth.ravel()[edge] - guide) / (s - m)
-    fidelity = np.mean(np.clip(1.0 - 2 * deviation, 0.0, 1.0))
-    if not reason and (fidelity < 0.65 or np.mean(ratio > 2.0) > 0.10):
+    overshoot = np.mean(ratio > 2.0) > 0.10 if not reason else False
+    # Only newly allocated arrays are used as scratch. The reference and
+    # the native gradient workspace remain unchanged.
+    ratio /= 1.3
+    np.minimum(ratio, 1.0, out=ratio)
+    sharp = float(np.mean(ratio))
+    deviation = smooth.ravel()[edge] - guide
+    np.abs(deviation, out=deviation)
+    deviation /= s - m
+    deviation *= 2
+    np.subtract(1.0, deviation, out=deviation)
+    np.clip(deviation, 0, 1, out=deviation)
+    fidelity = np.mean(deviation)
+    if not reason and (fidelity < 0.65 or overshoot):
         reason = "경계 변형 과다"
     uniform = np.mean(1.0 / (1.0 + sd / (0.15 * min(m - c, s - m))))
     shape = 0.4 * fidelity + 0.4 * np.mean(agree) + 0.2 * min([1.0] + [v for v in tiny if v is not None])
@@ -249,6 +290,58 @@ def _rank(report):
         report.get("iterations") or 0,
         report["strength"],
     )
+
+
+def _grid_priority(kv):
+    kind, record = kv
+    parts = _rank(record)
+    return parts[:3] + (list(SHORT).index(kind),) + parts[3:]
+
+
+def _denoise_choice(raw, refs, history, primary, image, kind, sigma, upper, bank, decision, check):
+    """Give a previously accepted cleaner filter a second look for a speckled weak pair."""
+    counts = noise_control.check_primary(image, primary)
+    if counts is None:
+        return
+    check()
+    passing = [(k, r) for k, trials in history.items() for r in trials if not r["reason"]]
+    eligible = [(k, r) for k, r in passing if noise_control.eligible(primary, r)]
+    if not eligible:
+        return
+    method, candidate = min(eligible, key=_grid_priority)
+    alternate = _replay_candidate(raw, method, candidate, sigma, check, upper, previous=bank)
+    check()
+    a, b = primary["bounds"], candidate["bounds"]
+    reduced = noise_control.isolated_upper(alternate, b)
+    if np.any(2 * reduced > counts):
+        return
+    moves = _phase_shift(image, a, alternate, b)
+    # The upper-pair decision may not substantially alter the dark area.
+    if abs(moves[0]) > 0.5:
+        return
+    n, votes = noise_control.neighbor_votes(raw, image, a, alternate, b, refs, check)
+    if min(n) < 32 or np.any(4 * votes < 3 * n):
+        return
+    # Require stronger spatial evidence for a large change.
+    if max(map(abs, moves)) > 1.0 and np.any(5 * votes < 4 * n):
+        return
+    # Keep the printed score and the method's breakdown consistent with the
+    # filtered ranking. No mask is mixed or pasted from another candidate.
+    for _, record in passing:
+        if not noise_control.eligible(primary, record):
+            record["reason"] = "저대비 · 상 내부 잡음과 작은 조직 보존 재검토"
+    decision.update(
+        reason="저대비 · SiC와 Si 사이의 점 잡음 감소",
+        primary=SHORT[kind],
+        alternate=SHORT[method],
+        moves=moves,
+        strength=candidate["strength"],
+        sharpen=candidate["sharpen"],
+        iterations=candidate.get("iterations"),
+        isolated=[int(counts.sum()), int(reduced.sum())],
+        support=[float(v) for v in votes / n],
+    )
+    return method, alternate, candidate["offset"]
 
 
 def _edge_probes(raw, refs, noise):
@@ -313,7 +406,9 @@ def _boundary_scores(z, pair, probes):
         if counts is not None:
             full, middle, supported = counts
             n = len(indices)
-            scores.append(0.5 * (full / (6 * n)) + 0.3 * (middle / (2 * n)) + 0.2 * (supported / (3 * n)))
+            scores.append(
+                0.5 * (full / (6 * n)) + 0.3 * (middle / (2 * n)) + 0.2 * (supported / (3 * n))
+            )
             continue
         sample = z.ravel()[indices]
         side = sample >= threshold
@@ -410,6 +505,7 @@ class FilterRecipe:
     recovery_refs: tuple | None = None
     provisional_params: tuple | None = None
     rotate_cw: bool = False
+    carbon: tuple | None = None
 
     @classmethod
     def capture(cls, winner, item, refs, offset, bounds):
@@ -425,18 +521,23 @@ class FilterRecipe:
         if winner == FALLBACK:
             evidence = item.get("provisional")
             params = tuple(evidence[k] for k in ("sigma", "ratio", "shift")) if evidence else None
-            if params and evidence.get("spatial_fit"):
-                params += tuple(evidence["spatial_fit"])
+            if params:
+                fit = evidence.get("spatial_fit") or evidence.get("upper_fit")
+                if fit:
+                    params += tuple(fit)
             return cls(
                 winner,
                 tuple(bounds),
                 field=correction,
                 rotate_cw=bool(record.get("rotate_cw")),
                 provisional_params=params,
+                carbon=item.get("carbon", {}).get("probe"),
                 sigma=evidence["sigma"] if params else 0.0,
-                recovery_refs=(0, evidence["mid"], evidence["high"])
-                if evidence and evidence.get("ridge_pixels")
-                else None,
+                recovery_refs=(
+                    (0, evidence["mid"], evidence["high"])
+                    if evidence and evidence.get("ridge_pixels")
+                    else None
+                ),
             )
         return cls(
             method=winner,
@@ -450,6 +551,7 @@ class FilterRecipe:
             field=correction,
             rotate_cw=bool(record.get("rotate_cw")),
             recovery_refs=tuple(refs) if item["recovery"]["applied"] else None,
+            carbon=item.get("carbon", {}).get("probe"),
         )
 
     def apply(self, raw, check):
@@ -484,10 +586,10 @@ class FilterRecipe:
             if self.provisional_params is not None:
                 z = replay_provisional(raw, self.provisional_params, check)
                 if self.recovery_refs:
-                    return _restore_blurred(
+                    z = _restore_blurred(
                         raw, z, self.recovery_refs, self.sigma, 0, self.bounds, check, ridge_only=True
                     )
-                return z
+                return self._carbon_check(raw, z, check)
             return cv2.fastNlMeansDenoising(raw, None, 8, 7, 15)
         params = dict(
             strength=self.strength, iterations=self.iterations, sharpen=self.sharpen, offset=self.offset
@@ -495,6 +597,11 @@ class FilterRecipe:
         z = _replay_candidate(raw, self.method, params, self.sigma, check, self.peak_limit)
         if self.recovery_refs:
             z = _restore_blurred(raw, z, self.recovery_refs, self.sigma, self.offset, self.bounds, check)
+        return self._carbon_check(raw, z, check)
+
+    def _carbon_check(self, raw, z, check):
+        if self.carbon:
+            z, _, _ = verify_carbon(raw, z, CarbonProbe(*self.carbon), check)
         return z
 
 
@@ -531,8 +638,22 @@ def _score_contributions(item):
     return [round(v * w, 3) for v, w in zip(item["parts"], _PRIMARY_WEIGHTS)] + [None, None]
 
 
-def _weak_bright_gap(refs, sigma):
-    return refs[2] - refs[1] <= 3.0 * sigma
+def _check_peak_disagreement(image, item):
+    """Keep the chosen cuts but flag material dependence on the black-floor interpretation."""
+    counts = _grid_histogram(image)
+    previous = calculate_histogram_valley_thresholds(counts, 255)
+    chosen = item["bounds"]
+    if previous is None or tuple(previous) == tuple(chosen):
+        return
+    # below[t] counts [0, t). A cut at 0 must not index the last bin.
+    below = np.empty(len(counts) + 1, dtype=np.int64)
+    below[0] = 0
+    np.cumsum(counts, dtype=np.int64, out=below[1:])
+    d = int(below[chosen[0]] - below[previous[0]])
+    b = int(below[previous[1]] - below[chosen[1]])
+    magnitude = max(abs(d), abs(b), abs(d + b))
+    if magnitude * 100 > image.size:
+        item["peak_warning"] = f"암부 피크 해석에 따라 최대 {100 * magnitude / image.size:.2f}%p 차이"
 
 
 def _phase_shift(image, bounds, other, other_bounds):
@@ -564,7 +685,7 @@ def _guard_scores(history):
 def select_preprocessing(
     raw, cancel=None, progress=None, balance=True, options=BoundaryOptions(), *, batch=False
 ):
-    """Run the full grid, determine thresholds once and recover only supported blurred ROIs."""
+    """Search the full grid, then check fine detail and C at fixed boundaries."""
 
     def check():
         if cancel is not None and cancel.is_set():
@@ -575,6 +696,7 @@ def select_preprocessing(
     check()
     # Use one scan direction for portrait and landscape views of the same field.
     # A quarter-turn is a pixel permutation. No resizing or resampling.
+    original_view = raw
     portrait = raw.shape[0] > raw.shape[1]
     if portrait:
         raw = np.ascontiguousarray(np.rot90(raw, -1))
@@ -678,9 +800,18 @@ def select_preprocessing(
             trend = model
             source = _map_deferred_field(source, model["params"], check)
             result = (prepared, *result[1:])
-        estimate = provisional(source, _noise_sigma(source) if model else sigma, check, review=True)
+        review_sigma = _noise_sigma(source) if model else sigma
+        estimate = provisional(source, review_sigma, check, review=True)
+        if estimate is None:
+            check()
+            residual = _noise_sigma(result[0])
+            estimate = sparse_review(source, guarded, review_sigma, check, residual=residual)
+        alternative = minority_estimate(source, review_sigma, check, estimate[2] if estimate else None)
+        if alternative is not None:
+            estimate = alternative
         if estimate is not None:
             z, guarded, info = estimate
+            guarded = supported_shadow(source, z, guarded, info, check)
             z = restore_review_ridges(source, z, guarded, info, options, check)
             result = (z, *result[1:])
             deferred["provisional"] = info
@@ -693,12 +824,22 @@ def select_preprocessing(
                 alert = "암부 근거 부족 · C 0%는 부재를 뜻하지 않음"
             if info.get("sparse_peak"):
                 alert += " · 소량의 밝은 조직 확인"
-            if not info["peak"]:
+            if info.get("minority") == "lower":
+                alert += " · 밝은 상 우세 가정 · C와 SiC 구분 확인"
+            elif info.get("minority") == "upper":
+                alert += " · 소량 Si 내부 대조 · 밝은 상 확인"
+            elif not info["peak"]:
                 alert += " · Si 피크 불명확"
+            if info.get("core_cut") is not None:
+                alert += f" · 짙은 암부 반복 확인 (경계 {info['core_cut']}→{guarded[0]})"
             if "포화" in guidance or "고명도" in guidance:
                 alert += " · " + guidance
+            if info.get("upper_fit"):
+                alert += " · 저대비 Si 경계 방향성 보정"
             if info.get("upper_step"):
                 alert += " · 밝은 쪽 분포와 경계 재확인"
+            if info.get("uncertain_blur"):
+                alert += " · 위치별 흐림 판정 불일치로 미세 복원 생략"
             if info.get("ridge_pixels"):
                 alert += f" · 흐림 확인 후 미세 Si {info['ridge_pixels']:,}픽셀 복원"
             guidance = f"선택 보류 · 국소 잡음 보정 · {alert}"
@@ -707,6 +848,11 @@ def select_preprocessing(
             if rare:
                 guarded = rare
                 guidance = "선택 보류 · 소량의 밝은 조직 확인 · C 후보와 Si 경계를 검토하세요."
+            elif guarded is not None:
+                # Keep the reference values visible without implying support
+                # for a separate phase when spatial checks failed.
+                warning = "원본에서 상 경계를 확인하지 못해 참고 분율의 오차가 클 수 있습니다."
+                guidance = f"{guidance or '선택 보류'} · {warning}"
         deferred.update(fallback_base=guarded, unguarded_base=base)
     for item in result[4].values():
         item.update(deferred)
@@ -717,6 +863,8 @@ def select_preprocessing(
         if trend.get("applied") and trend.get("highlights"):
             item["reference_source"] = "고명도 보조 · 위치별 보정 / " + item["reference_source"]
     finished = _finish_precision(source, result, options, check)
+    item = report_metadata(finished[4], finished[3])
+    finished = refine_carbon(source, finished, item, options, check)
     if portrait:
         check()
         for item in finished[4].values():
@@ -731,6 +879,7 @@ def select_preprocessing(
         item["edge_contact"] = message
         if finished[3] == FALLBACK:
             item["guidance"] = (item.get("guidance") or "선택 보류") + " · " + message
+    assess_fixed(original_view, finished, item, limits, options, check)
     return finished
 
 
@@ -772,10 +921,22 @@ def _select_grid(raw, cancel=None, progress=None, require_support=False, batch=F
         )
     upper = 255 if source.startswith("고명도") else 248
     # Keep memory bounded on large ROIs and respect serial OpenCV configurations.
-    workers = min(3, max(1, cv2.getNumThreads())) if not batch and 500_000 <= raw.size <= 2_000_000 else 1
+    workers = (
+        min(3, max(1, cv2.getNumThreads())) if not batch and 500_000 <= raw.size <= 2_000_000 else 1
+    )
     searches = [_GridSearch(raw.shape) for _ in range(workers)]
     history = {key: [] for key in SHORT}
-    weak = _weak_bright_gap(reference[0], sigma)
+    weak = weak_bright_gap(reference[0], sigma)
+    c, mid, _ = reference[0]
+    # A dark core within one noise scale of the observed floor can be
+    # clipped. Its midpoint is unreliable. Both differences are invariant
+    # when an exposure shift preserves all pixel contrasts.
+    validate_peaks = not weak and mid - c >= 3 * sigma and c - int(raw.min()) >= sigma
+    # A weak upper pair is not proof of a weak dark core. Only anchor the
+    # missing dark mode when raw (not contrast-stretched) interiors support it.
+    dark_core = (
+        weak and source == "원본" and mid - c >= max(18, 3 * sigma) and elevated_dark_mode(c, mid)
+    )
     decision = dict(
         gap=float(reference[0][2] - reference[0][1]), reason="저대비 · 1차 평가 유지" if weak else ""
     )
@@ -802,10 +963,23 @@ def _select_grid(raw, cancel=None, progress=None, require_support=False, batch=F
         # Only the material-specific method translates its own minimum to zero.
         # If a low-contrast scene has a raised black floor, keep a separate
         # contender for the unshifted methods. Never change manual thresholds.
-        retry = {} if weak and kind != PHASE_NAME and reference[0][0] > 0.20 * 255 else None
-        record = _score_candidate(z, offset, reference, search, batch, retry)
-        if retry:
-            record.update(retry)
+        retry = None
+        if weak and kind != PHASE_NAME:
+            if dark_core:
+                retry = dict(dark_core=True)
+            elif c > 0.20 * 255:
+                retry = {}
+        record = _score_candidate(
+            z,
+            offset,
+            reference,
+            search,
+            batch,
+            retry,
+            validate_peaks=validate_peaks and kind != PHASE_NAME,
+        )
+        if retry and retry.get("floor_check"):
+            record["floor_check"] = True
         record.update(change=change, offset=offset)
         return z, record
 
@@ -840,8 +1014,7 @@ def _select_grid(raw, cancel=None, progress=None, require_support=False, batch=F
                 # Filter parameters are only commensurable within a method.
                 if probes is not None:
                     record["boundary"] = _boundary_scores(z, record["bounds"], probes)
-                parts = _rank(record)
-                rank = parts[:3] + (list(SHORT).index(kind),) + parts[3:]
+                rank = _grid_priority((kind, record))
                 if record.get("floor_check"):
                     if reserved is None or rank < reserved[0]:
                         reserved = rank, kind, record, z.copy()
@@ -871,7 +1044,7 @@ def _select_grid(raw, cancel=None, progress=None, require_support=False, batch=F
             check()
             evaluate(NLM, strength, _boost_planes(clean))
         # Keep at most five byte planes until reranking. Avoid a second NLM run.
-        if bank is not None and probes is None:
+        if bank is not None and probes is None and not weak:
             fallback = fallback.copy()
             bank = None
         del fine, clean
@@ -896,7 +1069,9 @@ def _select_grid(raw, cancel=None, progress=None, require_support=False, batch=F
                         progress(completed)
                 continue
             first_trial = len(history[GUIDED])
-            steps = _guided_steps(raw, sigma, strength, max(GUIDE_PASSES), check=check, start=guide_start)
+            steps = _guided_steps(
+                raw, sigma, strength, max(GUIDE_PASSES), check=check, start=guide_start
+            )
             for iterations, clean in enumerate(steps, 1):
                 evaluate(GUIDED, strength, _boost_planes(clean), iterations)
             previous_trials = history[GUIDED][first_trial:]
@@ -920,18 +1095,19 @@ def _select_grid(raw, cancel=None, progress=None, require_support=False, batch=F
     python_calls = sum(s.fallback for s in searches)
     searches.clear()
     check()
+    if weak and original is not None:
+        replacement = _denoise_choice(
+            raw, reference[0], history, original, image, best, sigma, upper, bank, decision, check
+        )
+        if replacement is not None:
+            best, image, shift = replacement
     if probes is not None and original is not None:
         primary = best
         baseline = [(r, r["score"], r["reason"]) for rows in history.values() for r in rows]
         _guard_scores(history)
 
-        def priority(kv):
-            k, r = kv
-            rank = _rank(r)
-            return rank[:3] + (list(SHORT).index(k),) + rank[3:]
-
-        candidates = ((k, r) for k, rs in history.items() for r in rs if not r["reason"])
-        best, selected = min(candidates, key=priority)
+        eligible_rows = ((k, r) for k, rs in history.items() for r in rs if not r["reason"])
+        best, selected = min(eligible_rows, key=_grid_priority)
         if selected is not original:
             alternate = _replay_candidate(raw, best, selected, sigma, check, upper, previous=bank)
             moves = _phase_shift(image, original["bounds"], alternate, selected["bounds"])
@@ -946,8 +1122,8 @@ def _select_grid(raw, cancel=None, progress=None, require_support=False, batch=F
             if max(map(abs, moves)) > 1.0:
                 decision["reason"] = "상 분율 변화 1%p 초과 · 1차 평가 유지"
                 best = primary
-                for r, score, reason in baseline:
-                    r.update(score=score, reason=reason)
+                for r, saved_score, reason in baseline:
+                    r.update(score=saved_score, reason=reason)
                     r.pop("boundary", None)
                     r.pop("original_score", None)
             else:
@@ -976,6 +1152,9 @@ def _select_grid(raw, cancel=None, progress=None, require_support=False, batch=F
         for item in reports.values():
             item.update(score=None, reason="원본에서 암부 지지 부족", reference_source="암부 지지 부족")
         image, shift, best = None, 0, FALLBACK
+    if image is not None and validate_peaks and best != PHASE_NAME:
+        check()
+        _check_peak_disagreement(image, reports[best])
     if image is not None and sampled is not None:
         reports[best]["upper_check"] = _upper_evidence(
             image, upper_sample, reports[best]["bounds"], reference[0], shift

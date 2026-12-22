@@ -46,6 +46,7 @@ import queue
 import time
 import threading
 import traceback
+from collections import Counter
 from pathlib import Path
 from dataclasses import dataclass
 from functools import lru_cache
@@ -73,7 +74,7 @@ class CancelledError(Exception):
 
 def natural_key(path_or_name):
     name = path_or_name.name if isinstance(path_or_name, Path) else str(path_or_name)
-    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", name)]
+    return [int(t) if t.isdecimal() else t.lower() for t in re.split(r"(\d+)", name)], name
 
 
 def find_images(folder: Path) -> List[Path]:
@@ -89,18 +90,13 @@ def find_images(folder: Path) -> List[Path]:
     return files
 
 
-def ensure_dir(path: Path):
-    path.mkdir(parents=True, exist_ok=True)
-
-
 def clamp_uint8(v: int) -> int:
     return max(0, min(255, int(v)))
 
 
 def load_gray(path: Path) -> np.ndarray:
-    img = Image.open(path)
-    gray = ImageOps.grayscale(img)
-    return np.asarray(gray, dtype=np.uint8)
+    with Image.open(path) as image:
+        return np.asarray(ImageOps.grayscale(image), dtype=np.uint8)
 
 
 def align_arrays(arrays: List[np.ndarray], mode: str, bg_value: int) -> List[np.ndarray]:
@@ -287,12 +283,17 @@ def format_seconds(sec: float) -> str:
     return f"{h}h {m}m {s}s"
 
 
+def _uses_sequence(output_name_mode):
+    mode = output_name_mode.strip().lower()
+    return "순번" in mode or "index" in mode
+
+
 def build_jobs(folder_files: List[List[Path]], match_mode: str, output_name_mode: str) -> List[Tuple[List[Path], str]]:
     """
     반환: [([folder1_img, folder2_img, ...], output_name), ...]
     """
     mode = match_mode.strip().lower()
-    out_mode = output_name_mode.strip().lower()
+    sequence = _uses_sequence(output_name_mode)
 
     if "파일명" in mode or "name" in mode:
         dicts = [{p.name: p for p in files} for files in folder_files]
@@ -307,7 +308,7 @@ def build_jobs(folder_files: List[List[Path]], match_mode: str, output_name_mode
         jobs = []
         for name in names:
             paths = [d[name] for d in dicts]
-            if "순번" in out_mode or "index" in out_mode:
+            if sequence:
                 suffix = paths[0].suffix.lower()
                 out_name = f"{len(jobs) + 1}{suffix}"
             else:
@@ -323,7 +324,7 @@ def build_jobs(folder_files: List[List[Path]], match_mode: str, output_name_mode
     jobs = []
     for i in range(n):
         paths = [files[i] for files in folder_files]
-        if "순번" in out_mode or "index" in out_mode:
+        if sequence:
             out_name = f"{i + 1}{paths[0].suffix.lower()}"
         else:
             out_name = paths[0].name
@@ -331,40 +332,149 @@ def build_jobs(folder_files: List[List[Path]], match_mode: str, output_name_mode
     return jobs
 
 
-def run_overlay(params: Params, log: Logger, cancel_event: threading.Event):
-    from slice_file_safety import reserve_folders
-    with reserve_folders("빠른 합성", read=params.folders, write=[params.output_dir]) as refresh:
-        return _run_overlay(params, log, cancel_event, refresh)
+@dataclass(frozen=True)
+class OverlayMapping:
+    folders: Tuple[Path, ...]
+    jobs: Tuple[Tuple[Tuple[Path, ...], str], ...]
+    excluded: Tuple[Tuple[Path, ...], ...]
+    origins: Tuple[Optional[int], ...]
+    warnings: Tuple[str, ...]
+
+    def review_text(self):
+        lines = [*self.warnings, "", "입력 폴더와 제외 파일"]
+        for i, (folder, omitted) in enumerate(zip(self.folders, self.excluded), 1):
+            lines.append(f"[{i}] {folder} · 제외 {len(omitted):,}장")
+            lines.extend(f"    {path.name}" for path in omitted)
+        lines += ["", "출력 파일 → 각 입력 폴더의 원본 파일"]
+        for sources, output in self.jobs:
+            inputs = "  |  ".join(f"[{i}] {path.name}" for i, path in enumerate(sources, 1))
+            lines.append(f"{output}   →   {inputs}")
+        return "\n".join(lines)
+
+    def as_record(self, params):
+        return {
+            "match_mode": params.match_mode,
+            "output_name_mode": params.output_name_mode,
+            "folders": [
+                {"path": str(folder.resolve()), "first_number": origin,
+                 "excluded": [path.name for path in omitted]}
+                for folder, origin, omitted in zip(self.folders, self.origins, self.excluded)
+            ],
+            "layers": [
+                {"output": output, "inputs": [path.name for path in sources]}
+                for sources, output in self.jobs
+            ],
+        }
 
 
-def _run_overlay(params, log, cancel_event, refresh):
-    from slice_file_safety import OutputPlan, CompletedStack, check_stack_destination
+def analyze_mapping(folders, folder_files, match_mode, output_name_mode):
+    jobs = tuple((tuple(paths), name) for paths, name in build_jobs(folder_files, match_mode, output_name_mode))
+    selected = [set() for _ in folders]
+    for sources, _ in jobs:
+        for paths, source in zip(selected, sources):
+            paths.add(source)
+    excluded = tuple(tuple(path for path in files if path not in paths)
+                     for files, paths in zip(folder_files, selected))
 
-    if len(params.folders) < 2:
+    warnings, origins, numbers = [], [], {}
+    for i, (files, omitted) in enumerate(zip(folder_files, excluded), 1):
+        unnumbered, ambiguous, values = [], [], []
+        for path in files:
+            parts = re.findall(r"[0-9]+", path.stem)
+            if len(parts) == 1:
+                number = int(parts[0])
+                numbers[path] = number
+                values.append(number)
+            else:
+                (ambiguous if parts else unnumbered).append(path.name)
+        if unnumbered:
+            warnings.append(f"[{i}] 번호 없음 {len(unnumbered):,}장 · {unnumbered[0]}")
+        if ambiguous:
+            warnings.append(f"[{i}] 파일명에 번호가 여러 개 있는 레이어 {len(ambiguous):,}장 · {ambiguous[0]}")
+        counts = Counter(values)
+        unique = sorted(counts)
+        origin = numbers.get(files[0]) if files else None
+        origins.append(origin)
+        if origin not in (None, 0, 1):
+            warnings.append(f"[{i}] 시작 번호 {origin} · 처음 번호는 0 또는 1인지 확인하세요.")
+        duplicates = [number for number, count in counts.items() if count > 1]
+        if duplicates:
+            warnings.append(f"[{i}] 중복 번호 {len(duplicates):,}개 · 예 {duplicates[0]}")
+        if any(left > right for left, right in zip(values, values[1:])):
+            warnings.append(f"[{i}] 파일 정렬 순서와 레이어 번호 순서가 다릅니다.")
+        gaps = [(left + 1, right - 1) for left, right in zip(unique, unique[1:]) if right > left + 1]
+        if gaps:
+            count = sum(end - start + 1 for start, end in gaps)
+            first, last = gaps[0]
+            example = str(first) if first == last else f"{first}~{last}"
+            warnings.append(f"[{i}] 누락 번호 {count:,}개 · 예 {example}")
+        if omitted:
+            warnings.append(f"[{i}] 합성에서 제외되는 파일 {len(omitted):,}장")
+
+    number_differences = sum(len({numbers[path] for path in paths if path in numbers}) > 1 for paths, _ in jobs)
+    name_differences = sum(len({path.name for path in paths}) > 1 for paths, _ in jobs)
+    if number_differences:
+        warnings.append(f"서로 다른 번호가 대응된 출력 {number_differences:,}장")
+    if name_differences:
+        warnings.append(f"서로 다른 원본 파일명이 대응된 출력 {name_differences:,}장")
+    return OverlayMapping(tuple(folders), jobs, excluded, tuple(origins), tuple(warnings))
+
+
+def run_overlay(params: Params, log: Logger, cancel_event: threading.Event, *, confirm_mapping=None):
+    from slice_file_safety import input_stamps, reserve_folders
+    from slice_stack_publish import MAPPING_NAME, staged_stack
+
+    folders = tuple(params.folders)
+    if len(folders) < 2:
         raise ValueError("입력 폴더는 최소 2개 이상 필요합니다.")
 
-    folder_files = [find_images(folder) for folder in params.folders]
+    def check_cancelled():
+        if cancel_event.is_set():
+            raise CancelledError("작업이 사용자에 의해 중단되었습니다.")
 
-    for folder, files in zip(params.folders, folder_files):
-        if not files:
-            raise FileNotFoundError(f"이미지가 없는 폴더입니다: {folder}")
+    with reserve_folders("빠른 합성", read=folders, write=[params.output_dir], recover_stacks=True) as refresh:
+        check_cancelled()
+        folder_files = [find_images(folder) for folder in folders]
+        for folder, files in zip(folders, folder_files):
+            if not files:
+                raise FileNotFoundError(f"이미지가 없는 폴더입니다: {folder}")
+        inputs = tuple(path for files in folder_files for path in files)
+        original = input_stamps(inputs)
+        mapping = analyze_mapping(folders, folder_files, params.match_mode, params.output_name_mode)
 
-    jobs = build_jobs(folder_files, params.match_mode, params.output_name_mode)
-    if cancel_event.is_set():
-        raise CancelledError("작업이 사용자에 의해 중단되었습니다.")
-    ensure_dir(params.output_dir)
-    refresh()
-    plan = OutputPlan(
-        (path for files in folder_files for path in files),
-        (params.output_dir / name for _, name in jobs),
-        overwrite=params.overwrite,
-    )
-    check_stack_destination(params.output_dir, (name for _, name in jobs), SUPPORTED_EXTS)
+        def validate_inputs():
+            if [find_images(folder) for folder in folders] != folder_files or input_stamps(inputs) != original:
+                raise RuntimeError("입력 레이어가 바뀌었습니다. 현재 폴더에서 대응을 다시 확인하세요.")
 
+        if mapping.warnings:
+            if confirm_mapping is None:
+                raise ValueError("레이어 대응표 확인이 필요합니다.\n" + "\n".join(mapping.warnings))
+            if not confirm_mapping(mapping):
+                raise CancelledError("레이어 대응 확인에서 합성을 취소했습니다.")
+            check_cancelled()
+            refresh()
+            validate_inputs()
+
+        sequence = _uses_sequence(params.output_name_mode)
+        with staged_stack(params.output_dir, inputs, (name for _, name in mapping.jobs), SUPPORTED_EXTS,
+                          refresh=refresh, overwrite=params.overwrite, write_mapping=sequence) as stage:
+            _compose_overlay(params, log, mapping, stage, check_cancelled)
+            if sequence:
+                stage.save_mapping(mapping.as_record(params))
+            stack = stage.publish(refresh=refresh, validate_inputs=validate_inputs, check_cancelled=check_cancelled)
+        if sequence:
+            log.write(f"레이어 대응표 · {stack.folder / MAPPING_NAME}")
+        log.progress(100, "완료")
+        return stack
+
+
+def _compose_overlay(params, log, mapping, stage, check_cancelled):
+    jobs = mapping.jobs
     log.write("========== Slice Folder N-Way Overlay Tool ==========")
-    log.write(f"입력 폴더 수: {len(params.folders):,}")
-    for i, (folder, files) in enumerate(zip(params.folders, folder_files), start=1):
-        log.write(f"[{i}] {folder}  | 이미지 수: {len(files):,}")
+    log.write(f"입력 폴더 수: {len(mapping.folders):,}")
+    for i, (folder, origin, omitted) in enumerate(zip(mapping.folders, mapping.origins, mapping.excluded), 1):
+        start_number = f"{origin}번부터" if origin is not None else "시작 번호 미확인"
+        log.write(f"[{i}] {folder} · {start_number} · 전체 {len(jobs) + len(omitted):,}장 · 제외 {len(omitted):,}장")
     log.write(f"출력 폴더: {params.output_dir}")
     log.write(f"처리 이미지 묶음 수: {len(jobs):,}")
     log.write(f"매칭 방식: {params.match_mode}")
@@ -372,11 +482,8 @@ def _run_overlay(params, log, cancel_event, refresh):
     log.write(f"크기 처리: {params.size_mode}")
     log.write("====================================================")
 
-    counts = [len(files) for files in folder_files]
-    if len(set(counts)) != 1:
-        log.write("WARNING: 폴더별 이미지 개수가 서로 다릅니다.")
-        if "정렬" in params.match_mode:
-            log.write(f"         정렬 순서 기준에서는 가장 적은 개수인 {min(counts):,}개만 처리됩니다.")
+    for warning in mapping.warnings:
+        log.write(warning)
 
     total = len(jobs)
     start = time.time()
@@ -384,8 +491,7 @@ def _run_overlay(params, log, cancel_event, refresh):
     output_material_total = 0
 
     for idx, (paths, out_name) in enumerate(jobs, start=1):
-        if cancel_event.is_set():
-            raise CancelledError("작업이 사용자에 의해 중단되었습니다.")
+        check_cancelled()
 
         arrays = [load_gray(p) for p in paths]
         arrays = align_arrays(arrays, params.size_mode, params.background_value)
@@ -399,8 +505,7 @@ def _run_overlay(params, log, cancel_event, refresh):
             params.material_value,
         )
 
-        dst = params.output_dir / out_name
-        plan.write(dst, lambda temporary: Image.fromarray(out, mode="L").save(temporary))
+        stage.write_layer(out_name, lambda temporary: Image.fromarray(out, mode="L").save(temporary))
 
         # 통계
         t = clamp_uint8(params.threshold)
@@ -414,7 +519,7 @@ def _run_overlay(params, log, cancel_event, refresh):
         elapsed = time.time() - start
         per = elapsed / max(1, idx)
         remain = per * (total - idx)
-        pct = idx / total * 100.0
+        pct = idx / total * 99.0
         log.progress(pct, f"{idx:,}/{total:,} ETA {format_seconds(remain)}")
 
         if idx == 1:
@@ -432,8 +537,8 @@ def _run_overlay(params, log, cancel_event, refresh):
 
     elapsed = time.time() - start
     log.write("")
-    log.write("================ 최종 요약 ================")
-    log.write(f"입력 폴더 수: {len(params.folders):,}")
+    log.write("================ 합성 요약 ================")
+    log.write(f"입력 폴더 수: {len(mapping.folders):,}")
     log.write(f"처리 이미지 묶음 수: {total:,}")
     log.write(f"입력 material pixel 합산: {input_material_total:,}")
     log.write(f"출력 material pixel: {output_material_total:,}")
@@ -441,8 +546,7 @@ def _run_overlay(params, log, cancel_event, refresh):
         log.write(f"출력/입력 material 비율 참고: {output_material_total / input_material_total:.4f}")
     log.write(f"소요 시간: {format_seconds(elapsed)}")
     log.write("==========================================")
-    log.progress(100, "complete")
-    return CompletedStack.capture(params.output_dir, (params.output_dir / name for _, name in jobs))
+    check_cancelled()
 
 
 BaseTk = TkinterDnD.Tk if TkinterDnD is not None else tk.Tk
@@ -565,7 +669,7 @@ class App(BaseTk):
 
         ttk.Checkbutton(settings, text="덮어쓰기", variable=self.overwrite_var).grid(row=3, column=0, sticky="w", **pad)
 
-        help_text = "정렬 순서는 같은 순번끼리, 파일명은 모든 폴더에 공통인 이름끼리 합성합니다."
+        help_text = "정렬 순서는 정렬한 위치끼리, 파일명 기준은 모든 폴더에 공통인 이름끼리 합성합니다."
         ttk.Label(root, text=help_text, foreground="#555555").grid(row=3, column=0, columnspan=3, sticky="w", padx=8, pady=6)
 
         button_frame = ttk.Frame(root)
@@ -752,6 +856,45 @@ class App(BaseTk):
             overwrite=bool(self.overwrite_var.get()),
         )
 
+    def _review_mapping(self, mapping, match_mode, answer):
+        parent = self.winfo_toplevel()
+        dialog = tk.Toplevel(parent)
+        dialog.title("빠른 합성 · 레이어 대응 확인")
+        dialog.geometry("930x610")
+        dialog.minsize(540, 370)
+        dialog.transient(parent)
+        panel = ttk.Frame(dialog, padding=12)
+        panel.pack(fill=tk.BOTH, expand=True)
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(1, weight=1)
+        excluded = sum(map(len, mapping.excluded))
+        ttk.Label(panel, text=f"{match_mode} · 출력 {len(mapping.jobs):,}장 · 제외 {excluded:,}장").grid(
+            row=0, column=0, sticky="w", pady=(0, 8))
+        details = tk.Text(panel, wrap="none")
+        details.grid(row=1, column=0, sticky="nsew")
+        vertical = ttk.Scrollbar(panel, orient="vertical", command=details.yview)
+        horizontal = ttk.Scrollbar(panel, orient="horizontal", command=details.xview)
+        vertical.grid(row=1, column=1, sticky="ns")
+        horizontal.grid(row=2, column=0, sticky="ew")
+        details.configure(xscrollcommand=horizontal.set, yscrollcommand=vertical.set)
+        details.insert("1.0", mapping.review_text())
+        details.configure(state=tk.DISABLED)
+
+        def decide(approved):
+            answer.put_nowait(approved)
+            dialog.destroy()
+
+        buttons = ttk.Frame(panel)
+        buttons.grid(row=3, column=0, sticky="e", pady=(10, 0))
+        reject = ttk.Button(buttons, text="합성 취소", command=lambda: decide(False))
+        reject.pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(buttons, text="대응 확인 후 합성", command=lambda: decide(True)).pack(side=tk.LEFT)
+        dialog.protocol("WM_DELETE_WINDOW", lambda: decide(False))
+        dialog.bind("<Escape>", lambda _event: decide(False))
+        dialog.grab_set()
+        reject.focus_set()
+        return dialog
+
     def start(self):
         if self._overlay_busy:
             return
@@ -780,9 +923,19 @@ class App(BaseTk):
                 self.tick = (percent, text)
         log = Events()
 
+        def confirm_mapping(mapping):
+            answer = queue.Queue(maxsize=1)
+            messages.put(("대응 확인", (mapping, answer)))
+            while not self.cancel_event.is_set():
+                try:
+                    return answer.get(timeout=0.06)
+                except queue.Empty:
+                    continue
+            return False
+
         def worker():
             try:
-                stack = run_overlay(params, log, self.cancel_event)
+                stack = run_overlay(params, log, self.cancel_event, confirm_mapping=confirm_mapping)
                 messages.put(("완료", stack))
             except CancelledError as exc:
                 messages.put(("중단", str(exc)))
@@ -790,7 +943,10 @@ class App(BaseTk):
                 log.write(traceback.format_exc())
                 messages.put(("오류", str(exc)))
 
+        review = None
+
         def drain():
+            nonlocal review
             if log.tick is not None:
                 pct, text = log.tick
                 self.progress_var.set(pct)
@@ -804,6 +960,19 @@ class App(BaseTk):
                     self.log_text.insert(tk.END, str(detail) + "\n")
                     self.log_text.see(tk.END)
                     continue
+                if kind == "대응 확인":
+                    mapping, answer = detail
+                    if self.cancel_event.is_set():
+                        answer.put_nowait(False)
+                    else:
+                        self.progress_label_var.set("레이어 대응 확인 대기")
+                        try:
+                            review = self._review_mapping(mapping, params.match_mode, answer)
+                        except tk.TclError:
+                            answer.put_nowait(False)
+                    continue
+                if review is not None and review.winfo_exists():
+                    review.destroy()
                 self.run_button.configure(state=tk.NORMAL)
                 self.cancel_button.configure(state=tk.DISABLED)
                 self._overlay_busy = False

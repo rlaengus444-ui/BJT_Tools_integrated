@@ -114,10 +114,14 @@ def prepare_preview(source, req, stop, counter):
             note += " / 복원 후 분포 · 복원 전 경계 유지"
     else:
         first = (
-            compare[int(using)] if compare else calculate_histogram_valley_thresholds(hist, data.max_value)
+            compare[int(using)]
+            if compare
+            else calculate_histogram_valley_thresholds(hist, data.max_value)
         )
         bounds, note = _correct_boundaries(data, req.rect, hist, first, req.options, check)
     check()
+    if using and report_metadata(reports, winner).get("carbon"):
+        note = (note + " / " if note else "") + "C 원본 확인 후 분포 · 경계 유지"
     return Preview(processed, refs, offset, winner, reports, sigma, compare, hist, first, bounds, note)
 
 

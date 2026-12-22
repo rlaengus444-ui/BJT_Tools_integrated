@@ -4,8 +4,8 @@ using System.IO;
 using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("BJT Studio")]
-[assembly: AssemblyVersion("1.15.0.0")]
-[assembly: AssemblyFileVersion("1.15.0.0")]
+[assembly: AssemblyVersion("1.15.2.0")]
+[assembly: AssemblyFileVersion("1.15.2.0")]
 class Studio {
     [STAThread] static int Main(string[] args) {
         try {

@@ -5,6 +5,8 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -15,8 +17,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from suite_state import (SettingsStore, _variables, capture_inputs, restore_inputs,
-                         settings_path)
+from suite_input_schema import INPUT_SCHEMAS
+from suite_state import SettingsConflict, SettingsStore, capture_inputs, restore_inputs, settings_path
 
 
 class StateStoreTests(unittest.TestCase):
@@ -49,7 +51,7 @@ class StateStoreTests(unittest.TestCase):
         store.save()
         before = self.path.read_bytes()
         store.set_tool('overlay', {'variables': {'threshold_var': '128'}})
-        with mock.patch('suite_state.os.replace', side_effect=PermissionError('read-only')):
+        with mock.patch('suite_settings_store.os.replace', side_effect=PermissionError('read-only')):
             with self.assertRaises(PermissionError):
                 store.save()
         self.assertEqual(self.path.read_bytes(), before)
@@ -79,9 +81,220 @@ class StateStoreTests(unittest.TestCase):
     def test_memory_only_test_store_does_not_write(self):
         store = SettingsStore(None)
         store.set_tool('sequence_z', {'variables': {'initial_z_var': '360'}})
-        with mock.patch('suite_state.tempfile.NamedTemporaryFile', side_effect=AssertionError('write')):
+        with mock.patch('suite_settings_store.tempfile.NamedTemporaryFile', side_effect=AssertionError('write')):
             store.save()
         self.assertEqual(store.tool_state('sequence_z')['variables']['initial_z_var'], '360')
+
+    def test_partial_save_keeps_other_fields_and_detects_a_later_edit_from_a_stale_view(self):
+        initial = SettingsStore(self.path)
+        initial.set_tool('inspection', {'variables': {'dpi_x_var': '300', 'dpi_y_var': '300'},
+                                       'future': {'setting': True}})
+        initial.save()
+        first, stale = SettingsStore(self.path), SettingsStore(self.path)
+        first.tool_state('inspection')['variables']['dpi_x_var'] = '400'
+        first.save()
+
+        stale.track_tool('inspection', {'schema_version': 1, 'variables': {'dpi_x_var': '300', 'dpi_y_var': '300'}})
+        stale.set_tool('inspection', {'schema_version': 1, 'variables': {'dpi_x_var': '300', 'dpi_y_var': '500'}})
+        stale.save()
+        state = SettingsStore(self.path).tool_state('inspection')
+        self.assertEqual(state['variables'], {'dpi_x_var': '400', 'dpi_y_var': '500'})
+        self.assertEqual(state['future'], {'setting': True})
+
+        stale.set_tool('inspection', {'schema_version': 1, 'variables': {'dpi_x_var': '600', 'dpi_y_var': '500'}})
+        with self.assertRaises(SettingsConflict) as error:
+            stale.save()
+        self.assertEqual(error.exception.fields, (('tools', 'inspection', 'variables', 'dpi_x_var'),))
+        self.assertEqual(SettingsStore(self.path).tool_state('inspection'), state)
+
+    def test_missing_key_conflicts_with_an_explicit_null(self):
+        first, second = SettingsStore(self.path), SettingsStore(self.path)
+        first.data['future'] = None
+        first.save()
+        second.data['future'] = 'later'
+        second.data['independent'] = 2
+        with self.assertRaises(SettingsConflict):
+            second.save()
+        saved = SettingsStore(self.path).data
+        self.assertIn('future', saved)
+        self.assertIsNone(saved['future'])
+        self.assertEqual(saved['independent'], 2)
+
+    def test_preview_import_reads_legacy_once_and_keeps_unregistered_values(self):
+        legacy = self.path.with_name('legacy-settings.json')
+        seed = SettingsStore(legacy)
+        seed.set_tool('future_tool', {'file_format': 'unknown'})
+        seed.data['future'] = {'values': []}
+        seed.save()
+        first = SettingsStore(self.path, legacy_path=legacy)
+        second = SettingsStore(self.path, legacy_path=legacy)
+        seed.data['future']['values'] = [1]
+        seed.save()
+        legacy_bytes = legacy.read_bytes()
+
+        first.track_tool('overlay', {'variables': {'threshold_var': '1'}, 'schema_version': 1})
+        first.set_tool('overlay', {'variables': {'threshold_var': '2'}, 'schema_version': 1})
+        first.save()
+        second.set_tool('inspection', {'variables': {'dpi_y_var': '700'}})
+        second.save()
+        current = SettingsStore(self.path, legacy_path=legacy)
+        self.assertEqual(current.tool_state('future_tool'), {'file_format': 'unknown'})
+        self.assertEqual(current.data['future'], {'values': []})
+        self.assertEqual(current.tool_state('overlay')['variables']['threshold_var'], '2')
+        self.assertEqual(current.tool_state('inspection')['variables']['dpi_y_var'], '700')
+        self.assertEqual(legacy.read_bytes(), legacy_bytes)
+
+    def test_normalized_studio_view_keeps_hidden_values_and_default_favorites(self):
+        store = SettingsStore(self.path)
+        store.data['studio'] = {'profiles': {'future': {'unknown': True}},
+                                'recents': [{'key': 'future_tool', 'role': 'source', 'path': 'new'}]}
+        store.save()
+        windows = [SettingsStore(self.path), SettingsStore(self.path)]
+        for window in windows:
+            studio = window.data['studio']
+            studio.update(favorites=['bjt', 'nesting', 'vld4'], profiles={}, recents=[])
+            window.mark_studio_view()
+        windows[0].data['studio']['favorites'].remove('bjt')
+        windows[0].save()
+        windows[1].data['studio']['favorites'].remove('nesting')
+        windows[1].data['studio']['recents'].append({'key': 'vld4', 'role': 'source', 'path': 'old'})
+        windows[1].save()
+        saved = SettingsStore(self.path).data['studio']
+        self.assertEqual(saved['favorites'], ['vld4'])
+        self.assertEqual(saved['profiles'], {'future': {'unknown': True}})
+        self.assertEqual([row['key'] for row in saved['recents']], ['vld4', 'future_tool'])
+
+    def test_inconsistent_favorite_reorders_report_a_conflict(self):
+        store = SettingsStore(self.path)
+        store.data['studio'] = {'favorites': ['bjt', 'nesting', 'vld4']}
+        store.save()
+        first, second = SettingsStore(self.path), SettingsStore(self.path)
+        first.data['studio']['favorites'][:] = ['nesting', 'bjt', 'vld4']
+        second.data['studio']['favorites'][:] = ['bjt', 'vld4', 'nesting', 'overlay']
+        first.save()
+        with self.assertRaises(SettingsConflict) as error:
+            second.save()
+        self.assertEqual(error.exception.fields, (('studio', 'favorites'),))
+        self.assertEqual(SettingsStore(self.path).data['studio']['favorites'], ['nesting', 'bjt', 'vld4', 'overlay'])
+
+    def test_favorite_insertion_retains_its_position_on_first_save(self):
+        store = SettingsStore(self.path)
+        store.data['studio'] = {'favorites': ['bjt', 'vld4']}
+        store.save()
+        store.data['studio']['favorites'].insert(1, 'nesting')
+        store.save()
+        self.assertEqual(SettingsStore(self.path).data['studio']['favorites'], ['bjt', 'nesting', 'vld4'])
+
+    def test_unsupported_tool_schema_is_preserved_and_user_edits_reported(self):
+        store = SettingsStore(self.path)
+        future = {'schema_version': 999, 'new_input_fields': {'test': True}}
+        store.set_tool('thermal', future)
+        store.save()
+        reopened = SettingsStore(self.path)
+        reopened.track_tool('thermal', {'schema_version': 1, 'variables': {'nx': '5'}})
+        reopened.set_tool('thermal', {'schema_version': 1, 'variables': {'nx': '5'}})
+        with self.assertRaises(ValueError):
+            reopened.set_tool('thermal', {'schema_version': 1, 'variables': {'nx': '6'}})
+        reopened.save()
+        self.assertEqual(SettingsStore(self.path).tool_state('thermal'), future)
+
+    def test_independent_processes_merge_tools_favorites_and_recents_under_the_same_lock(self):
+        seed = SettingsStore(self.path)
+        seed.data['studio'] = {'favorites': ['bjt'], 'recents': []}
+        seed.save()
+        start = self.path.parent / 'start'
+        code = '''
+import json
+from pathlib import Path
+import sys
+import time
+sys.path.insert(0, str(Path.cwd()))
+from suite_state import SettingsConflict, SettingsStore
+
+path, key, value, ready, start = sys.argv[1:]
+store = SettingsStore(path)
+store.set_tool(key, {'inputs': {'test': value}})
+store.set_tool('overlay', {'variables': {'threshold_var': value}})
+store.data['studio']['favorites'].append(key)
+store.data['studio']['recents'].insert(0, {'key': key, 'role': 'source', 'path': key})
+Path(ready).touch()
+deadline = time.monotonic() + 10
+while not Path(start).exists():
+    if time.monotonic() > deadline:
+        raise TimeoutError('parent did not start both writers')
+    time.sleep(.01)
+try:
+    store.save()
+    print('[]')
+except SettingsConflict as exc:
+    print(json.dumps(exc.fields))
+'''
+        processes = []
+        ready_files = []
+        try:
+            for key, value in (('inspection', '120'), ('recoater', '130')):
+                ready = self.path.parent / (key + '.ready')
+                ready_files.append(ready)
+                command = [sys.executable, '-B', '-X', 'utf8', '-c', code,
+                           str(self.path), key, value, str(ready), str(start)]
+                processes.append(subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE,
+                                                  stderr=subprocess.PIPE, text=True, encoding='utf-8'))
+            deadline = time.monotonic() + 8
+            while not all(marker.exists() for marker in ready_files):
+                if time.monotonic() >= deadline or any(process.poll() is not None for process in processes):
+                    self.fail('settings subprocesses did not load the same initial snapshot')
+                time.sleep(.02)
+            start.touch()
+            observed = []
+            for process in processes:
+                out, err = process.communicate(timeout=8)
+                self.assertEqual(process.returncode, 0, err)
+                observed.append(json.loads(out))
+            self.assertCountEqual(observed, [[], [['tools', 'overlay', 'variables', 'threshold_var']]])
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate(timeout=5)
+        saved = SettingsStore(self.path)
+        self.assertEqual(saved.tool_state('inspection')['inputs']['test'], '120')
+        self.assertEqual(saved.tool_state('recoater')['inputs']['test'], '130')
+        self.assertCountEqual(saved.data['studio']['favorites'], ['bjt', 'inspection', 'recoater'])
+        self.assertCountEqual([row['key'] for row in saved.data['studio']['recents']], ['inspection', 'recoater'])
+
+    def test_process_exit_releases_a_busy_settings_lock(self):
+        seed = SettingsStore(self.path)
+        seed.save()
+        ready = self.path.with_name('locked')
+        code = '''
+import sys
+from pathlib import Path
+import time
+sys.path.insert(0, str(Path.cwd()))
+from suite_settings_store import _lock_settings
+
+with _lock_settings(Path(sys.argv[1])):
+    Path(sys.argv[2]).touch()
+    time.sleep(10)
+'''
+        command = [sys.executable, '-B', '-X', 'utf8', '-c', code, str(self.path), str(ready)]
+        process = subprocess.Popen(command, cwd=ROOT)
+        try:
+            deadline = time.monotonic() + 8
+            while not ready.exists():
+                if time.monotonic() >= deadline or process.poll() is not None:
+                    self.fail('settings subprocess did not acquire the lock')
+                time.sleep(.02)
+            seed.data['changed'] = True
+            with self.assertRaises(TimeoutError):
+                seed.save()
+            self.assertNotIn('changed', SettingsStore(self.path).data)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
+        seed.save()
+        self.assertTrue(SettingsStore(self.path).data['changed'])
 
     def test_existing_legacy_inputs_migrate_once_per_tool_without_legacy_writes(self):
         from suite_ui import SuiteApp
@@ -138,6 +351,10 @@ class InputSnapshotTests(unittest.TestCase):
     def setUp(self):
         self.tcl = tk.Tcl()
 
+    def test_every_tool_has_a_settings_schema(self):
+        from suite_loader import tool_specs
+        self.assertEqual(set(tool_specs()), set(INPUT_SCHEMAS))
+
     def test_raw_invalid_text_does_not_call_get_or_persist_progress(self):
         controller = SimpleNamespace(initial_z_var=tk.StringVar(self.tcl, value='-.'),
                                      nested={'dpi': tk.StringVar(self.tcl, value='')},
@@ -159,6 +376,9 @@ class InputSnapshotTests(unittest.TestCase):
         warnings = restore_inputs('other', controller, snapshot)
         self.assertEqual(controller.canvas_width_var.get(), 2000)
         self.assertEqual(len(warnings), 1)
+        self.assertEqual(capture_inputs('other', controller)['variables']['canvas_width_var'], 'unfinished')
+        controller.canvas_width_var.set(1234)
+        self.assertEqual(capture_inputs('other', controller)['variables']['canvas_width_var'], '1234')
 
     def test_mode_preset_traces_cannot_overwrite_custom_fields(self):
         controller = SimpleNamespace(mode_var=tk.StringVar(self.tcl, value='싱글'),
@@ -194,6 +414,73 @@ GUI_AVAILABLE = os.name == 'nt' or bool(os.environ.get('DISPLAY'))
 
 @unittest.skipUnless(GUI_AVAILABLE, 'real Tk display required for all-tool roundtrip')
 class AllToolCloseReopenTests(unittest.TestCase):
+    def _close_suite(self, root, app):
+        app.request_close(confirm=False)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                if not root.winfo_exists():
+                    return
+                root.update()
+            except tk.TclError:
+                return
+            time.sleep(.01)
+        self.fail('Suite did not finish asynchronous IR archive/worker shutdown')
+
+    @unittest.skipUnless(os.environ.get('BJT_LEGACY_SETTINGS_FIXTURE'), 'optional local 1.15 profile')
+    def test_local_115_profile_restores_after_thermal_widget_tree_changes(self):
+        from tkinter import ttk
+        from suite_ui import SuiteApp, create_root
+
+        reference = Path(os.environ['BJT_LEGACY_SETTINGS_FIXTURE'])
+        original = reference.read_bytes()
+        previous = json.loads(original.decode('utf-8-sig'))
+        with tempfile.TemporaryDirectory(prefix='bjt-state-legacy-') as directory:
+            path = Path(directory) / 'settings.json'
+            shutil.copyfile(reference, path)
+            root = create_root()
+            root.withdraw()
+            try:
+                app = SuiteApp(root, test_mode=True, settings_path=path)
+                thermal = app.loader.load('thermal')
+                original_build = thermal.ThermalGUI._build_gui
+
+                def shifted_widget_tree(controller):
+                    ttk.Panedwindow(controller)
+                    original_build(controller)
+
+                with mock.patch.object(thermal.ThermalGUI, '_build_gui', shifted_widget_tree):
+                    heat = app.mount_tool('thermal', thermal)
+                arrangement = app.mount_tool('arrange', app.loader.load('arrange'))
+                self.assertNotEqual(heat.main_pane.winfo_name(), '!panedwindow')
+                self.assertFalse(app.settings_warnings)
+                restored_heat = capture_inputs('thermal', heat)
+                self.assertTrue(restored_heat['inputs'] == previous['tools']['thermal']['inputs'],
+                                'oven profile or thermocouple inputs changed')
+                legacy_panel = '!panedwindow/!frame/!canvas/!frame/'
+                for key, widget in {
+                    'box_material': '!labelframe2/!canonicalcombobox',
+                    'silicon_carbide_type': '!labelframe3/!canonicalcombobox',
+                    'conductivity_mode': '!labelframe3/!canonicalcombobox2',
+                    'oxygen_tortuosity_mode': '!labelframe5/!canonicalcombobox',
+                }.items():
+                    expected = previous['tools']['thermal']['entries'][legacy_panel + widget]
+                    self.assertTrue(restored_heat['entries'][key] == expected, f'{key} was not restored')
+                restored_arrange = capture_inputs('arrange', arrangement)
+                self.assertTrue(restored_arrange['inputs'] == previous['tools']['arrange']['inputs'],
+                                'arrangement sources or placements changed')
+                self._close_suite(root, app)
+                self.assertFalse(app.close_errors)
+                saved = SettingsStore(path).tool_state('thermal')
+                self.assertEqual(saved['schema_version'], INPUT_SCHEMAS['thermal'].version)
+                self.assertTrue(saved['entries'] == restored_heat['entries'], 'canonical entries were not saved')
+                self.assertTrue(reference.read_bytes() == original, 'legacy profile was modified')
+            finally:
+                try:
+                    root.destroy()
+                except tk.TclError:
+                    pass
+
     def test_save_failure_is_recorded_and_does_not_prevent_orderly_close(self):
         from suite_ui import SuiteApp, create_root
         root = create_root()
@@ -223,29 +510,16 @@ class AllToolCloseReopenTests(unittest.TestCase):
             roots = []
             callback_errors = []
             try:
-                def open_suite():
+                def open_suite(*, reverse=False):
                     root = create_root()
                     root.withdraw()
                     roots.append(root)
                     app = SuiteApp(root, test_mode=True, settings_path=path)
                     root.report_callback_exception = lambda kind, error, trace: callback_errors.append(str(error))
-                    for key in app.specs:
+                    for key in reversed(app.specs) if reverse else app.specs:
                         app.mount_tool(key, app.loader.load(key))
                     root.update_idletasks()
                     return root, app
-
-                def close_suite(root, app):
-                    app.request_close(confirm=False)
-                    deadline = time.monotonic() + 10
-                    while time.monotonic() < deadline:
-                        try:
-                            if not root.winfo_exists():
-                                return
-                            root.update()
-                        except tk.TclError:
-                            return
-                        time.sleep(.01)
-                    self.fail('Suite did not finish asynchronous IR archive/worker shutdown')
 
                 root, first = open_suite()
                 self.assertEqual(len(first.controllers), 16)
@@ -312,17 +586,21 @@ class AllToolCloseReopenTests(unittest.TestCase):
                 c['recoater'].camera.set('full')
                 c['vld4'].change_reference(np.array([[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]]))
                 c['vld4'].axis_enabled['Y'].set(False)
-                expected = {key: capture_inputs(key, value) for key, value in c.items()}
-                close_suite(root, first)
+                with (mock.patch('suite_state._variables', side_effect=AssertionError('automatic variable discovery')),
+                      mock.patch('suite_state._input_widgets', side_effect=AssertionError('widget path discovery'))):
+                    expected = {key: capture_inputs(key, value) for key, value in c.items()}
+                for key, state in expected.items():
+                    self.assertEqual(state['schema_version'], INPUT_SCHEMAS[key].version)
+                self._close_suite(root, first)
                 self.assertFalse(first.close_errors)
                 self.assertTrue(path.exists())
-                root, second = open_suite()
+                root, second = open_suite(reverse=True)
                 for key, controller in second.controllers.items():
                     actual = capture_inputs(key, controller)
                     with self.subTest(tool=key):
                         self.assertEqual(actual, expected[key])
                 self.assertFalse(second.settings_warnings)
-                close_suite(root, second)
+                self._close_suite(root, second)
                 self.assertFalse(second.close_errors)
                 self.assertFalse(callback_errors)
                 report_path = os.environ.get('BJT_STATE_TEST_REPORT')

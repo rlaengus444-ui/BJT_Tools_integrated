@@ -52,11 +52,21 @@ def _find_local_maxima(values: np.ndarray) -> np.ndarray:
     return np.where((values[1:-1] >= values[:-2]) & (values[1:-1] >= values[2:]))[0] + 1
 
 
+_PEAK_TOLERANCE = 0.20
+_ZERO_GUARD_FRACTION = 0.20
+
+
+def elevated_dark_mode(dark, middle):
+    """Can a measured 8-bit core fall above the virtual dark-mode guard?"""
+    return dark + _PEAK_TOLERANCE * (middle - dark) > round(256 * _ZERO_GUARD_FRACTION)
+
+
 def _valley_thresholds_log_peak(
     histogram: np.ndarray | None,
     max_value: int,
     *,
     supported=None,
+    use_dark_core=False,
 ) -> tuple[int, int] | None:
     """
     픽셀 밝기 히스토그램에서 어두운/중간/밝은 피크 3개를 잡고,
@@ -301,11 +311,38 @@ def _valley_thresholds_log_peak(
         dark, mid, bright = supported
         left, center, right = sorted(chosen)
         confirmed = (
-            abs(left - dark) <= 0.20 * (mid - dark)
-            and abs(center - mid) <= 0.20 * min(mid - dark, bright - mid)
-            and abs(right - bright) <= 0.20 * (bright - mid)
+            abs(left - dark) <= _PEAK_TOLERANCE * (mid - dark)
+            and abs(center - mid) <= _PEAK_TOLERANCE * min(mid - dark, bright - mid)
+            and abs(right - bright) <= _PEAK_TOLERANCE * (bright - mid)
             and left in carbon_candidates
         )
+
+    # A well-resolved source core can broaden into a shoulder under weak
+    # contrast. Use its observed location only if the dark side is occupied
+    # and both main peaks independently agree in this crop. This deliberately
+    # avoids treating the origin of the intensity scale as a measured peak.
+    if (
+        use_dark_core
+        and supported is not None
+        and len(chosen) in (2, 3)
+        and bin_count == 256
+        and max_value == 255
+    ):
+        dark, mid, bright = supported
+        center, right = sorted(chosen)[-2:]
+        core = int(np.rint(dark))
+        if (
+            min_peak_distance <= core <= center - min_peak_distance
+            and abs(center - mid) <= _PEAK_TOLERANCE * min(mid - dark, bright - mid)
+            and abs(right - bright) <= _PEAK_TOLERANCE * (bright - mid)
+            and peak_support(core) >= min_carbon_support
+            and np.any(np.abs(peaks - center) <= 2)
+            and right in peaks
+        ):
+            lowest = min(chosen)
+            if len(chosen) == 2 or abs(lowest - dark) <= 0.25 * (mid - dark):
+                chosen = [core if len(chosen) == 2 else lowest, center, right]
+                confirmed = True
 
     # v45 fallback:
     # 의미 있는 피크가 2개만 남고, 왼쪽 피크가 충분히 어두운 위치가 아니라면
@@ -313,7 +350,7 @@ def _valley_thresholds_log_peak(
     if len(chosen) == 2:
         chosen = sorted(int(v) for v in chosen)
         first_real_peak = int(chosen[0])
-        near_zero_guard = max(min_peak_distance, int(round(bin_count * 0.20)))
+        near_zero_guard = max(min_peak_distance, int(round(bin_count * _ZERO_GUARD_FRACTION)))
         dark_peak_already_present = first_real_peak <= near_zero_guard
         if not dark_peak_already_present:
             artificial_peak = artificial_near_zero_dark_peak(first_real_peak)
@@ -336,7 +373,7 @@ def _valley_thresholds_log_peak(
     if chosen:
         sorted_chosen_for_dark = sorted(int(v) for v in chosen)
         first_real_peak = int(sorted_chosen_for_dark[0])
-        near_zero_guard = max(min_peak_distance, int(round(bin_count * 0.20)))
+        near_zero_guard = max(min_peak_distance, int(round(bin_count * _ZERO_GUARD_FRACTION)))
         dark_peak_already_present = first_real_peak <= near_zero_guard or confirmed
         if not dark_peak_already_present:
             artificial_peak = artificial_near_zero_dark_peak(first_real_peak)
@@ -1010,6 +1047,8 @@ def calculate_histogram_valley_thresholds(
     *,
     accelerator=None,
     supported=None,
+    check_midpoints=False,
+    use_dark_core=False,
 ) -> tuple[int, int] | None:
     """
     v64 자동경계.
@@ -1027,7 +1066,9 @@ def calculate_histogram_valley_thresholds(
         return None
 
     bin_count = int(counts.size)
-    legacy_native = _valley_thresholds_log_peak(counts, max_value, supported=supported)
+    legacy_native = _valley_thresholds_log_peak(
+        counts, max_value, supported=supported, use_dark_core=use_dark_core
+    )
     otsu_bins = _multi_otsu_3class_bins(counts, accelerator=accelerator)
 
     if legacy_native is None and otsu_bins is None:
@@ -1075,6 +1116,18 @@ def calculate_histogram_valley_thresholds(
 
     use_otsu_family = shifted_by_virtual_dark or bright_before_middle_peak or bright_too_far_right
 
+    if check_midpoints and supported is not None and bin_count == 256 and max_value == 255:
+        # Two independently centered Otsu cuts can protect small dark
+        # inclusions from a valley falling very close to the dark peak.
+        dark, middle, high = supported
+        left = middle - dark
+        right = high - middle
+        if (
+            legacy_dark + 0.5 < dark + 0.40 * left
+            and abs(otsu_dark + 0.5 - (middle + dark) / 2) <= 0.10 * left
+            and abs(otsu_bright + 0.5 - (high + middle) / 2) <= 0.20 * right
+        ):
+            use_otsu_family = True
     if use_otsu_family:
         final_dark = int(otsu_dark)
         final_bright = _refine_bright_near_otsu(counts, final_dark, int(otsu_bright), max_value)

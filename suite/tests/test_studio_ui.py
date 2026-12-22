@@ -379,7 +379,8 @@ def test_unconfirmed_worker_end_cannot_be_recorded_as_success(app, monkeypatch):
 
 
 def test_cancel_during_two_writes_drains_before_restart(app, tmp_path, monkeypatch):
-    from slice_file_safety import OutputPlan, reserve_folders
+    from slice_file_safety import reserve_folders
+    from slice_stack_publish import StagedStack
     from studio_checks import Plan, inspect
     ctl = mount(app, 'arrange')
     engine = app.loader.modules['arrange']
@@ -388,26 +389,31 @@ def test_cancel_during_two_writes_drains_before_restart(app, tmp_path, monkeypat
     ctl.apply_canvas_size()
     ctl.add_folders(inputs(tmp_path), 0, 0, step=0)
     folder = tmp_path / 'drain'
+    folder.mkdir()
+    for index in range(1, 11):
+        Image.new('L', (100, 80), 11).save(folder / f'{index}.png')
+    previous = {p.name: p.read_bytes() for p in folder.glob('*.png')}
     ctl.output_folder_var.set(str(folder))
     entered = threading.Barrier(3)
     first, second = threading.Event(), threading.Event()
-    real_write = OutputPlan.write
+    real_write = StagedStack.write_layer
 
-    def block(plan, path, writer):
+    def block(stage, name, writer):
         entered.wait(timeout=6)
-        assert (first if int(path.stem) == 1 else second).wait(8)
-        return real_write(plan, path, writer)
+        assert (first if name == '1.png' else second).wait(8)
+        return real_write(stage, name, writer)
 
     with monkeypatch.context() as m:
         m.setattr(engine, 'recommended_export_workers', lambda size: 2)
-        m.setattr(OutputPlan, 'write', block)
+        m.setattr(StagedStack, 'write_layer', block)
         ctl.start_export()
         worker = ctl._suite_export_worker
         try:
             entered.wait(timeout=6)
             ctl.cancel_export()
             first.set()
-            wait(app.root, lambda: len(list(folder.glob('*.png'))) == 1 and ctl.progress_var.get() > 0, 5)
+            wait(app.root, lambda: ctl.progress_var.get() > 0, 5)
+            assert {p.name: p.read_bytes() for p in folder.glob('*.png')} == previous
             assert ctl.export_active and app.busy('arrange', ctl)
             assert app.studio.tasks.active['arrange'].status == '진행 중'
             with pytest.raises(RuntimeError, match='배치·합성'):
@@ -421,7 +427,8 @@ def test_cancel_during_two_writes_drains_before_restart(app, tmp_path, monkeypat
             first.set()
             second.set()
         wait(app.root, lambda: not app.busy('arrange', ctl))
-    assert len(list(folder.glob('*.png'))) == 2
+    assert {p.name: p.read_bytes() for p in folder.glob('*.png')} == previous
+    assert not list(folder.glob('.bjt-*'))
     with reserve_folders('available', write=[folder]):
         pass
     assert app.studio.tasks.history[0].status == '중단'
@@ -431,6 +438,42 @@ def test_cancel_during_two_writes_drains_before_restart(app, tmp_path, monkeypat
     wait(app.root, lambda: not app.busy('arrange', ctl))
     assert len(list((tmp_path/'retry').glob('*.png'))) == 10
     assert [job.status for job in app.studio.tasks.history] == ['완료', '중단']
+
+
+def test_overlay_waits_for_an_explicit_mapping_decision(app, tmp_path):
+    left, right = inputs(tmp_path)
+    (right / '0002.png').rename(right / '0010.png')
+    overlay = mount(app, 'overlay')
+    overlay.add_folder_paths([left, right])
+    output = tmp_path / 'confirmed-overlay'
+    overlay.output_dir_var.set(str(output))
+
+    def dialogs():
+        return [child for child in app.root.winfo_children() if isinstance(child, tk.Toplevel)
+                and '레이어 대응 확인' in child.title()]
+
+    def descendants(widget):
+        for child in widget.winfo_children():
+            yield child
+            yield from descendants(child)
+
+    def choose(text):
+        wait(app.root, dialogs)
+        dialog, = dialogs()
+        controls = list(descendants(dialog))
+        review, = (child for child in controls if isinstance(child, tk.Text))
+        assert '0002.png   →   [1] 0002.png  |  [2] 0003.png' in review.get('1.0', 'end')
+        assert app.busy('overlay', overlay) and not output.exists()
+        button, = (child for child in controls if child.winfo_class() == 'TButton' and child.cget('text') == text)
+        button.invoke()
+        wait(app.root, lambda: not app.busy('overlay', overlay))
+
+    overlay.start()
+    choose('합성 취소')
+    assert not output.exists() and overlay.completed_stack is None
+    overlay.start()
+    choose('대응 확인 후 합성')
+    assert len(overlay.completed_stack.files) == 10
 
 
 def test_stale_arrangement_cannot_export_incomplete_stack(app, tmp_path, monkeypatch):

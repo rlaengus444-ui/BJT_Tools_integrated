@@ -157,7 +157,7 @@ class SEMGroupDialog:
         balance = "자동" if method == BEST and owner._balance_var.get() else "꺼짐"
         ttk.Label(
             preview,
-            text=f"8비트 {method} · 위치별 밝기 보정 {balance} · TIFF 상한 {owner.tiff_limit_var.get()} · 미세 복원 {'자동' if owner.restore_details_var.get() else '꺼짐'} · 사진별 자동 경계",
+            text=f"8비트 {method} · 위치별 밝기 보정 {balance} · TIFF 상한 {owner.tiff_limit_var.get()} · 미세 복원·C 확인 {'자동' if owner.restore_details_var.get() else '꺼짐'} · 사진별 자동 경계",
             wraplength=920,
         ).pack(side="bottom", anchor="w")
         self.canvas = ImageCanvas(preview, "기준 사진", rect_callback=self.select)

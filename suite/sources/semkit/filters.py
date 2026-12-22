@@ -198,10 +198,14 @@ def _guide_start(raw, initial):
 
 def _guide_terms(p, guide, mean):
     mu = _guide_box(guide)
-    numerator = _guide_box(guide * p)
-    numerator -= mu * mean
-    variance = _guide_box(guide * guide)
-    variance -= mu * mu
+    work = guide * p
+    numerator = _guide_box(work)
+    np.multiply(mu, mean, out=work)
+    numerator -= work
+    np.square(guide, out=work)
+    variance = _guide_box(work)
+    np.square(mu, out=work)
+    variance -= work
     np.maximum(variance, 0.0, out=variance)
     return mu, numerator, variance
 
@@ -219,7 +223,14 @@ def _guided_steps(raw, sigma, strength, passes, initial=2.0, check=None, *, star
         if check is not None:
             check()
         mu, num, var = start[3:] if not step and start is not None else _guide_terms(p, guide, mean)
-        slope = num / (var + epsilon)
+        # The first pass shares immutable statistics across strengths. Later
+        # passes own their variance plane and can recycle it for the slope.
+        if not step and start is not None:
+            slope = var + epsilon
+        else:
+            slope = var
+            slope += epsilon
+        np.divide(num, slope, out=slope)
         del num, var
         new = _guide_box(slope)
         new *= guide
@@ -262,6 +273,11 @@ def _raw_support(raw, refs, sigma):
 
 
 FALLBACK = "선택 보류"
+
+
+def weak_bright_gap(refs, sigma):
+    """Use one gap-to-noise criterion for both scoring and boundary verification."""
+    return refs[2] - refs[1] <= 3.0 * sigma
 
 
 def _coherent(mask, minimum=5, maximum=None):
@@ -483,7 +499,9 @@ def _map_deferred_field(raw, params, check):
     if local_mid.min() < 2 or local_gap.min() < 10:
         return None
     # Scale from black below the middle mode to avoid clipping genuine dark cores.
-    mapped = np.where(raw < local_mid, raw * (mid / local_mid), (raw - local_mid) * (gap / local_gap) + mid)
+    mapped = np.where(
+        raw < local_mid, raw * (mid / local_mid), (raw - local_mid) * (gap / local_gap) + mid
+    )
     np.rint(mapped, out=mapped)
     if np.count_nonzero((mapped < 0) | (mapped > 255)) > 0.001 * raw.size:
         return None

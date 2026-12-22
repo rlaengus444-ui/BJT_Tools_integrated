@@ -10,9 +10,10 @@ import numpy as np
 
 from bjt_kernel_support import load_definitions
 
-SOURCE = Path(__file__).resolve().parents[1] / "sources" / "260914_BJT_model_to_lattice_STL_all_in_one.py"
-KERNEL = load_definitions(SOURCE, ["CancelledError", "check_cancel", "binary_stl_stats"], {
-    "np": np, "hashlib": hashlib, "struct": struct,
+SOURCE = Path(__file__).resolve().parents[1] / "bjt_model" / "stl.py"
+CANCEL = load_definitions(SOURCE.with_name("common.py"), ["CancelledError", "check_cancel"])
+KERNEL = load_definitions(SOURCE, ["binary_stl_stats"], {
+    "np": np, "hashlib": hashlib, "struct": struct, **CANCEL,
 })
 stats = KERNEL["binary_stl_stats"]
 RECORD = struct.Struct("<12fH")

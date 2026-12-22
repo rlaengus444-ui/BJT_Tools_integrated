@@ -8,9 +8,14 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 
-FIXTURES = Path(__file__).resolve().parents[1] / "suite" / "배포_빌드" / "helpers" / "bjt_fixtures.py"
+SUITE = Path(__file__).resolve().parents[1] / "suite"
+sys.path.insert(0, str(SUITE / "tests"))
+from bjt_kernel_support import model_source_files
+
+FIXTURES = SUITE / "배포_빌드" / "helpers" / "bjt_fixtures.py"
 CASES = {"reconstruct_crop_center", "hex_line_xyz_bmp", "square_line_xy_png",
          "hex_face_xyz", "shell_only", "model_full"}
 DEPENDENCIES = ("numpy", "scipy", "vtk", "Pillow", "psutil", "numba", "trimesh", "shapely", "scikit-image", "rtree")
@@ -43,6 +48,7 @@ def provenance(path):
 
 def worker(source, fixture, output):
     source_info, fixture_info = provenance(source), provenance(fixture)
+    sys.path.insert(0, str(source.parent.parent if source.parent.name == "sources" else source.parent))
     module = load_module("_bjt_parity_source", source)
     fixtures = load_module("_bjt_parity_fixtures", fixture)
     helper = getattr(module, "_bjt_native_edge_backend", None)
@@ -61,6 +67,7 @@ def worker(source, fixture, output):
     result["dependencies"] = versions()
     result["source"] = source_info
     result["fixture"] = fixture_info
+    result["model_modules"] = {path.name: provenance(path) for path in model_source_files(source)}
     wrapper = output / "bjt_mesh_native.py"
     library_dir = output / "native"
     libraries = list(library_dir.iterdir()) if library_dir.is_dir() else []
@@ -151,7 +158,18 @@ def main():
     for side, source in (("baseline", args.baseline_source), ("candidate", args.candidate_source)):
         work = output / side
         work.mkdir()
-        (work / "source.py").write_bytes(source.read_bytes())
+        (work / "sources").mkdir()
+        (work / "sources" / "source.py").write_bytes(source.read_bytes())
+        files = model_source_files(source)
+        if files:
+            (work / "bjt_model").mkdir()
+            for path in files:
+                (work / "bjt_model" / path.name).write_bytes(path.read_bytes())
+        for name in ("slice_file_safety.py", "layer_formats.py", "slice_stack_publish.py"):
+            path = next((root / name for root in (source.parent, source.parent.parent, SUITE)
+                         if (root / name).is_file()), None)
+            if path is not None:
+                (work / name).write_bytes(path.read_bytes())
         (work / "fixture.py").write_bytes(fixture_bytes)
         if wrapper_bytes is not None:
             (work / "bjt_mesh_native.py").write_bytes(wrapper_bytes)
@@ -159,20 +177,26 @@ def main():
             (work / "native").mkdir()
             (work / "native" / platform_name).write_bytes(library_bytes)
     results, errors = {}, []
-    for side in ("baseline", "candidate"):
-        work = output / side
-        env = os.environ.copy()
-        env["LOCALAPPDATA"] = str(work / "localappdata")
-        env["NUMBA_CACHE_DIR"] = str(work / "numba_cache")
-        (work / "localappdata").mkdir()
-        (work / "numba_cache").mkdir()
-        with (work / "worker.log").open("w", encoding="utf-8") as log:
-            process = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--worker-source", str(work / "source.py"), "--worker-fixture", str(work / "fixture.py"), "--output-dir", str(work)], env=env, stdout=log, stderr=subprocess.STDOUT, check=False)
-        report = work / "parity_worker.json"
-        if process.returncode or not report.is_file():
-            errors.append({"side": side, "field": "worker", "returncode": process.returncode, "log": f"{side}/worker.log"})
-        else:
-            results[side] = json.loads(report.read_text(encoding="utf-8"))
+    # Numba builds long cache filenames for the historical embedded cores.
+    # Keep these disposable paths short even when the evidence folder is nested.
+    with tempfile.TemporaryDirectory(prefix="bjt_parity_") as scratch:
+        for side in ("baseline", "candidate"):
+            work = output / side
+            cache = Path(scratch) / side
+            appdata, numba_cache = cache / "app", cache / "nb"
+            appdata.mkdir(parents=True)
+            numba_cache.mkdir()
+            env = {**os.environ, "LOCALAPPDATA": str(appdata), "NUMBA_CACHE_DIR": str(numba_cache)}
+            command = [sys.executable, "-B", "-X", "utf8", str(Path(__file__).resolve()),
+                       "--worker-source", str(work / "sources" / "source.py"),
+                       "--worker-fixture", str(work / "fixture.py"), "--output-dir", str(work)]
+            with (work / "worker.log").open("w", encoding="utf-8") as log:
+                process = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=False)
+            report = work / "parity_worker.json"
+            if process.returncode or not report.is_file():
+                errors.append({"side": side, "field": "worker", "returncode": process.returncode, "log": f"{side}/worker.log"})
+            else:
+                results[side] = json.loads(report.read_text(encoding="utf-8"))
     differences = errors + (compare(results["baseline"], results["candidate"]) if len(results) == 2 else [])
     for side, data in results.items():
         backend = data.get("backend", {})
@@ -181,7 +205,7 @@ def main():
             differences.append({"side": side, "field": "native_success_calls", "error": "forced Rust did not complete any native sort/count call"})
     if len(results) == 2 and results["baseline"].get("fixture") != results["candidate"].get("fixture"):
         differences.append({"field": "fixture_provenance"})
-    summary = {"provenance": {side: {"source": data.get("source"), "fixture": data.get("fixture"), "native_wrapper": data.get("native_wrapper"), "native_library": data.get("native_library")} for side, data in results.items()}, "backends": {side: data.get("backend") for side, data in results.items()}, "status": "passed" if not differences else "failed", "dependencies": {side: data.get("dependencies") for side, data in results.items()}, "cases": sorted(CASES), "differences": differences}
+    summary = {"provenance": {side: {"source": data.get("source"), "fixture": data.get("fixture"), "model_modules": data.get("model_modules"), "native_wrapper": data.get("native_wrapper"), "native_library": data.get("native_library")} for side, data in results.items()}, "backends": {side: data.get("backend") for side, data in results.items()}, "status": "passed" if not differences else "failed", "dependencies": {side: data.get("dependencies") for side, data in results.items()}, "cases": sorted(CASES), "differences": differences}
     (output / "parity_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 1 if differences else 0

@@ -419,7 +419,7 @@ class Layout:
         )
         self._highlight_check = ttk.Checkbutton(panel, text="고명도 보조", variable=self.highlights_var)
         self._restore_check = ttk.Checkbutton(
-            panel, text="흐린 영상 미세 복원", variable=self.restore_details_var, command=self._on_filter
+            panel, text="미세 복원 · C 원본 확인", variable=self.restore_details_var, command=self._on_filter
         )
         for box in (self._measure_check, self._balance_button, self._highlight_check, self._restore_check):
             box.pack(anchor="w", pady=1)

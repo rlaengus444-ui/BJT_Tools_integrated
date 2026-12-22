@@ -30,7 +30,7 @@ from numba import njit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "suite/tests"))
-from bjt_kernel_support import load_definitions
+from bjt_kernel_support import load_stl_definitions, model_source_files, stl_source
 
 NAMES = ["CancelledError", "check_cancel", "_AIO_FAST_EXACT_RECORD_DTYPE", "_BJT_EDGE_DTYPE",
          "_BJT_EDGE_FIELDS", "_bjt_edges_and_buckets", "_bjt_edge_counts", "_bjt_verify_edges"]
@@ -71,9 +71,9 @@ def fixture(path, cubes, geometry):
 
 
 def kernels(source):
-    text = source.read_text(encoding="utf-8")
+    text = stl_source(source).read_text(encoding="utf-8")
     names = NAMES + (["_bjt_native_edge_backend"] if "def _bjt_native_edge_backend(" in text else [])
-    namespace = load_definitions(source, names, {"np": np, "Path": Path, "tempfile": tempfile,
+    namespace = load_stl_definitions(source, names, {"np": np, "Path": Path, "tempfile": tempfile,
         "shutil": shutil, "format_bytes": str, "__file__": str(source)})
     for name in ("_bjt_edges_and_buckets", "_bjt_edge_counts"):
         namespace[name] = njit(cache=False, nogil=True)(namespace[name])
@@ -213,6 +213,8 @@ def main():
             copies["candidate/native/bjt_mesh_native.build.json"] = metadata
         # Read and copy every executable input before launching ANY worker.
         # Later repository edits/rebuilds cannot change these loaded copies.
+        for side, source in (("baseline", args.baseline_source), ("candidate", args.source)):
+            copies.update({f"{side}/bjt_model/{path.name}": path for path in model_source_files(source)})
         for relative, original in copies.items():
             data = original.read_bytes()
             target = snapshot / relative
