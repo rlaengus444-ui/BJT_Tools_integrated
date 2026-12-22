@@ -194,7 +194,8 @@ def test_backend_mesh_rejection_is_inconclusive(monkeypatch):
     def reject(mesh):
         raise ValueError("deliberate backend rejection")
 
-    monkeypatch.setattr(geometry, "_manifold", reject)
+    from chitu_overlap import mesh_validation
+    monkeypatch.setattr(mesh_validation, "_manifold", reject)
     result = check_overlaps([box("a"), box("b", center=(2, 0, 0))])
     assert result["status"] == "inconclusive"
     assert "backend rejection" in result["objects"][0]["errors"][-1]

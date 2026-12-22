@@ -115,7 +115,7 @@ def fingerprint():
     functions = (TriangleBatch.__init__, TriangleBatch.classify, _array, _ptr, _call)
     token = tuple(id(function) for function in functions)
     if token != _bridge_token:
-        from .geometry import _code_signature
+        from .signatures import _code_signature
         digest = hashlib.sha256()
         for function in functions:
             digest.update(_code_signature(function.__code__).encode())

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
 import tempfile
 import threading
 import time
@@ -16,7 +15,10 @@ import numpy as np
 from numba import njit
 from PIL import Image
 
-from .common import Logger, _bjt_memory_available, _bjt_workers, format_bytes
+from layer_pixels import open_layer
+
+from .common import Logger, _bjt_memory_available, _bjt_workers, find_images, format_bytes
+from .layer_stack import LayerStack
 from .shell import (
     CancelledError as CancelledError,
     _cleanup_mask_cache_temp, _close_memmap_store, check_cancel, clamp_int,
@@ -29,17 +31,6 @@ try:
     import cv2
 except ImportError:
     cv2 = None
-
-
-SUPPORTED_EXTS = {".png", ".bmp", ".tif", ".tiff", ".jpg", ".jpeg"}
-
-
-def natural_key(path: Path):
-    """
-    layer_1.png, layer_2.png, layer_10.png 순서 정렬용.
-    """
-    s = path.name
-    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
 
 
 def ensure_dir(path: Path):
@@ -1073,7 +1064,7 @@ def process_one_image(
     output_mode_key = params.output_mode.strip().lower()
     needs_gray = output_mode_key in ["grayscale 유지", "grayscale", "gray", "원본밝기 유지"]
     if material_mask is None or needs_gray:
-        _gray_img, arr = load_image_gray(src)
+        _gray_img, arr = load_image_gray(src, params.print_is_white, cancel_event)
         check_cancel(cancel_event)
         loaded_mask = make_print_mask(arr, params.threshold, params.print_is_white)
         if material_mask is None:
@@ -1184,11 +1175,7 @@ def process_one_image(
 
 
 def find_input_images(input_dir: Path) -> List[Path]:
-    if not input_dir.exists():
-        raise FileNotFoundError(f"입력 폴더가 없습니다: {input_dir}")
-    files = [p for p in input_dir.iterdir() if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS]
-    files.sort(key=natural_key)
-    return files
+    return find_images(input_dir)
 
 
 def validate_params(params: Params):
@@ -1255,25 +1242,35 @@ def _save_output_image(image,path):
         write_1bit_bmp(packed,w,h,path)
     elif Path(path).suffix.lower()=='.png':
         image.save(path,compress_level=1,optimize=False)
+    elif Path(path).suffix.lower()=='.webp':
+        image.save(path,lossless=True)
     else:
         image.save(path)
 
 
-def run_conversion(params: Params, log: Logger, cancel_event: threading.Event | None = None):
-    images=find_input_images(params.input_dir)
-    if images:
-        with Image.open(images[0]) as im:w,h=im.size
-        requested=params.workers;actual=_bjt_workers(requested,w*h,64)
-        params=replace(params,workers=actual)
-        log.write(f'가용 RAM {format_bytes(_bjt_memory_available())} · 격자 workers {requested} -> {actual}')
-
-    validate_params(params)
-
-    images = find_input_images(params.input_dir)
+def run_conversion(params: Params, log: Logger, cancel_event: threading.Event | None = None,
+                   *, layer_stack: LayerStack | None = None):
+    warnings = validate_params(params)
+    images = layer_stack.paths if layer_stack is not None else find_input_images(params.input_dir)
     if not images:
-        raise FileNotFoundError("입력 폴더에서 이미지 파일을 찾지 못했습니다. png/bmp/tif/jpg 확인.")
+        raise FileNotFoundError("입력 폴더에서 이미지 파일을 찾지 못했습니다. PNG, BMP, TIFF, JPEG, WebP를 확인하세요.")
+    if layer_stack is None:
+        with open_layer(images[0]) as im:
+            width, height = im.size
+    else:
+        width, height = layer_stack.size
+    requested = params.workers
+    actual = _bjt_workers(requested, width * height, 64)
+    params = replace(params, workers=actual)
+    log.write(f"가용 RAM {format_bytes(_bjt_memory_available())} · 격자 workers {requested} -> {actual}")
 
     ensure_dir(params.output_dir)
+    outputs = tuple(params.output_dir / output_filename(src, i, params)
+                    for i, src in enumerate(images, start=1))
+    if layer_stack is not None:
+        # Keep the source stem and export binary masks losslessly for reconstruction.
+        outputs = tuple(path.with_suffix(".png") if path.suffix.lower() in {".jpg", ".jpeg", ".jpe", ".webp"}
+                        else path for path in outputs)
 
     log.write("========== 2D Slice Fixed-Z Lattice Converter ==========")
     log.write(f"입력 폴더: {params.input_dir}")
@@ -1301,7 +1298,6 @@ def run_conversion(params: Params, log: Logger, cancel_event: threading.Event | 
     log.write("Z축 연결성: 모든 layer에 동일 XY origin/spacing 적용")
     log.write("========================================================")
 
-    warnings = validate_params(params)
     for w in warnings:
         log.write(f"WARNING: {w}")
 
@@ -1311,20 +1307,15 @@ def run_conversion(params: Params, log: Logger, cancel_event: threading.Event | 
 
     # 이미지 크기 목록을 먼저 읽고, unique shape별 lattice mask를 미리 생성한다.
     # 이렇게 하면 병렬 처리 중 cache 생성 충돌이 없고, lattice 생성 비용도 1회로 줄어든다.
-    first_shape = None
-    unique_shapes = set()
-    shape_warning_done = False
-    for src in images:
-        with Image.open(src) as im:
-            shape = im.size  # (w, h)
-        if first_shape is None:
-            first_shape = shape
-        elif shape != first_shape and not shape_warning_done:
+    unique_shapes = {(height, width)}
+    if layer_stack is None:
+        for src in images[1:]:
+            with open_layer(src) as im:
+                unique_shapes.add((im.height, im.width))
+        if len(unique_shapes) > 1:
             log.write("WARNING: layer 이미지 크기가 서로 다릅니다.")
             log.write("         Z축 고정 격자는 각 이미지의 좌상단을 원점으로 적용됩니다.")
             log.write("         진짜 build 좌표 고정을 원하면 모든 layer가 같은 캔버스 크기여야 합니다.")
-            shape_warning_done = True
-        unique_shapes.add((shape[1], shape[0]))  # (h, w)
 
     for shape_hw in sorted(unique_shapes):
         _ = make_lattice_mask_cached(cache, shape_hw, params)
@@ -1355,8 +1346,7 @@ def run_conversion(params: Params, log: Logger, cancel_event: threading.Event | 
 
         def process_indexed(item):
             i, src = item
-            dst_name = output_filename(src, i, params)
-            dst = params.output_dir / dst_name
+            dst = outputs[i - 1]
             check_cancel(cancel_event)
             shell_h, shell_w = shell_shape_hw
             z_shell_mask = unpack_bool_mask(z_shell_masks_packed[i - 1], shell_w)
@@ -1539,3 +1529,5 @@ def run_conversion(params: Params, log: Logger, cancel_event: threading.Event | 
         for store in (z_shell_masks_packed, xy_shell_masks_packed, material_masks_packed):
             _close_memmap_store(store)
         _cleanup_mask_cache_temp(mask_cache_temp, log)
+    if layer_stack is not None:
+        return layer_stack.with_images(outputs)

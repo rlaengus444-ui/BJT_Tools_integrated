@@ -14,7 +14,7 @@ import numbers
 import json
 import hashlib
 import sys
-from types import CodeType
+from .signatures import _code_signature
 from importlib.metadata import version, PackageNotFoundError
 
 import fcl
@@ -35,22 +35,6 @@ _UNIT_SCALE = {"mm": 1., "cm": 10., "m": 1000., "in": 25.4,
                "inch": 25.4, "inches": 25.4, "um": .001, "µm": .001}
 
 _stamp_token = _stamp_value = _dependency_versions = None
-
-
-def _code_signature(code):
-    """Portable code fingerprint, independent of marshal string interning."""
-    def constant(value):
-        if isinstance(value, CodeType): return ('code', _code_signature(value))
-        if isinstance(value, tuple): return ('tuple', [constant(v) for v in value])
-        if isinstance(value, frozenset): return ('frozenset', sorted((constant(v) for v in value), key=repr))
-        if isinstance(value, bytes): return ('bytes', value.hex())
-        if isinstance(value, float): return ('float', value.hex())
-        return (type(value).__name__, repr(value))
-    information = (code.co_code.hex(), [constant(v) for v in code.co_consts], code.co_names,
-                   code.co_varnames, code.co_freevars, code.co_cellvars, code.co_argcount,
-                   code.co_posonlyargcount, code.co_kwonlyargcount, code.co_flags,
-                   code.co_exceptiontable.hex())
-    return hashlib.sha256(json.dumps(information, ensure_ascii=True).encode()).hexdigest()
 
 
 def validation_stamp():

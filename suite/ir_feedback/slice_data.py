@@ -22,7 +22,6 @@ FEATURE_NAMES = ('image_valid', 'center_coverage_pct', 'center_intensity_pct', '
                  'previous_image_valid', 'previous_center_coverage_pct', 'previous_center_intensity_pct',
                  'previous_whole_coverage_pct', 'previous_powder_layers', 'radius_mm', 'dpi_x', 'dpi_y')
 MAX_IMAGE_BYTES = 256 * 1024 * 1024
-MAX_IMAGE_PIXELS = 120_000_000
 MAX_FILES = 100_000
 MAX_ARCHIVE_BYTES = 16 * 1024**3
 # Each entry holds only a digest and six numeric results, never image bytes.
@@ -120,8 +119,11 @@ def _mapping(names, config):
         if config.first_layer + len(names) - 1 > 1_000_001:
             raise ValueError('이미지 대응 층 범위를 초과했습니다.')
         return [(config.first_layer + i, n) for i, n in enumerate(names)]
+    from layer_numbers import ambiguous
     indices = []
     for name in names:
+        if ambiguous(name):
+            raise ValueError('층 번호가 모호합니다. 원본을 확인하거나 정렬순 배정을 사용하세요: ' + name)
         match = re.search(r'(\d+)$', PurePosixPath(name.replace('\\', '/')).stem)
         if not match:
             raise ValueError('파일명 끝의 층 번호가 없습니다. 정렬순 배정 또는 번호 파일명을 사용하세요: ' + name)
@@ -163,41 +165,32 @@ def _circle(width, height, config):
 
 
 def _measure(data, config, geometry=None):
-    from PIL import Image, ImageChops, ImageOps
+    from PIL import ImageOps
+    from layer_pixels import estimate_decode, grayscale, layer_memory, open_layer
+
     if len(data) > MAX_IMAGE_BYTES:
         raise ValueError('개별 이미지가 256 MiB를 초과했습니다.')
-    with Image.open(io.BytesIO(data)) as image:
+    with open_layer(io.BytesIO(data)) as image:
         width, height = image.size
-        if image.mode in ('I', 'F') or image.mode.startswith('I;16'):
-            raise ValueError('16비트 정수·실수형 이미지는 지원하지 않습니다. 8비트 회색조/RGB 이미지로 변환하세요.')
-        if width * height > MAX_IMAGE_PIXELS or min(width, height) < 1:
-            raise ValueError('이미지 픽셀 수가 허용 범위를 벗어났습니다.')
-        if getattr(image, 'n_frames', 1) != 1:
-            raise ValueError('여러 페이지 이미지는 층별 단일 이미지로 분리해서 넣으세요.')
-        if geometry is None:
-            geometry = ((width, height), *_circle(width, height, config))
-        elif geometry[0] != (width, height):
-            raise ValueError('슬라이싱 이미지의 픽셀 크기가 서로 다릅니다.')
-        native = slice_native.measure(data, image, config, geometry)
-        if native is not None:
-            return native, geometry
-        alpha = None
-        if 'A' in image.getbands() or 'transparency' in image.info:
-            rgba = image.convert('RGBA')
-            signal, alpha = rgba.convert('L'), rgba.getchannel('A')
-        else:
-            signal = image if image.mode == 'L' else image.convert('L')
-        if not config.white_ink:
-            signal = ImageOps.invert(signal)
-        if alpha is not None:
-            signal = ImageChops.multiply(signal, alpha)
-        full = signal.histogram()
-        _, box, mask, pixels = geometry
-        hist = signal.crop(box).histogram(mask)
-        center = 100. * sum(hist[config.threshold + 1:]) / pixels
-        mean = 100. * sum(i * n for i, n in enumerate(hist)) / (255. * pixels)
-        total = 100. * sum(full[config.threshold + 1:]) / (width * height)
-        return (center, mean, total, pixels, width, height), geometry
+        area = width * height
+        with layer_memory(estimate_decode(image) + len(data) + 4 * area):
+            if geometry is None:
+                geometry = (image.size, *_circle(width, height, config))
+            elif geometry[0] != image.size:
+                raise ValueError('슬라이싱 이미지의 픽셀 크기가 서로 다릅니다.')
+            native = slice_native.measure(data, image, config, geometry)
+            if native is not None:
+                return native, geometry
+            signal = grayscale(image, 0 if config.white_ink else 255)
+            if not config.white_ink:
+                signal = ImageOps.invert(signal)
+            full = signal.histogram()
+            _, box, mask, pixels = geometry
+            hist = signal.crop(box).histogram(mask)
+            center = 100. * sum(hist[config.threshold + 1:]) / pixels
+            mean = 100. * sum(i * n for i, n in enumerate(hist)) / (255. * pixels)
+            total = 100. * sum(full[config.threshold + 1:]) / area
+            return (center, mean, total, pixels, width, height), geometry
 
 
 def _workers(width, height):
@@ -269,6 +262,18 @@ def analyze(paths, config, *, cancel=None, progress=None):
     paths = tuple(map(str, paths))
     if not paths:
         raise ValueError('ZIP 또는 이미지 파일을 선택하세요.')
+    from slice_file_safety import input_stamps, reserve_folders
+    selected = tuple(Path(p).absolute() for p in paths)
+    with reserve_folders('IR 이미지 분석', read={p.parent for p in selected}) as refresh:
+        stamps = input_stamps(selected)
+        dataset = _analyze_files(paths, config, cancel=cancel, progress=progress)
+        refresh()
+        if stamps != input_stamps(selected):
+            raise RuntimeError('IR 분석 중 입력이 변경되었습니다. 기존 데이터를 유지합니다.')
+        return dataset
+
+
+def _analyze_files(paths, config, *, cancel, progress):
     frames = None
     archive = None
     try:

@@ -27,10 +27,8 @@ def exact_collinear_seam_repair(mesh: trimesh.Trimesh, cancel_event=None, *,
     unsupported or ambiguous mesh raises ValueError; cancellation raises
     InterruptedError. No approximation or tolerance-based welding is used.
     """
-    # Imported only at call time: geometry owns ordinary validation and calls
-    # this fallback lazily, so neither import creates a module initialization
-    # cycle nor does the normal valid-mesh path load Fraction repair work.
-    from .geometry import MeshObject, _strict_topology, _validate_object
+    from .mesh import MeshObject
+    from .mesh_validation import _strict_topology, _validate_object
 
     def check_cancelled():
         if cancel_event is not None and cancel_event.is_set():

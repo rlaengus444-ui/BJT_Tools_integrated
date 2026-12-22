@@ -67,7 +67,7 @@ def _bound_controls(key, controller, section, control_type, fallback):
     bindings = {name: _control(controller, path) for name, path in getattr(schema, section).items()}
     missing = [name for name, value in bindings.items() if not isinstance(value, control_type)]
     if missing:
-        if type(controller).__module__ == '_bjt_suite_' + key:
+        if type(controller).__module__.partition('__')[0] == '_bjt_suite_' + key:
             raise TypeError(f'{key}: 입력 설정 연결을 찾을 수 없습니다. ' + ', '.join(missing))
         # Partial controllers used by standalone callers and tests can still
         # use the legacy snapshot behavior.
@@ -297,11 +297,17 @@ def _restore_collections(key, controller, inputs):
             if isinstance(item, dict) and item.get('source_id') in sources:
                 placements[name] = module.Placement(**{key: value for key, value in item.items()
                                                        if key in placement_fields})
+        order = inputs.get('placement_order', list(placements))
+        if (not isinstance(order, list) or len(order) != len(placements) or set(order) != set(placements)
+                or len(placements) != len(inputs.get('placements', {}))
+                or any(src.source_id != key for key, src in sources.items())
+                or any(item.placement_id != key for key, item in placements.items())):
+            raise ValueError('저장된 배치 순서와 원본 참조가 일치하지 않습니다. 배치를 다시 확인하세요.')
         controller.sources = sources
         controller.placements = placements
         controller.source_by_folder = {str(k): v for k, v in inputs.get('source_by_folder', {}).items()
                                        if v in sources}
-        controller.placement_order = [p for p in inputs.get('placement_order', []) if p in placements]
+        controller.placement_order = list(order)
         controller.selected_id = inputs.get('selected_id') if inputs.get('selected_id') in placements else None
         controller.copied_id = inputs.get('copied_id') if inputs.get('copied_id') in placements else None
         controller.current_layer = max(0, int(inputs.get('current_layer', 0)))

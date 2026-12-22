@@ -398,10 +398,10 @@ def test_cancel_during_two_writes_drains_before_restart(app, tmp_path, monkeypat
     first, second = threading.Event(), threading.Event()
     real_write = StagedStack.write_layer
 
-    def block(stage, name, writer):
+    def block(stage, name, writer, **checks):
         entered.wait(timeout=6)
         assert (first if name == '1.png' else second).wait(8)
-        return real_write(stage, name, writer)
+        return real_write(stage, name, writer, **checks)
 
     with monkeypatch.context() as m:
         m.setattr(engine, 'recommended_export_workers', lambda size: 2)

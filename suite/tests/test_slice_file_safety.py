@@ -15,7 +15,8 @@ from PIL import Image
 
 SUITE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SUITE))
-from slice_file_safety import OutputPlan, atomic_write, reserve_folders
+from slice_file_safety import OutputPlan, PENDING_STACK, atomic_write, reserve_folders
+from slice_stack_publish import recover_output
 import slice_replace_validation
 
 
@@ -169,28 +170,28 @@ class SliceFileSafetyTests(unittest.TestCase):
                 self.assertEqual({"1.bmp": self.before["1.bmp"]}, self.snapshot(backup))
                 self.assertFalse(any("자동복구" in line for line in self.logs))
 
-    def test_late_copy_error_restores_only_published_targets(self):
+    def test_late_copy_error_keeps_originals_live_while_staging(self):
         copy = self.exchange.shutil.copy2
-        restored = []
+
         def interrupted(src, dst):
             if Path(src) == self.b / "2.bmp":
-                Path(dst).write_bytes(b"partial")
-                raise OSError("interrupted")
-            if Path(src).parent.name.startswith("_backup"):
+                self.assertEqual(self.before, self.snapshot(self.a))
+                backup, = self.a.glob("_backup*")
                 with self.assertRaisesRegex(RuntimeError, '교체·복구 백업'):
-                    with reserve_folders('backup conflict', write=[Path(src).parent]):
+                    with reserve_folders('backup conflict', write=[backup]):
                         self.fail()
                 with self.assertRaisesRegex(RuntimeError, '교체·복구'):
-                    with reserve_folders('during-rollback', read=[self.a]):
+                    with reserve_folders('reader during staging', read=[self.a]):
                         self.fail()
-                restored.append(Path(src).name)
+                Path(dst).write_bytes(b"partial")
+                raise OSError("interrupted")
             return copy(src, dst)
+
         with patch.object(self.exchange.shutil, "copy2", side_effect=interrupted):
             with self.assertRaisesRegex(OSError, "interrupted"):
                 self.replace()
-        self.assertEqual(["1.bmp"], restored)
         self.assertEqual(self.before, self.snapshot(self.a))
-        self.assertTrue(any("자동복구 완료" in line for line in self.logs))
+        self.assertFalse(any("자동복구 완료" in line for line in self.logs))
 
     def test_changed_source_after_validation_is_not_published(self):
         def log(message):
@@ -211,25 +212,36 @@ class SliceFileSafetyTests(unittest.TestCase):
             raise RuntimeError("another editor changed the image")
 
         with patch.object(self.exchange, "check_folder_format_consistency", side_effect=fail):
-            with self.assertRaisesRegex(RuntimeError, "자동복구 실패"):
+            with self.assertRaisesRegex(RuntimeError, "자동 복구하지 못했습니다"):
                 self.replace()
         self.assertEqual(destination.read_bytes(), other)
         self.assertEqual((self.a / "1.bmp").read_bytes(), self.before["1.bmp"])
         self.assertFalse(any("자동복구 완료" in line for line in self.logs))
 
-    def test_corrupt_backup_during_rollback_reports_failure_and_restores_others(self):
+        self.assertTrue((self.a / PENDING_STACK).is_file())
+        with self.assertRaisesRegex(RuntimeError, "복구 기록"):
+            with reserve_folders("reader awaiting recovery", read=[self.a]):
+                self.fail()
+        # Put the synthetic externally edited file back in its recorded state.
+        info = destination.stat()
+        destination.write_bytes((self.b / destination.name).read_bytes())
+        os.utime(destination, ns=(info.st_atime_ns, info.st_mtime_ns))
+        with reserve_folders("recover", write=[self.a], recover_stacks=True):
+            recover_output(self.a)
+        self.assertEqual(self.before, self.snapshot(self.a))
+
+    def test_recovery_does_not_depend_on_or_rewrite_the_user_backup(self):
         def fail(*_):
             backup, = self.a.glob("_backup*")
             (backup / "2.bmp").write_bytes(b"bad")
             raise RuntimeError("final validation failed")
         with patch.object(self.exchange, "check_folder_format_consistency", side_effect=fail):
-            with self.assertRaisesRegex(RuntimeError, "자동복구 실패") as raised:
+            with self.assertRaisesRegex(RuntimeError, "final validation failed"):
                 self.replace()
-        self.assertIn("2.bmp", str(raised.exception))
-        self.assertIn("_backup", str(raised.exception))
-        self.assertEqual(self.before["1.bmp"], (self.a / "1.bmp").read_bytes())
-        self.assertEqual((self.b / "2.bmp").read_bytes(), (self.a / "2.bmp").read_bytes())
-        self.assertFalse(any("자동복구 완료" in line for line in self.logs))
+        backup, = self.a.glob("_backup*")
+        self.assertEqual(b"bad", (backup / "2.bmp").read_bytes())
+        self.assertEqual(self.before, self.snapshot(self.a))
+        self.assertTrue(any("자동복구 완료" in line for line in self.logs))
 
     def test_reject_duplicate_names_and_directory_alias(self):
         with self.assertRaises(RuntimeError):
@@ -308,7 +320,7 @@ class SliceFileSafetyTests(unittest.TestCase):
     def test_overlay_preserves_existing_output_on_encoder_failure(self):
         path = self.out / "1.bmp"
         path.write_bytes(b"original")
-        def fail(temp):
+        def fail(temp, **_):
             Path(temp).write_bytes(b"partial")
             raise OSError("encoder")
         with patch.object(Image.Image, "save", side_effect=fail):

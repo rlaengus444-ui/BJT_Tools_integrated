@@ -10,7 +10,7 @@ import traceback
 
 
 def main(argv=None):
-    from suite_loader import BASE_DIR, tool_specs, verify_sources
+    from suite_loader import BASE_DIR, tool_specs, verify_sources, verify_startup
     parser = argparse.ArgumentParser(description='BJT 통합 작업 도구')
     parser.add_argument('--list-tools', action='store_true', help='통합 도구 목록')
     parser.add_argument('--verify-sources', action='store_true', help='포함된 원본 파일 무결성 검사')
@@ -29,6 +29,7 @@ def main(argv=None):
         return 0 if all(item['valid'] for item in checks) else 1
     if extra and not args.tool:
         parser.error('도구 인수는 --tool과 함께 사용하세요: ' + ' '.join(extra))
+    verify_startup('compare' if args.compare_cli is not None else args.tool)
     from suite_runtime import ensure_runtime
     ensure_runtime()
     if args.compare_cli is not None:

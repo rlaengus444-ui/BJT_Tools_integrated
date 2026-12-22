@@ -5,16 +5,18 @@ from __future__ import annotations
 import tempfile
 import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 from .common import Logger, format_bytes, format_seconds
 from .interpolation import last_compact_stats as last_compact_stats
 from .interpolation import reconstruct_interpolated_surface as _reconstruct_interpolated, slab_reduction_logging
+from .layer_stack import LayerStack
 from .print_surface import _BJT_PRINT_MODE, reconstruct_print_surface
 from .stl import BinarySTLWriter as BinarySTLWriter, CancelledError as CancelledError
 from .stl import check_writer_cancel as check_cancel
 from .volume import (
-    Params, PreparedInput, build_layer_items, build_modeling_grid, dpi_to_mm_per_px,
+    LayerItem, Params, PreparedInput, build_layer_items, build_modeling_grid, dpi_to_mm_per_px,
     resolve_binary_settings, scan_bbox_cached, validate_params,
 )
 from .voxel_surface import _bjt57_original_surface as reconstruct_original_surface
@@ -28,24 +30,32 @@ def reconstruct_interpolated_surface(params, items, bbox, grid, resolved, log, c
     return engine(params, items, bbox, grid, resolved, log, cancel_event, mask_store)
 
 
-def reconstruct_streaming(params: Params, log, cancel_event: threading.Event) -> None:
+def reconstruct_streaming(params: Params, log, cancel_event: threading.Event,
+                          *, layer_stack: LayerStack | None = None) -> None:
     validate_params(params)
     with slab_reduction_logging(params, log):
-        _reconstruct_streaming(params, log, cancel_event)
+        _reconstruct_streaming(params, log, cancel_event, layer_stack)
 
 
-def _reconstruct_streaming(params: Params, log: Logger, cancel_event: threading.Event) -> None:
+def _reconstruct_streaming(params: Params, log: Logger, cancel_event: threading.Event,
+                           layer_stack: LayerStack | None = None) -> None:
     start_all = time.time()
 
-    with PreparedInput(params.input_path, params.recursive) as prepared:
-        items = build_layer_items(prepared.images, params.respect_number_gaps, log)
+    with ExitStack() as resources:
+        if layer_stack is None:
+            prepared = resources.enter_context(PreparedInput(params.input_path, params.recursive))
+            items = build_layer_items(prepared.images, params.respect_number_gaps, log)
+            image_count = len(prepared.images)
+        else:
+            items = [LayerItem(path, number) for path, number in zip(layer_stack.paths, layer_stack.numbers)]
+            image_count = len(items)
         resolved = resolve_binary_settings(params, items, log)
 
         log.write("")
         log.write("================ 입력 조건 ================")
         log.write(f"입력: {params.input_path}")
         log.write(f"출력: {params.output_stl}")
-        log.write(f"실제 이미지 수: {len(prepared.images):,}")
+        log.write(f"실제 이미지 수: {image_count:,}")
         log.write(f"적층 레이어 수: {len(items):,}")
         log.write(f"X DPI={params.dpi_x:g}, Y DPI={params.dpi_y:g}")
         log.write(f"픽셀 피치: X={dpi_to_mm_per_px(params.dpi_x):.6f} mm, Y={dpi_to_mm_per_px(params.dpi_y):.6f} mm")
@@ -61,7 +71,10 @@ def _reconstruct_streaming(params: Params, log: Logger, cancel_event: threading.
             cache_path = Path(cache_dir) / "input_masks.pack"
             mask_store = None
             try:
-                bbox, mask_store = scan_bbox_cached(items, params, resolved, log, cancel_event, cache_path)
+                bbox, mask_store = scan_bbox_cached(
+                    items, params, resolved, log, cancel_event, cache_path,
+                    expected_size=layer_stack.size if layer_stack is not None else None,
+                )
                 grid = build_modeling_grid(bbox, params)
                 zsp = params.layer_thickness_mm
 

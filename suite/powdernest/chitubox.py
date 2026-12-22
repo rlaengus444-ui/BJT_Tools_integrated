@@ -13,15 +13,17 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import struct
-import tempfile
 import time
 
 import numpy as np
 import trimesh
 
+from slice_file_safety import reserve_folders
+from slice_stack_publish import staged_files
+
+from .io import _write_checked_text
 from .types import Model, Placement, RequestItem, matrix_for, matrices_for
 
 
@@ -60,7 +62,12 @@ def read_chitubox(path) -> list[ChituboxObject]:
     A supplied build size is needed to recover PowderNest coordinates because
     legacy CHITUBOX projects do not contain a machine/build-box profile.
     """
-    path = Path(path)
+    path = Path(path).resolve()
+    with reserve_folders('CHITUBOX 프로젝트 읽기', read=[path.parent]):
+        return _read_chitubox(path)
+
+
+def _read_chitubox(path):
     file_size = path.stat().st_size
     if not HEADER_SIZE <= file_size <= MAX_FILE_SIZE:
         raise ValueError('CHITUBOX 프로젝트 크기가 올바르지 않습니다')
@@ -120,7 +127,7 @@ def _coordinate_rounding_errors_mm(original, encoded) -> tuple[float, float]:
     return coordinate_error, displacement
 
 
-def export_chitubox(models, items, settings, result, path, *, progress=None) -> Path:
+def export_chitubox(models, items, settings, result, path, *, progress=None, validate_destinations=None) -> Path:
     """Validate, stage, then replace a native legacy Basic project and manifest.
 
     The original layout must pass the user's unchanged validation settings.
@@ -131,15 +138,19 @@ def export_chitubox(models, items, settings, result, path, *, progress=None) -> 
 
     ``<path>.json`` records the machine dimensions, coordinate conversion,
     source placement transforms, quantization error and both validation reports.
-    The .chitubox file opens independently; the manifest is for traceability.
-    Each replacement is atomic; an I/O failure between replacements can leave
-    the newly written project with an older or missing companion manifest.
+    The manifest contains the digest of its independently readable project.
+    The two files are published as a recoverable set.
     """
     from .export_safety import protect_model_outputs
-    protect_model_outputs(models,path,'chitubox')
     from .validation import validate
     from .geometry import _geometry_epsilon
 
+    def protect():
+        protect_model_outputs(models, path, 'chitubox')
+        if validate_destinations is not None:
+            validate_destinations()
+
+    protect()
     started = time.perf_counter()
     def notify(message):
         if progress is not None:
@@ -281,21 +292,15 @@ def export_chitubox(models, items, settings, result, path, *, progress=None) -> 
         'prewrite_seconds': time.perf_counter() - started,
         'sharing_rule': 'exact normalized vertex/face equality, exact world reconstruction, identical geometry epsilon and CAD allowance',
         'all_encoded_pairs_checked': encoded_validation['checked_pairs'] == len(entries) * (len(entries) - 1) // 2}
-    manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2, allow_nan=False) + '\n'
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    staged = []
-    try:
+    def save_project(temporary):
         notify('프로젝트 파일을 기록하고 다시 읽어 좌표를 확인하고 있습니다…')
-        with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.powdernest-', suffix='.tmp', delete=False) as stream:
-            temporary = Path(stream.name)
-            staged.append(temporary)
+        with temporary.open('wb') as stream:
             stream.write(header)
             stream.write(table)
             for local, faces in prepared:
                 for first in range(0, len(faces), 65536):
                     stream.write(local[faces[first:first + 65536]].tobytes(order='C'))
-        decoded = read_chitubox(temporary)
+        decoded = _read_chitubox(temporary)
         if len(decoded) != len(prepared):
             raise ValueError('CHITUBOX 저장 후 객체 수 검증에 실패했습니다')
         for index, obj in enumerate(decoded):
@@ -307,14 +312,13 @@ def export_chitubox(models, items, settings, result, path, *, progress=None) -> 
             expected = expected[faces].reshape((-1, 3))
             if not np.array_equal(obj.vertices_in_build_box(settings.size), expected):
                 raise ValueError('CHITUBOX 저장 후 좌표 검증에 실패했습니다')
-        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
-                                         prefix='.powdernest-', suffix='.json.tmp', delete=False) as stream:
-            manifest_temporary = Path(stream.name)
-            staged.append(manifest_temporary)
-            stream.write(manifest_text)
-        os.replace(temporary, path)
-        os.replace(manifest_temporary, Path(str(path) + '.json'))
-    finally:
-        for temporary in staged:
-            temporary.unlink(missing_ok=True)
+
+    manifest_name = path.name + '.json'
+    with reserve_folders('CHITUBOX 프로젝트 저장', write=[path.parent], recover_stacks=True) as refresh:
+        with staged_files(path.parent, [path.name, manifest_name], refresh=refresh) as stage:
+            manifest['project_sha256'] = stage.write_file(path.name, save_project)
+            manifest['run_id'] = stage.run_id
+            manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2, allow_nan=False) + '\n'
+            stage.write_file(manifest_name, lambda temp: _write_checked_text(temp, manifest_text))
+            stage.publish(refresh=refresh, validate_inputs=protect)
     return path

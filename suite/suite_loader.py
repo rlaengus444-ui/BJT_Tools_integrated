@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sys
 import threading
+from uuid import uuid4
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -20,19 +21,44 @@ def tool_specs():
     return {tool['id']: tool for tool in read_manifest()['tools']}
 
 
-def verify_sources():
+def _source_layout():
+    if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
+        return 'frozen'
+    return 'checkout' if (BASE_DIR / '배포_빌드').is_dir() else 'portable'
+
+
+def verify_sources(key=None):
+    """Check actual files. Frozen helper modules in the PYZ archive have no loose .py."""
+    layout = _source_layout()
+    m = read_manifest()
     checks = []
-    for tool in read_manifest()['tools']:
-        path = BASE_DIR / tool['source']
-        data = path.read_bytes()
-        checks.append({'id': tool['id'], 'valid': hashlib.sha256(data).hexdigest() == tool['sha256'],
-                       'bytes': len(data), 'path': str(path)})
-    for dependency in read_manifest().get('dependencies', []):
-        path = BASE_DIR / dependency['path']
-        data = path.read_bytes()
-        checks.append({'id': dependency['path'], 'valid': hashlib.sha256(data).hexdigest() == dependency['sha256'],
-                       'bytes': len(data), 'path': str(path)})
+    for item in m['tools'] + m['dependencies'] + m.get('portable_helpers', []):
+        name = item.get('source') or item['path']
+        if key is not None:
+            if item.get('id', key) != key or key not in item.get('tools', [key]):
+                continue
+            if 'checkout' in item and name != 'portable_start.py':
+                continue
+        if 'checkout' in item:
+            if layout == 'checkout':
+                name = item['checkout']
+            elif layout == 'frozen' and not name.startswith('frozen_validation/'):
+                continue
+        path = BASE_DIR / name
+        try:
+            data = path.read_bytes()
+        except OSError:
+            data = None
+        checks.append({'id': item.get('id', name), 'path': str(path),
+                       'valid': data is not None and hashlib.sha256(data).hexdigest() == item['sha256'],
+                       'bytes': len(data) if data is not None else 0})
     return checks
+
+
+def verify_startup(key=None):
+    failed = [str(r['id']) for r in verify_sources(key) if not r['valid']]
+    if failed:
+        raise RuntimeError('실행 파일이 누락되었거나 변경되었습니다. ' + ', '.join(failed))
 
 
 def compile_tool(tool, source):
@@ -67,6 +93,7 @@ class ToolLoader:
         self.modules = {}
         self.base_factory = base_factory
         self.lock = threading.RLock()
+        self.namespace = uuid4().hex
 
     def release(self):
         """Drop this window's dynamically adapted classes on the Tk thread.
@@ -100,7 +127,7 @@ class ToolLoader:
             if hashlib.sha256(source).hexdigest() != tool['sha256']:
                 raise RuntimeError('원본 모듈이 변경되었습니다. source_manifest.json과 대조하세요: ' + str(path))
             code, changed = compile_tool(tool, source)
-            name = '_bjt_suite_' + key
+            name = f'_bjt_suite_{key}__{self.namespace}'
             spec = importlib.util.spec_from_file_location(name, path)
             module = importlib.util.module_from_spec(spec)
             if tool['embedded_base']:

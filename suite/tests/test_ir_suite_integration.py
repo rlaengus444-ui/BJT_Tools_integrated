@@ -30,11 +30,11 @@ from suite_loader import read_manifest, verify_sources
 
 NON_IR_SOURCE_HASHES = {
     'bjt': 'dbf0b7bf03140dceab4dd918048222d2f4ff1a42dafb2085321f5415d62a3291',
-    'arrange': '027a245fc161b5e9d117f371d40ca93be9ba4b4a68a4d1cff025cb564ac1b29b',
-    'overlay': '90931a34d66f37f2141a4319e58924023fcbbf300dfa5cccafeb890ca6c50a3a',
-    'exchanger': '88542f8f0b86fcd088b4b74d0e7caa128abe0d8fc40a86f74de9588d861de6a7',
+    'arrange': '42e4d06ba007ba6ef9428a1955099725bbb43150f15f1a930d93806013d9059c',
+    'overlay': 'cfe63239623879b9a5d37ccf7e15a7d694c05fae515593bd6a2879f8d0ba9e22',
+    'exchanger': '052bc8579b88a351fde50cd10d16369a5eff3e7bb4c2cc0557bf51923405b5d4',
     'alignment': '7a6815494f1b4a4dc86084a0753674e44acdd01e611abda23594c3a5cb69e0fd',
-    'thermal': 'f0417aa7d0f0a0856e8ba7aab44f95a494510a864a03e057c304ca46f883bedf',
+    'thermal': '1667cde381f621a7400182568247d2b30dd78b238da8f44aaa98678731ec9bf6',
     'compare': '74be8f94a9df6e9b5ca675fe56ca164c72f62dd946616ccfe9db2802da78e929',
     'number_tools': '8ee6ea3af416fb4b01d64894eed59148ea9ba3d5bb58fc5d6c19d050b9a5a798',
     'sequence_z': 'a543e1bbf3aed9489daea48640351facd32f027f7cac7ac662c13be6aa294eb3',

@@ -29,7 +29,7 @@ def predicate_stamp():
     """Bind private validation proofs to this checker and its projections."""
     global _stamp_token, _stamp_value
     import hashlib
-    from .geometry import _code_signature
+    from .signatures import _code_signature
     functions = (loop_basis, _cross2, approximate_linking, exact_linking, detect_link, predicate_stamp)
     token = (tuple(id(function) for function in functions), PROJECTIONS)
     if token != _stamp_token:

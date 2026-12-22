@@ -10,7 +10,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 from PIL import Image, ImageTk
-from studio_checks import STAGES, Plan, inspect
+from studio_checks import STAGES, Plan, inspect, verify_preview
 from slice_file_safety import atomic_write, reserve_folders
 
 
@@ -117,7 +117,7 @@ class Inspection:
         pairing = ttk.Checkbutton(grid, text='A/B 층 순서로 비교', variable=self.by_layer_var)
         pairing.pack(side='left', padx=4)
         self.controls.append(pairing)
-        ttk.Label(root, text='번호는 파일명 마지막 숫자입니다. 범위를 비우면 최솟값~최댓값을 사용합니다. '
+        ttk.Label(root, text='25_1은 25번의 사본으로 표시합니다. 범위를 비우면 최솟값~최댓값을 사용합니다. '
                              '위치 검사는 0 또는 1부터 연속된 전체 파일이 필요하며 첫 파일을 1층으로 셉니다.',
                   foreground='#53677e').pack(anchor='w', padx=16)
         self.summary = ttk.Label(root, text='검사 결과', font=('맑은 고딕', 11, 'bold'), anchor='w')
@@ -299,18 +299,29 @@ class Inspection:
         if len(paths) == 1 and item.path and item.stage != 'compare':
             i = self.audit.files.index(item.path)
             paths = self.audit.files[max(0, i-1):i+2]
-        for p in paths:
+        if not paths:
+            return
+        from layer_pixels import open_layer
+        try:
+            roots = {p.parent for side in self.audit.inputs.values() for p in side}
+            with reserve_folders('검사 미리보기', read=roots):
+                verify_preview(self.audit, paths)
+                pictures = []
+                for p in paths:
+                    with open_layer(p) as image:
+                        side = max(1, min(410, (top.winfo_screenwidth() - 120)//len(paths)))
+                        image.thumbnail((side, side))
+                        pictures.append(image.copy())
+                verify_preview(self.audit, paths)
+        except (OSError, ValueError, RuntimeError, Image.DecompressionBombError) as exc:
+            ttk.Label(top, text=str(exc), wraplength=640, padding=14).pack()
+            return
+        for p, image in zip(paths, pictures):
             panel = ttk.Frame(top, padding=8)
             panel.pack(side='left', fill='both', expand=True)
             ttk.Label(panel, text=p.name, wraplength=260).pack()
-            try:
-                with Image.open(p, formats=('PNG', 'JPEG', 'BMP')) as image:
-                    side = min(410, (top.winfo_screenwidth() - 120)//len(paths))
-                    image.thumbnail((side, side))
-                    panel.preview = ImageTk.PhotoImage(image, master=top)
-                    ttk.Label(panel, image=panel.preview).pack()
-            except Exception as exc:
-                ttk.Label(panel, text=str(exc), wraplength=230).pack()
+            panel.preview = ImageTk.PhotoImage(image, master=top)
+            ttk.Label(panel, image=panel.preview).pack()
             ttk.Label(panel, text=str(p.parent), wraplength=260).pack()
 
     def show_reports(self):

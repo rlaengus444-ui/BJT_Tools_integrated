@@ -66,6 +66,14 @@ def _input_numbers(fields):
 
 
 
+def _retire(controller, task):
+    # A running Future cannot be cancelled. Discard its output, not its lifetime.
+    retired = {old for old in getattr(controller, '_retired', ()) if not old.done()}
+    if task is not None and not task.cancel() and not task.done():
+        retired.add(task)
+    controller._retired = retired
+
+
 class RecoaterApp:
     def __init__(self, root):
         self.root = root
@@ -490,8 +498,7 @@ class RecoaterApp:
         self.play_button.state(['disabled'])
         # An earlier background result must not overwrite an in-progress edit.
         for task in (self._model_future, self._comparison_future):
-            if task is not None:
-                task.cancel()
+            _retire(self, task)
         self._model_future = self._comparison_future = None
         self._cancel('_edit')
         self._edit = self.root.after(110, self._rebuild)
@@ -526,8 +533,7 @@ class RecoaterApp:
                 self.compare_metric.set('compact')
         self.compare_selector.configure(values=tuple(v for k, v in COMPARISONS.items() if spread or k != 'spread'))
         for task in (self._comparison_future, self._model_future):
-            if task is not None:
-                task.cancel()
+            _retire(self, task)
         self._comparisons.clear()
         self._comparison_future = self._comparison_key = None
         self.model = None
@@ -582,7 +588,8 @@ class RecoaterApp:
             ready = True
         if ready:
             self._paint(reset_entry=True)
-        if self._model_future is not None or self._comparison_future is not None:
+        _retire(self, None)
+        if self._model_future is not None or self._comparison_future is not None or self._retired:
             self._arm_poll()
 
     def _set_camera(self, value):
@@ -743,7 +750,7 @@ class RecoaterApp:
         if metric not in self._comparisons:
             if self._comparison_key != metric or self._comparison_future is None:
                 if self._comparison_future is not None:
-                    self._comparison_future.cancel()
+                    _retire(self, self._comparison_future)
                 self._comparison_key = metric
                 self._comparison_future = self._executor.submit(prepare_comparison, self.model, metric)
                 self._arm_poll()

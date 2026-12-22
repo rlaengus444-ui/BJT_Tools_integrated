@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from slice_file_safety import input_folders, reserve_folders
+
 from powdernest.cancellation import Cancelled, cancellation_scope
 from powdernest.export_safety import capture_input_identities, output_targets, protect_destinations
 from powdernest.geometry import GeometryError, load_model
@@ -33,8 +35,9 @@ def input_records(rows):
 
 def load_inputs(records, cancel, progress=None):
     loaded, failures = {}, []
+    folders = input_folders(Path(record['path']).resolve() for record in records)
     try:
-        with cancellation_scope(cancel):
+        with cancellation_scope(cancel), reserve_folders('배치 입력 읽기', read=folders):
             for i, record in enumerate(records):
                 if progress:
                     progress(f"모델 불러오기 {i+1}/{len(records)} · {Path(record['path']).name}")
@@ -84,13 +87,16 @@ def calculate(models, records, settings, cancel, progress=None):
 def save_snapshot(snapshot, destination, kind='standard', progress=None):
     if not snapshot.result.validation.get('valid'):
         raise ValueError('검증을 통과한 결과만 저장할 수 있습니다.')
-    identities=snapshot.input_identities or capture_input_identities(model.source_path for model in snapshot.models.values())
-    protect_destinations(identities,output_targets(destination,kind))
+    identities = snapshot.input_identities or capture_input_identities(model.source_path for model in snapshot.models.values())
+    targets = output_targets(destination, kind)
+
+    def protect():
+        protect_destinations(identities, targets)
+
     if kind == 'chitubox':
         from powdernest.chitubox import export_chitubox
         return export_chitubox(snapshot.models, snapshot.items, snapshot.settings,
-                               snapshot.result, destination, progress=progress)
-    if kind != 'standard':
-        raise ValueError('지원하지 않는 내보내기 형식입니다.')
+                               snapshot.result, destination, progress=progress, validate_destinations=protect)
     from powdernest.io import export_result
-    return export_result(snapshot.models, snapshot.items, snapshot.settings, snapshot.result, destination)
+    return export_result(snapshot.models, snapshot.items, snapshot.settings, snapshot.result, destination,
+                         validate_destinations=protect)

@@ -69,6 +69,9 @@ class ResultStatus:
     def __init__(self):
         self.seq = self.analysis_id = self.revision = 0
         self.single = self.group = self.stamp = self.terminal = None
+        # Per-view revisions outlive a visible tab. Do not retain closed batch rows.
+        self._runs = {}
+        self._terminals = {}
         self.kind = self.pending = self.outcome = None
         self.included = self.total = 0
 
@@ -84,11 +87,16 @@ class ResultStatus:
         return None
 
     def read(self, app, group, busy, status):
+        view = 'batch' if group else 'single'
         if not group or group.running or not group.rows:
             self.group = None
+            self._runs.pop('batch', None)
         if not app._snapshot:
             self.single = None
+            self._runs.pop('single', None)
+        self.terminal = self._terminals.get(view)
         if busy:
+            self._terminals.pop(view, None)
             self.terminal = None
             self.pending = ('save' if getattr(app, '_saving', False) or getattr(group, 'saving', False)
                             else 'compare' if getattr(group, '_compare_stop', None) else 'analysis')
@@ -104,8 +112,13 @@ class ResultStatus:
             if self.terminal != status:
                 self.seq += 1
                 self.terminal, self.kind = status, action
+                self._terminals[view] = status
             return message or '완료'
         self.terminal = None
+        self._terminals.pop(view, None)
+        if view in self._runs:
+            (self.stamp, self.analysis_id, self.revision,
+             self.included, self.total, self.outcome) = self._runs[view]
         if group and group.rows:
             # SEM sets summary exactly when an analysis or review changes its
             # inclusion counts. Avoid scanning thousands of rows on idle ticks.
@@ -119,7 +132,7 @@ class ResultStatus:
                 self.included, self.total = stats.count, len(group.paths)
                 self.outcome = ('오류' if stats.measured < self.total else
                                 '확인 필요' if stats.count < stats.measured else '완료')
-                self._record(fresh, stamp)
+                self._record(view, fresh, stamp)
             return self.outcome
         if not group and app._snapshot:
             from semkit.reports import include_snapshot
@@ -129,11 +142,11 @@ class ResultStatus:
                 self.single = app._snapshot
                 self.included, self.total = int(stamp), 1
                 self.outcome = '완료' if stamp else '확인 필요'
-                self._record(fresh, stamp)
+                self._record(view, fresh, stamp)
             return self.outcome
         return None
 
-    def _record(self, fresh, stamp):
+    def _record(self, view, fresh, stamp):
         self.stamp = stamp
         self.seq += 1
         if fresh:
@@ -143,6 +156,8 @@ class ResultStatus:
         else:
             self.revision += 1
             self.kind = 'review'
+        self._runs[view] = (self.stamp, self.analysis_id, self.revision,
+                            self.included, self.total, self.outcome)
 
 
 class StudioSignals:

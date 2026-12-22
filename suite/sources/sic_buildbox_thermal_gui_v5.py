@@ -55,6 +55,8 @@ import threading
 import queue
 import csv
 import json
+import uuid
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from dataclasses import dataclass, replace
@@ -1673,6 +1675,9 @@ class ThermalGUI(tk.Tk):
         self.minsize(1240, 760)
 
         self.result = None
+        self._last_success = None
+        self._run_pending = None
+        self._previous_result = False
         self.worker = None
         self.stop_event = threading.Event()
         self.msg_queue = queue.Queue()
@@ -3584,6 +3589,13 @@ CSV Export
             oven_profile_min_c=self._profile_values(),
         )
 
+    def _result_origin(self):
+        if not self._last_success:
+            return ""
+        run_id, inputs, completed = self._last_success
+        return (f"{completed[:19]} UTC · {run_id[:8]} · "
+                f"{inputs.lx_mm:g} × {inputs.ly_mm:g} × {inputs.lz_mm:g} mm")
+
     def _run(self):
         if getattr(self, 'running', False) or (self.worker and self.worker.is_alive()):
             return
@@ -3594,6 +3606,8 @@ CSV Export
             self._dialogs.showerror("Input error", str(e))
             return
 
+        self._run_pending = (uuid.uuid4().hex, inp)
+        self._previous_result = True
         # Persist exactly the inputs used for this run.
         self._save_settings(silent=True)
 
@@ -3601,7 +3615,8 @@ CSV Export
         self.run_btn.configure(state=tk.DISABLED)
         self.stop_btn.configure(state=tk.NORMAL)
         self.progress["value"] = 0
-        self.status.config(text="Running...")
+        self.status.config(text=("계산 중 · 표시 중인 이전 결과 " + self._result_origin()
+                                 if self._last_success else "Running..."))
 
         def progress(frac):
             self.msg_queue.put(("progress", frac))
@@ -3676,8 +3691,12 @@ CSV Export
                 elif kind == "done":
                     self.running = False
                     self.result = payload
+                    run_id, inputs = self._run_pending
+                    self._last_success = (run_id, inputs, datetime.now(timezone.utc).isoformat())
+                    self._run_pending = None
+                    self._previous_result = False
                     self.progress["value"] = 100
-                    self.status.config(text="Completed")
+                    self.status.config(text="완료 · " + self._result_origin())
                     self.run_btn.configure(state=tk.NORMAL)
                     self.fit_btn.configure(state=tk.NORMAL)
                     self.stop_btn.configure(state=tk.DISABLED)
@@ -3690,7 +3709,10 @@ CSV Export
                     getattr(self, "_task_event", lambda *_: None)("완료", "시뮬레이션 완료")
                 elif kind == "error":
                     self.running = False
-                    self.status.config(text="Stopped / error")
+                    self._run_pending = None
+                    self._previous_result = True
+                    self.status.config(text=("중단 또는 오류 · 이전 결과 " + self._result_origin()
+                                             if self._last_success else "Stopped / error"))
                     self.run_btn.configure(state=tk.NORMAL)
                     self.fit_btn.configure(state=tk.NORMAL)
                     self.stop_btn.configure(state=tk.DISABLED)
@@ -3840,7 +3862,8 @@ CSV Export
         self.o2_hover_lines = [l1, l2, l3]
 
         try:
-            ambient = float(self.o2_ambient.get())
+            ambient = (self._last_success[1].o2_ambient_percent if self._last_success and self.result is r
+                       else float(self.o2_ambient.get()))
             self.o2_ax.axhline(
                 ambient, linestyle="--", linewidth=1.0,
                 label=self._tr("Ambient O₂")
@@ -3948,8 +3971,10 @@ CSV Export
         if not r.o2_enabled:
             lines.append("O₂ diffusion was disabled for this run.")
         else:
-            ambient = float(self.o2_ambient.get())
-            initial = float(self.o2_initial.get())
+            ambient = (self._last_success[1].o2_ambient_percent if self._last_success and self.result is r
+                       else float(self.o2_ambient.get()))
+            initial = (self._last_success[1].o2_initial_percent if self._last_success and self.result is r
+                       else float(self.o2_initial.get()))
 
             lines += [
                 f"Ambient O₂: {ambient:.4f} vol%",
@@ -4034,8 +4059,10 @@ CSV Export
         self.o2_field_next_btn.configure(state=state)
 
         try:
-            ambient = float(self.o2_ambient.get())
-            initial = float(self.o2_initial.get())
+            ambient = (self._last_success[1].o2_ambient_percent if self._last_success and self.result is r
+                       else float(self.o2_ambient.get()))
+            initial = (self._last_success[1].o2_initial_percent if self._last_success and self.result is r
+                       else float(self.o2_initial.get()))
         except Exception:
             ambient = float(np.nanmax(r.o2_snapshots_percent))
             initial = float(np.nanmin(r.o2_snapshots_percent))
@@ -4591,19 +4618,32 @@ CSV Export
         self.summary.configure(state=tk.DISABLED)
 
     def _export_csv(self):
-        if self.result is None:
+        if getattr(self, 'running', False):
+            self._dialogs.showinfo("Export", "계산이 끝난 뒤 결과를 저장하세요.")
+            return
+        origin = getattr(self, '_last_success', None)
+        if self.result is None or not origin:
             self._dialogs.showinfo("Export", "Run a simulation first.")
             return
 
+        run_id, inputs, completed = origin
+        r = self.result
+        try:
+            stale = self._previous_result or self._collect_inputs() != inputs
+        except (ValueError, TypeError, tk.TclError):
+            stale = True
+        if stale and not self._dialogs.askyesno(
+                "이전 계산 결과", f"현재 입력 또는 최근 실행과 다릅니다.\n"
+                f"이전 성공 결과를 내보낼까요?\n{completed} · {run_id[:8]}"):
+            return
         path = self._dialogs.asksaveasfilename(
             defaultextension=".csv",
             filetypes=[("CSV files", "*.csv")],
-            initialfile="sic_buildbox_thermal_result.csv"
+            initialfile=f"sic_buildbox_thermal_{run_id[:8]}.csv"
         )
         if not path:
             return
 
-        r = self.result
         with open(path, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
             w.writerow([
@@ -4615,7 +4655,8 @@ CSV Export
                 "center_k_eff_WmK", "k_eff_mode",
                 "o2_center_volpct", "o2_top_volpct",
                 "o2_avg_volpct", "o2_min_volpct", "o2_max_volpct",
-                "o2_center_Deff_m2s", "o2_center_dose_air_h"
+                "o2_center_Deff_m2s", "o2_center_dose_air_h",
+                "run_id", "completed_utc", "previous_result", "lx_mm", "ly_mm", "lz_mm"
             ])
             for i in range(len(r.time_min)):
                 w.writerow([
@@ -4632,7 +4673,8 @@ CSV Export
                     r.o2_min_percent[i],
                     r.o2_max_percent[i],
                     r.o2_deff_center_m2s[i],
-                    r.o2_center_dose_air_h[i]
+                    r.o2_center_dose_air_h[i], run_id, completed, stale,
+                    inputs.lx_mm, inputs.ly_mm, inputs.lz_mm
                 ])
         self._dialogs.showinfo("Export", f"Saved:\n{path}")
 

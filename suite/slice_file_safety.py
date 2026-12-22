@@ -7,12 +7,14 @@ import errno
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import tempfile
 import uuid
 
 
 PENDING_STACK = '.bjt-stack-pending.json'
+_CLAIM_NAME = re.compile(r'[0-9]{20}-[0-9a-f]{32}\.claim')
 
 
 def _claims_directory():
@@ -43,33 +45,64 @@ def _lock_file(handle, *, wait):
     return True
 
 
+def _plain_file(info):
+    return (stat.S_ISREG(info.st_mode)
+            and not getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _claim_file(path, handle=None):
+    info = path.lstat()
+    if (not _plain_file(info) or info.st_nlink != 1
+            or (os.name != 'nt' and info.st_uid != os.getuid())):
+        raise RuntimeError(f'폴더 예약 기록을 안전하게 확인할 수 없습니다. {path}')
+    identity = _identity(info)
+    if handle is not None and _identity(os.fstat(handle.fileno())) != identity:
+        raise RuntimeError(f'폴더 예약 기록이 바뀌었습니다. {path}')
+    return identity
+
+
 @contextmanager
 def _claim_gate(directory):
     # Do filesystem path resolution and any callbacks outside the registry lock.
-    with (directory / 'registry.lock').open('a+b', buffering=0) as gate:
+    path = directory / 'registry.lock'
+    try:
+        gate = path.open('x+b', buffering=0)
+    except FileExistsError:
+        _claim_file(path)
+        gate = path.open('r+b', buffering=0)
+    with gate:
+        _claim_file(path, gate)
         _lock_file(gate, wait=True)
+        _claim_file(path, gate)
         yield
 
 
 def _other_claims(directory, own_path):
     for record in sorted(directory.glob('*.claim')):
-        if record == own_path:
+        if record == own_path or not _CLAIM_NAME.fullmatch(record.name):
             continue
         try:
+            _claim_file(record)
             handle = record.open('r+b', buffering=0)
-        except FileNotFoundError:
+        except (FileNotFoundError, RuntimeError):
             continue
         with handle:
+            identity = _claim_file(record, handle)
             stale = _lock_file(handle, wait=False)
-            if not stale:
-                # The first byte is locked. The gate protects the remaining bytes.
-                handle.seek(1)
+            # Claim records are written under the gate, with byte zero reserved for the lock.
+            handle.seek(1)
+            try:
                 owner = json.loads(handle.read())
-        if stale:
-            with suppress(FileNotFoundError):
-                record.unlink()
-        else:
+            except ValueError:
+                if stale:
+                    continue
+                raise RuntimeError(f'활성 폴더 예약 기록을 읽을 수 없습니다. {record}')
+        if not stale:
             yield record, owner
+        elif isinstance(owner, dict) and owner.get('claim') == record.name:
+            with suppress(FileNotFoundError):
+                if _claim_file(record) == identity:
+                    record.unlink()
 
 
 def _folder_keys(path):
@@ -106,7 +139,7 @@ def _check_pending_stacks(folders, trees):
 
 
 def _pending_stack_error(marker):
-    raise RuntimeError(f'이전 합성의 복구 기록이 남아 있습니다. 같은 출력 폴더에서 합성을 다시 실행해 복구하세요. {marker}')
+    raise RuntimeError(f'이전 출력의 복구 기록이 남아 있습니다. 같은 폴더에 다시 저장해 복구하세요. {marker}')
 
 
 @contextmanager
@@ -126,12 +159,18 @@ def reserve_folders(activity, *, read=(), write=(), read_trees=(), recover_stack
 
     directory = _claims_directory()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = directory.lstat()
+    if (not stat.S_ISDIR(info.st_mode)
+            or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or (os.name != 'nt' and (info.st_uid != os.getuid() or info.st_mode & 0o022))):
+        raise RuntimeError(f'폴더 예약 디렉터리를 안전하게 확인할 수 없습니다. {directory}')
     claim_path = None
     claim = None
+    claim_id = None
     initial = {}
 
     def refresh():
-        nonlocal claim, claim_path
+        nonlocal claim, claim_path, claim_id
         keys = {}
         trees, writes, inspect = set(), set(), set()
         for path, writing in paths.items():
@@ -151,12 +190,12 @@ def reserve_folders(activity, *, read=(), write=(), read_trees=(), recover_stack
                 prior = keys.get(key)
                 if not prior or writing:
                     keys[key] = path, writing
-        encoded = json.dumps({
+        owner = {
             'activity': activity,
             'keys': [(key, writing) for key, (_, writing) in keys.items()],
             'trees': list(map(str, trees)),
             'writes': list(map(str, writes)),
-        }).encode('ascii')
+        }
         with _claim_gate(directory):
             last_order = 0
             for record, other in _other_claims(directory, claim_path):
@@ -175,7 +214,10 @@ def reserve_folders(activity, *, read=(), write=(), read_trees=(), recover_stack
             if claim is None:
                 claim_path = directory / f'{last_order + 1:020d}-{uuid.uuid4().hex}.claim'
                 claim = claim_path.open('x+b', buffering=0)
+                claim_id = _claim_file(claim_path, claim)
                 _lock_file(claim, wait=True)
+            owner['claim'] = claim_path.name
+            encoded = json.dumps(owner).encode('ascii')
             claim.seek(1)
             try:
                 if claim.write(encoded) != len(encoded):
@@ -192,9 +234,10 @@ def reserve_folders(activity, *, read=(), write=(), read_trees=(), recover_stack
     finally:
         if claim is not None:
             try:
-                with suppress(OSError), _claim_gate(directory):
+                with suppress(OSError, RuntimeError), _claim_gate(directory):
                     claim.close()
-                    claim_path.unlink(missing_ok=True)
+                    if _claim_file(claim_path) == claim_id:
+                        claim_path.unlink()
             finally:
                 claim.close()
 
@@ -262,7 +305,7 @@ def _stamp(path):
         info = path.lstat()
     except FileNotFoundError:
         return None
-    if not stat.S_ISREG(info.st_mode):
+    if not _plain_file(info):
         raise RuntimeError(f"출력 대상은 링크가 아닌 일반 파일이어야 합니다: {path}")
     return _identity(info), info.st_size, info.st_mtime_ns, info.st_nlink
 

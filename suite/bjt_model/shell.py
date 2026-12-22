@@ -15,8 +15,10 @@ from typing import TYPE_CHECKING, Dict, List, Sequence, Tuple
 
 import numpy as np
 from numba import njit
-from PIL import Image, ImageOps
+from PIL import Image
 from scipy import ndimage
+
+from layer_pixels import estimate_decode, grayscale, layer_memory, open_layer
 
 from .common import Logger, _bjt_memory_available, _bjt_workers
 
@@ -66,14 +68,13 @@ def xy_dpi_is_equal(dpi_x: float, dpi_y: float) -> bool:
     return math.isclose(float(dpi_x), float(dpi_y), rel_tol=1e-9, abs_tol=1e-9)
 
 
-def load_image_gray(path: Path) -> Tuple[Image.Image, np.ndarray]:
-    """
-    원본 파일을 grayscale L로 변환.
-    """
-    img = Image.open(path)
-    gray = ImageOps.grayscale(img)
-    arr = np.asarray(gray, dtype=np.uint8)
-    return gray, arr
+def load_image_gray(path: Path, print_is_white: bool = True,
+                    cancel_event: threading.Event | None = None) -> Tuple[Image.Image, np.ndarray]:
+    with open_layer(path) as image:
+        estimate = estimate_decode(image) + image.width * image.height
+        with layer_memory(estimate, lambda: check_cancel(cancel_event)):
+            gray = grayscale(image, background=0 if print_is_white else 255)
+            return gray, np.asarray(gray, dtype=np.uint8)
 
 
 def make_print_mask(gray_arr: np.ndarray, threshold: int, print_is_white: bool) -> np.ndarray:
@@ -287,13 +288,14 @@ def _load_mask_and_xy_shell_worker(
     index: int,
     src: Path,
     params: Params,
+    cancel_event: threading.Event | None = None,
 ) -> Tuple[int, Tuple[int, int], np.ndarray, np.ndarray]:
     """한 레이어를 한 번만 디코딩해 material/XY shell을 함께 bit-pack한다.
 
     계산식은 기존 순차 경로와 완전히 동일하다. 차이는 독립 레이어를 병렬 처리하고,
     이후 수평 shell 및 최종 격자 단계에서 같은 material mask를 재사용한다는 점뿐이다.
     """
-    _, arr = load_image_gray(src)
+    _, arr = load_image_gray(src, params.print_is_white, cancel_event)
     mask = make_print_mask(arr, params.threshold, params.print_is_white)
     shell_xy, _ = make_shell_and_interior(
         mask,
@@ -569,7 +571,7 @@ def _compute_z_shell_masks_base(
     if not images:
         return [], [], [], (0, 0)
 
-    with Image.open(images[0]) as im:
+    with open_layer(images[0]) as im:
         first_w, first_h = im.size
 
     empty_packed = pack_bool_mask(np.zeros((first_h, first_w), dtype=bool))
@@ -584,7 +586,7 @@ def _compute_z_shell_masks_base(
         try:
             for i, src in enumerate(images):
                 check_cancel(cancel_event)
-                _, arr = load_image_gray(src)
+                _, arr = load_image_gray(src, params.print_is_white, cancel_event)
                 mask = make_print_mask(arr, params.threshold, params.print_is_white)
                 if mask.shape != (first_h,first_w):
                     raise ValueError('모든 layer의 캔버스 크기가 같아야 합니다.')
@@ -640,7 +642,7 @@ def _compute_z_shell_masks_base(
     if shell_workers == 1:
         for idx, src in enumerate(images):
             check_cancel(cancel_event)
-            _, shape, packed_mask, packed_shell = _load_mask_and_xy_shell_worker(idx, src, params)
+            _, shape, packed_mask, packed_shell = _load_mask_and_xy_shell_worker(idx, src, params, cancel_event)
             if shape_hw is None:
                 shape_hw = shape
             elif shape != shape_hw:
@@ -655,7 +657,7 @@ def _compute_z_shell_masks_base(
                 check_cancel(cancel_event)
                 while next_submit < n and len(pending) < max_pending:
                     idx = next_submit
-                    pending[idx] = ex.submit(_load_mask_and_xy_shell_worker, idx, images[idx], params)
+                    pending[idx] = ex.submit(_load_mask_and_xy_shell_worker, idx, images[idx], params, cancel_event)
                     next_submit += 1
                 fut = pending.pop(next_collect)
                 idx, shape, packed_mask, packed_shell = fut.result()
@@ -699,7 +701,7 @@ def _compute_z_shell_masks_base(
 def compute_z_shell_masks_cached(images,params,log=None,cancel_event=None,cache_dir=None):
     """Bound unique-mask jobs for the cell-distance shell and horizontal caps."""
     if not images:return [],[],[],(0,0)
-    with Image.open(images[0]) as im:w,h=im.size
+    with open_layer(images[0]) as im:w,h=im.size
     workers=_bjt_workers(min(4,params.workers),w*h,64)
     params=_bjt_replace(params,workers=workers)
     if params.shell_mm<=0:
@@ -724,7 +726,8 @@ def compute_z_shell_masks_cached(images,params,log=None,cancel_event=None,cache_
         xy=np.memmap(folder/'xy_shell_unique.pack',np.uint8,'w+',shape=(u,h,bpr))
         def job(ui):
             check_cancel(cancel_event)
-            return ui,_load_mask_and_xy_shell_worker(representatives[ui],images[representatives[ui]],params)
+            index = representatives[ui]
+            return ui, _load_mask_and_xy_shell_worker(index, images[index], params, cancel_event)
         next_i=0;pending={}
         with ThreadPoolExecutor(max_workers=workers) as pool:
             for done in range(u):

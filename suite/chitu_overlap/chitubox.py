@@ -22,7 +22,7 @@ import struct
 import numpy as np
 import trimesh
 
-from .geometry import MeshObject
+from .mesh import MeshObject
 
 
 MAGIC = 0xAB231243

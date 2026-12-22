@@ -300,8 +300,12 @@ def _scan_source(spec, options, cancel_event, archive_pool=None):
             prefix = "" if only_one else path.name + "/"
             def walk_error(exc):
                 errors.append(f"폴더 읽기 오류: {exc}")
+            from slice_stack_publish import comparison_metadata
             for folder, dirs, names in os.walk(path, followlinks=False, onerror=walk_error):
                 _check_cancel(cancel_event)
+                metadata = comparison_metadata(folder, names)
+                dirs[:] = [name for name in dirs if name not in metadata]
+                names = [name for name in names if name not in metadata]
                 for name in dirs.copy():
                     child = Path(folder, name)
                     if child.is_symlink() or (hasattr(child, 'is_junction') and child.is_junction()):

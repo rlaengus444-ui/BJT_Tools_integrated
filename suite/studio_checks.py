@@ -4,12 +4,14 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+import json
 import os
 import re
 import tempfile
 
 from slice_compare_engine import CompareOptions, SourceSpec, compare_sources, ComparisonCancelled, natural_key
 from slice_replace_validation import get_image_signature
+from layer_numbers import number, ambiguous
 from layer_formats import FORMATS, excluded
 from slice_file_safety import CompletedStack
 STAGES = {'numbers': '누락 · 중복', 'format': '해상도 · 형식', 'motion': '전체 위치',
@@ -53,8 +55,9 @@ class Audit:
     reports: list[Path] = field(default_factory=list)
     cancelled: bool = False
     excluded: dict[str, int] = field(default_factory=dict)
-    # Only retained during a run, including both sides of an A/B comparison.
+    # Retain identities on successful runs so a preview cannot silently drift.
     inputs: dict[str, dict] = field(default_factory=dict, repr=False)
+    preview_hashes: dict[Path, str] = field(default_factory=dict, repr=False)
 
     @property
     def state(self):
@@ -65,11 +68,6 @@ class Audit:
         if self.issues:
             return '확인 필요'
         return '검사 완료'
-
-
-def number(p):
-    groups = re.findall(r'[0-9]+', p.stem)
-    return int(groups[-1]) if groups else None
 
 
 def _file_id(p):
@@ -84,6 +82,10 @@ def scan(folder, check, audit=None, side='A'):
     skipped = 0
     for p in folder.iterdir():
         check()
+        if p.suffix.lower() == '.webp' and not p.name.startswith('.') and p.is_file():
+            if audit is not None:
+                audit.issues.append(Finding('format', p.name, '검사 미지원 WebP 레이어가 있습니다. 변환 후 다시 검사하세요.'))
+            continue
         if excluded(p) and not p.name.startswith('.') and p.is_file():
             skipped += 1
             continue
@@ -97,7 +99,76 @@ def scan(folder, check, audit=None, side='A'):
         raise ValueError(f'검사할 PNG, BMP, JPEG 파일이 없습니다. {folder}')
     if audit is not None:
         audit.inputs[side] = {p: _file_id(p) for p in files}
-    return sorted(files, key=lambda p: (number(p) is None, number(p), p.name.casefold()))
+    from layer_mapping import layer_sort_key
+    return sorted(files, key=layer_sort_key)
+
+
+def _mapping_notes(folder, audit, check):
+    """Only consume our own sidecar. Never dereference an embedded input path."""
+    from slice_stack_publish import MAPPING_NAME, MAPPING_SCHEMA
+    path = folder / MAPPING_NAME
+    if not path.exists():
+        return
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 32 * 1024**2:
+            raise ValueError
+        with path.open('rb') as stream:
+            data = json.loads(stream.read(32 * 1024**2 + 1))
+        if not isinstance(data, dict) or data.get('schema') != MAPPING_SCHEMA:
+            return
+        outputs = [r['output'] for r in data['layers'] if Path(r['output']).suffix.lower() in FORMATS]
+        if sorted(outputs) != sorted(p.name for p in audit.files):
+            raise ValueError
+        if 'output_sha256' in data:
+            from slice_stack_publish import file_digest
+            for layer in audit.files:
+                check()
+                if file_digest(layer) != data['output_sha256'][layer.name]:
+                    raise ValueError
+        for warning in data.get('warnings', [])[:24]:
+            audit.issues.append(Finding('numbers', MAPPING_NAME, '원본 대응 · ' + str(warning)[:400]))
+    except (OSError, KeyError, ValueError, IndexError, TypeError, RecursionError):
+        audit.issues.append(Finding('numbers', MAPPING_NAME, '원본 대응표를 현재 파일 목록과 대조할 수 없습니다.'))
+
+
+def _bind_previews(audit, check):
+    """Only hash layers that can appear in a detail panel, including their neighbors."""
+    from slice_stack_publish import file_digest
+    positions = {p: i for i, p in enumerate(audit.files)}
+    selected = set()
+    for item in audit.issues:
+        selected.update(p for p in (item.path, item.reference) if p)
+        if not item.reference and item.path in positions and item.stage != 'compare':
+            pos = positions[item.path]
+            selected.update(audit.files[max(0, pos - 1):pos + 2])
+    for path in selected:
+        check()
+        try:
+            audit.preview_hashes[path] = file_digest(path)
+        except OSError:
+            # The issue still belongs in the report even if imagery cannot be bound.
+            continue
+
+
+def verify_preview(audit, paths):
+    """Revalidate both sides of the selected result under a folder reservation."""
+    if not audit.inputs:
+        raise ValueError('검사 시점의 입력을 확인할 수 없습니다. 다시 검사하세요.')
+    known = set()
+    for original in audit.inputs.values():
+        if not original:
+            continue
+        folder = next(iter(original)).parent
+        try:
+            current = {p: _file_id(p) for p in scan(folder, lambda: None)}
+        except (ValueError, OSError) as exc:
+            raise ValueError('검사 후 입력을 확인할 수 없습니다. 다시 검사하세요.') from exc
+        if current != original:
+            raise ValueError('검사 후 입력이 바뀌었습니다. 다시 검사하세요.')
+        known.update(original)
+    from slice_stack_publish import file_digest
+    if not set(paths).issubset(known) or any(audit.preview_hashes.get(p) != file_digest(p) for p in paths):
+        raise ValueError('검사 대상이 변경되었습니다. 다시 검사하세요.')
 
 
 def _validate_inputs(plan, audit, check):
@@ -138,6 +209,8 @@ def check_numbers(plan, audit, check):
     for p in audit.files:
         check()
         n = number(p)
+        if ambiguous(p):
+            audit.issues.append(Finding('numbers', p.name, '층 번호가 모호합니다. 사본 번호와 실제 층을 확인하세요.', p))
         if n is None:
             audit.issues.append(Finding('numbers', p.name, '파일명에 층 번호 없음', p))
         else:
@@ -159,7 +232,7 @@ def check_numbers(plan, audit, check):
         left, right = groups.get(a - 1), groups.get(b + 1)
         audit.issues.append(Finding('numbers', subject, f'{b - a + 1}개 번호 누락',
                                      left[0] if left else None, right[0] if right else None))
-    return f'{lo}–{hi}번 · 파일명 마지막 숫자'
+    return f'{lo}–{hi}번 · 사본의 뒤 번호 제외'
 
 
 def check_format(plan, audit, check, tell, event):
@@ -201,6 +274,8 @@ def check_format(plan, audit, check, tell, event):
 def layer_origin(files):
     if not files:
         raise ValueError('대상 레이어가 없습니다.')
+    if any(ambiguous(p) for p in files):
+        raise ValueError('여러 숫자 또는 음수가 있는 파일은 층 번호를 확인한 뒤 비교하세요.')
     first = number(files[0])
     if first not in (0, 1) or any(number(p) != first + i for i,p in enumerate(files)):
         raise ValueError('마지막 숫자가 0 또는 1부터 중복·누락 없이 이어져야 합니다.')
@@ -327,6 +402,7 @@ def _inspect(plan, align, event, progress, refresh):
     audit = Audit([])
     try:
         audit.files = scan(plan.source, check, audit)
+        _mapping_notes(plan.source, audit, check)
         if plan.completed is not None:
             plan.completed.verify(plan.source, audit.inputs['A'])
         for i, stage in enumerate(plan.checks):
@@ -356,10 +432,12 @@ def _inspect(plan, align, event, progress, refresh):
                 audit.issues.append(Finding(stage, '검사 오류', str(exc), level='오류'))
                 audit.results[stage] = '실패'
             tell(100, f'확인 항목 {len(audit.issues) - start}건')
+        _bind_previews(audit, check)
         _validate_inputs(plan, audit, check)
         check()
     except Stopped:
         audit.cancelled = True
     finally:
-        audit.inputs.clear()
+        if audit.state in ("오류", "중단"):
+            audit.inputs.clear()
     return audit

@@ -10,6 +10,9 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
+from slice_file_safety import reserve_folders
+from slice_stack_publish import staged_files
+
 from .rotations import ROTATIONS
 from .types import Placement, RequestItem, Settings, matrix_for
 
@@ -65,7 +68,9 @@ def load_job(path):
 
 def load_placements(path, models):
     """Read exported placements and verify any stored transforms match their fields."""
-    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    path = Path(path).resolve()
+    with reserve_folders('배치 결과 읽기', read=[path.parent]):
+        data = json.loads(path.read_text(encoding='utf-8'))
     entries = data.get('placements') if isinstance(data, dict) else data
     if not isinstance(entries, list):
         raise ValueError('placements 배열이 필요합니다')
@@ -110,21 +115,31 @@ def result_label(result, validation):
     return f'{label} · {reason}' if reason else label
 
 
-def export_result(models, items, settings, result, directory):
+def _write_checked_text(path, text):
+    written = path.write_text(text, encoding='utf-8')
+    if written != len(text) or path.read_text(encoding='utf-8') != text:
+        raise OSError(f'저장한 텍스트 출력이 올바르지 않습니다. {path}')
+
+
+def export_result(models, items, settings, result, directory, *, validate_destinations=None):
     """Validate afresh and write separate transformed shells and reports.
 
     Partial results are exported when their placements pass validation; the
     reports explicitly identify incomplete requests.
     """
-    from .export_safety import protect_model_outputs
-    protect_model_outputs(models,directory)
+    from .export_safety import output_targets, protect_model_outputs
     from .validation import validate
 
+    def protect():
+        protect_model_outputs(models, directory)
+        if validate_destinations is not None:
+            validate_destinations()
+
+    protect()
     validation = validate(models, items, settings, result.placements)
     if not validation.get('valid', False):
         raise ValueError('배치 검증에 실패하여 내보낼 수 없습니다: ' + json.dumps(_json_value(validation), ensure_ascii=False))
     directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
     from .types import matrices_for
     entries = []
     for p, matrix in zip(result.placements, matrices_for(models, result.placements)):
@@ -136,7 +151,6 @@ def export_result(models, items, settings, result, directory):
             'source_path': model.source_path, 'source_unit': model.source_unit,
             'matrix_coordinate_system': 'canonical_mm_to_build_box_mm',
         })
-    _write_stl(models, result.placements, entries, directory / 'layout.stl')
     requested = sum(i.quantity for i in items)
     placed = len(entries)
     partial = not validation.get('complete', False)
@@ -151,8 +165,6 @@ def export_result(models, items, settings, result, directory):
               'placed_count': placed, 'unplaced': unplaced, 'height_mm': height,
               'elapsed_seconds': result.elapsed, 'iterations': result.iterations,
               'settings': asdict(settings), 'validation': validation, 'metadata': result.metadata}
-    (directory / 'placements.json').write_text(json.dumps(_json_value(placements_document), ensure_ascii=False, indent=2, allow_nan=False) + '\n', encoding='utf-8')
-    (directory / 'report.json').write_text(json.dumps(_json_value(report), ensure_ascii=False, indent=2, allow_nan=False) + '\n', encoding='utf-8')
     text = (f"배치 결과: {result_label(result, validation)}\n"
             f"상태: {result.status}\n요청: {requested}개 / 배치: {placed}개\n"
             f"미배치: {json.dumps(_json_value(unplaced), ensure_ascii=False)}\n"
@@ -160,7 +172,27 @@ def export_result(models, items, settings, result, directory):
             f"검증: 통과\n설정: {json.dumps(_json_value(asdict(settings)), ensure_ascii=False)}\n"
             f"검증 상세: {json.dumps(_json_value(validation), ensure_ascii=False)}\n"
             f"종료 및 증명 정보: {json.dumps(_json_value(result.metadata), ensure_ascii=False)}\n")
-    (directory / 'report.txt').write_text(text, encoding='utf-8')
+    names = [path.name for path in output_targets(directory)]
+
+    def save_layout(path):
+        total = _write_stl(models, result.placements, entries, path)
+        with path.open('rb') as stream:
+            header = stream.read(84)
+        if (len(header) != 84 or struct.unpack_from('<I', header, 80)[0] != total
+                or path.stat().st_size != 84 + 50 * total):
+            raise OSError(f'저장한 STL의 삼각형 수 또는 파일 크기가 올바르지 않습니다. {path}')
+
+    with reserve_folders('배치 결과 저장', write=[directory], recover_stacks=True) as refresh:
+        with staged_files(directory, names, refresh=refresh) as stage:
+            layout_digest = stage.write_file('layout.stl', save_layout)
+            artifact = {'run_id': stage.run_id, 'layout_sha256': layout_digest}
+            for name, document in (('placements.json', placements_document), ('report.json', report)):
+                payload = json.dumps(_json_value({**artifact, **document}),
+                                     ensure_ascii=False, indent=2, allow_nan=False) + '\n'
+                stage.write_file(name, lambda path: _write_checked_text(path, payload))
+            summary = f'실행 ID: {stage.run_id}\nSTL SHA-256: {layout_digest}\n' + text
+            stage.write_file('report.txt', lambda path: _write_checked_text(path, summary))
+            stage.publish(refresh=refresh, validate_inputs=protect)
     return directory
 
 
@@ -184,3 +216,4 @@ def _write_stl(models, placements, entries, path):
                 normals, valid = trimesh.triangles.normals(triangles)
                 packed['normals'][valid] = normals
                 stream.write(packed.tobytes())
+    return total

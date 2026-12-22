@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.15.2",
+  "suite_version": "1.15.3",
   "tools": [
     {
       "id": "bjt",
@@ -18,8 +18,8 @@
       "description": "이미지·STL 배치, 이동·회전·복제 및 레이어 합성",
       "source": "sources/slicing arrange.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\slicing arrange.py",
-      "sha256": "027a245fc161b5e9d117f371d40ca93be9ba4b4a68a4d1cff025cb564ac1b29b",
-      "bytes": 118678,
+      "sha256": "42e4d06ba007ba6ef9428a1955099725bbb43150f15f1a930d93806013d9059c",
+      "bytes": 130423,
       "controller": "SliceLayoutApp",
       "embedded_base": false
     },
@@ -29,8 +29,8 @@
       "description": "여러 슬라이싱 폴더의 레이어별 합성",
       "source": "sources/slice_folder_overlay.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\slice_folder_overlay.py",
-      "sha256": "90931a34d66f37f2141a4319e58924023fcbbf300dfa5cccafeb890ca6c50a3a",
-      "bytes": 39565,
+      "sha256": "cfe63239623879b9a5d37ccf7e15a7d694c05fae515593bd6a2879f8d0ba9e22",
+      "bytes": 38677,
       "controller": "App",
       "embedded_base": true
     },
@@ -40,8 +40,8 @@
       "description": "번호 범위 검사, 백업 및 안전한 이미지 교체",
       "source": "sources/slice exchanger.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\shellprinting\\slice exchanger.py",
-      "sha256": "88542f8f0b86fcd088b4b74d0e7caa128abe0d8fc40a86f74de9588d861de6a7",
-      "bytes": 21707,
+      "sha256": "052bc8579b88a351fde50cd10d16369a5eff3e7bb4c2cc0557bf51923405b5d4",
+      "bytes": 22389,
       "controller": "ImageReplaceApp",
       "embedded_base": false,
       "integration_adapter": "slice_replace_validation.py",
@@ -64,8 +64,8 @@
       "description": "오븐 온도 이력에 따른 3D 열전달·산소 확산과 실측 보정",
       "source": "sources/sic_buildbox_thermal_gui_v5.py",
       "original_path": "C:\\Users\\Kain\\PycharmProjects\\build oven profile\\sic_buildbox_thermal_gui_v5.py",
-      "sha256": "f0417aa7d0f0a0856e8ba7aab44f95a494510a864a03e057c304ca46f883bedf",
-      "bytes": 174722,
+      "sha256": "1667cde381f621a7400182568247d2b30dd78b238da8f44aaa98678731ec9bf6",
+      "bytes": 177337,
       "controller": "ThermalGUI",
       "embedded_base": true
     },
@@ -148,8 +148,8 @@
       "original_path": "User-supplied recoater_simulator.html (AOR waveform and tray model, native machine sequences)",
       "controller": "RecoaterApp",
       "embedded_base": false,
-      "sha256": "65e98135846f28b3053aaa2ec0c370b82870f2480e74cf1fecc3392f7408481f",
-      "bytes": 44221
+      "sha256": "0ac434d5476cb890ee951879d359e5e8c9665c08401014986e5c7ab66b099940",
+      "bytes": 44537
     },
     {
       "id": "vld4",
@@ -178,16 +178,16 @@
       "source": "suite_inspection.py",
       "controller": "Inspection",
       "embedded_base": false,
-      "sha256": "8b8e82a92699e1b38fc86a396afc690aa2aaed16b9b2ab2a1d227001bc36106c",
-      "bytes": 17599
+      "sha256": "5da3b6b371a2dead677bee20381b7a512caa6307a27cac02378501c34b2265df",
+      "bytes": 18136
     }
   ],
   "dependencies": [
     {
       "path": "slice_compare_engine.py",
-      "sha256": "e9b82c31cfb4d21f0ae996468474b557e84cf61ff8d0a5c8e0461b87634168d9",
+      "sha256": "771121f17dc5cefd7b92146cad054c374ff0225c38a98c19ef9ae9441102b4c3",
       "original_path": "C:\\Users\\Kain\\Documents\\Codex\\2026-10-23\\new-chat\\outputs\\slice-compare\\compare_engine.py",
-      "bytes": 47921,
+      "bytes": 48194,
       "tools": [
         "compare",
         "inspection",
@@ -205,10 +205,13 @@
         "inspection",
         "alignment",
         "compare",
-        "number_tools"
+        "number_tools",
+        "nesting",
+        "ir_feedback",
+        "chitu_checker"
       ],
-      "sha256": "92069bfa2187aefc5ea7198aa4629fcc83f1c9273ded11b8e267b7762d0bced0",
-      "bytes": 14321
+      "sha256": "08e29a0e8e6b0c01b0acf458be47d0902758260c8380fd935a0149b00b504d3b",
+      "bytes": 16252
     },
     {
       "path": "slice_replace_validation.py",
@@ -288,12 +291,12 @@
     },
     {
       "path": "chitu_overlap/chitubox.py",
-      "sha256": "4a0a4f13295c44a5e7cd6a5b10a7689d53d41338c914356d8049a5cf63eeb355",
+      "sha256": "3ddb3fbafac46525dc93b1fee1c1209705d966f0c8c5ca5e89ab7c172de6ad81",
       "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과",
       "tools": [
         "chitu_checker"
       ],
-      "bytes": 17326
+      "bytes": 17322
     },
     {
       "path": "chitu_overlap/cli.py",
@@ -306,21 +309,21 @@
     },
     {
       "path": "chitu_overlap/geometry.py",
-      "sha256": "9ed0ee4801a0d1daebc970644a1775a62c993dfc533301b301b74def0646e7d3",
+      "sha256": "accc17094b1b0cb2d46b1ccea2b929cb94abe0b2352f931a94f0e6108f4a5e05",
       "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과",
       "tools": [
         "chitu_checker"
       ],
-      "bytes": 27116
+      "bytes": 18200
     },
     {
       "path": "chitu_overlap/inputs.py",
-      "sha256": "32648d49ad2a3efe1955a769bc65a7df22911c93dd04e13c30d250396814ea6c",
+      "sha256": "acc166c63dbbdb81259977652124e47646f73676ff8f809748f2602fe15c9dd9",
       "purpose": "치투 오브젝트 입체·거리 검사 및 오프라인 3D 결과",
       "tools": [
         "chitu_checker"
       ],
-      "bytes": 2406
+      "bytes": 2747
     },
     {
       "path": "chitu_overlap/viewer.py",
@@ -334,17 +337,17 @@
     {
       "path": "chitu_overlap/seams.py",
       "purpose": "원본 좌표·표면을 보존하는 공선 CAD 연결면의 정확한 재삼각화",
-      "sha256": "936a5cf1736310258b3c65950f0465a37848c2877ecacf142b48ad0408352418",
+      "sha256": "fd487526f3a21b384675e37ff0f4bd22473709b5eb1bd0129b8db4ec41b52116",
       "tools": [
         "chitu_checker"
       ],
-      "bytes": 9892
+      "bytes": 9689
     },
     {
       "path": "suite_state.py",
       "purpose": "사용자별 전체 도구 입력값 저장 및 복원",
-      "sha256": "fbd923f63cafdad15d9840b03e03c60375f5bff9af93695e96442cce1914dc3d",
-      "bytes": 17934,
+      "sha256": "ccf6f41a63c80ccbde93cbb96fc2fea7e4162f147ba0f9dae89f6ce2f0e54037",
+      "bytes": 18442,
       "tools": [
         "bjt",
         "arrange",
@@ -386,11 +389,11 @@
     {
       "path": "packing_service.py",
       "purpose": "모델 자동 배치 · 검증된 추론 전용 엔진",
-      "sha256": "de77e67ffcfdd76c5ffddb76aee6bdbfed49f50704e54b02a7f4efef2bab9b23",
+      "sha256": "63c38b0dbc6b1e623aab576b8e7647bf8c03a264d7adcce75d6612e369e36567",
       "tools": [
         "nesting"
       ],
-      "bytes": 4686
+      "bytes": 4918
     },
     {
       "path": "packing_preview.py",
@@ -404,11 +407,11 @@
     {
       "path": "powdernest/native.py",
       "purpose": "모델 자동 배치 · 검증된 추론 전용 엔진",
-      "sha256": "a6324fc8005157025632beffa18b9e74273c69e32291b5c26e71e72a96476320",
+      "sha256": "08f24f9a14e0608666faf437105c8150861b2f5258addf707250705c19b83d4a",
       "tools": [
         "nesting"
       ],
-      "bytes": 11253
+      "bytes": 11255
     },
     {
       "path": "powdernest/profiles.py",
@@ -458,38 +461,38 @@
     {
       "path": "powdernest/interlocking.py",
       "purpose": "모델 자동 배치 · 검증된 추론 전용 엔진",
-      "sha256": "ddd7c001f8e919fd1fa06830fb2e2567cf0e19d79b0cf0b4b32311ad522a3f41",
+      "sha256": "13fad80f7f2c6d2364cf24d6d578bc6ace0ff213390e978cb6a13e00b902343e",
       "tools": [
         "nesting"
       ],
-      "bytes": 9889
+      "bytes": 9891
     },
     {
       "path": "powdernest/optimizer.py",
       "purpose": "모델 자동 배치 · 검증된 추론 전용 엔진",
-      "sha256": "37df0fcbb613e9640bd420bdb6cb068df12b6ba47108f747ce1664aac6b62392",
+      "sha256": "02498a8c171c795b657d25a9593bfc1dd10c6f4e15708f5c63823920d4295b24",
       "tools": [
         "nesting"
       ],
-      "bytes": 78022
+      "bytes": 14973
     },
     {
       "path": "powdernest/chitubox.py",
       "purpose": "모델 자동 배치 · 검증된 추론 전용 엔진",
-      "sha256": "1a122b3246c6b4749229a393cee21dbf8b7270a469a2d0c6050542b48237a2fe",
+      "sha256": "2fc9620e283c8aee74d906ea8eb5300905aaddb4a030ebaeb2e0c42099d91db4",
       "tools": [
         "nesting"
       ],
-      "bytes": 18064
+      "bytes": 18193
     },
     {
       "path": "powdernest/io.py",
       "purpose": "모델 자동 배치 · 검증된 추론 전용 엔진",
-      "sha256": "570fe5303665345ad175dcae9b2cede076ac805ac811490fa8bb7c7c812e7d0c",
+      "sha256": "b9b00af7a1f0ffd69100760c61c65b74be195b8eaca2f6299c1c44dbf608bdc7",
       "tools": [
         "nesting"
       ],
-      "bytes": 10533
+      "bytes": 12091
     },
     {
       "path": "powdernest/cancellation.py",
@@ -530,11 +533,11 @@
     {
       "path": "powdernest/precision.py",
       "purpose": "모델 자동 배치 · 검증된 추론 전용 엔진",
-      "sha256": "7edb2b428700bbf1fe8ba86845164841e8d94e701ffd9877e386ea0003738819",
+      "sha256": "5ce8bf76922aa677452b5bd3b93f74d61b3c580d1c532b210bf9745298d3d0bc",
       "tools": [
         "nesting"
       ],
-      "bytes": 19131
+      "bytes": 19128
     },
     {
       "path": "powdernest/validation.py",
@@ -566,11 +569,11 @@
     {
       "path": "powdernest/geometry.py",
       "purpose": "모델 자동 배치 · 검증된 추론 전용 엔진",
-      "sha256": "39374f465ab59709644a130de4e897710185db11d4f33105b31a31a08e65aad2",
+      "sha256": "28af6b7c2d71e4683bb857ef15ddbec9d0caaaeb96c38ce06ca6c848d8994b37",
       "tools": [
         "nesting"
       ],
-      "bytes": 63914
+      "bytes": 62929
     },
     {
       "path": "powdernest/export_safety.py",
@@ -764,11 +767,11 @@
     {
       "path": "ir_feedback/observed_session.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "9243fb3419972c820febcf246ea94ffe60318555812b5408d96e05c498ef3f10",
+      "sha256": "0341ef6a0ca5f480b5e2a3d821f8bb6fef93ae4346b10ffde058113d4170ad3b",
       "tools": [
         "ir_feedback"
       ],
-      "bytes": 2691
+      "bytes": 780
     },
     {
       "path": "ir_feedback/output_limit.py",
@@ -863,11 +866,11 @@
     {
       "path": "ir_feedback/session.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "6210a8af082ae93cc182c3c0f50160b0c0cfdf4b2e3071a4ba79892b6f1e6d74",
+      "sha256": "0e1acec89cf417b2cbdf3e1545d62e3d01ef89edf0993f96b17825c72c3d81ae",
       "tools": [
         "ir_feedback"
       ],
-      "bytes": 53439
+      "bytes": 53543
     },
     {
       "path": "ir_feedback/single_instance.py",
@@ -881,11 +884,11 @@
     {
       "path": "ir_feedback/slice_data.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "180e4e279b52a205299a6b315a6455d85a93060d34bde91cf57caa40fc91c29c",
+      "sha256": "e54ee812534104e039b2a23d542b9d5030143e587f32a15aaea7b753d9d5b24f",
       "tools": [
         "ir_feedback"
       ],
-      "bytes": 15661
+      "bytes": 15792
     },
     {
       "path": "ir_feedback/slice_native.py",
@@ -1293,16 +1296,16 @@
       "tools": [
         "sem"
       ],
-      "sha256": "bbb4ec697314cf6960c68aba060ef870652b11179ce2e8142723fef988c089ad",
-      "bytes": 14346
+      "sha256": "ca15d3aab26ec557f54dfcd6c31c17b462c87e67fd1acae35b8e12853197c1f3",
+      "bytes": 15118
     },
     {
       "path": "studio_checks.py",
       "tools": [
         "inspection"
       ],
-      "sha256": "9f8dd147565fa7629043e32e237f6d6e49f19b7ed5c02252622fe999d675f11f",
-      "bytes": 16018
+      "sha256": "aa3892f8112396da9ad8ceaf495e38a7b2be0ab5c48cda34288c6f5ff212e3e7",
+      "bytes": 20095
     },
     {
       "path": "layer_formats.py",
@@ -1347,8 +1350,8 @@
         "sem",
         "inspection"
       ],
-      "sha256": "a038ab55b125343a26be8fd9de89e38536b0f9450e0936679fca65760991a605",
-      "bytes": 9682
+      "sha256": "1cf90cb11e9fa1f0cd76bb4b0eb33e92cdab04cff5919fdf57c37edfaafdd7b2",
+      "bytes": 10089
     },
     {
       "path": "studio_shell.py",
@@ -1393,8 +1396,8 @@
         "sem",
         "inspection"
       ],
-      "sha256": "00ba1ec5632519d7727690706c85759b98ed3c65d05d1d3327a2966c5d74ede8",
-      "bytes": 6704
+      "sha256": "d6516ce566b52b5756402ad8d9d7bff081da5cdaf1d893f647799a2741d8fb75",
+      "bytes": 6815
     },
     {
       "path": "studio_jobs.py",
@@ -1508,8 +1511,8 @@
         "sem",
         "inspection"
       ],
-      "sha256": "ad8496bd489ccaab8b054cde9d28e52679ad149fa9a98d68aa906201872b0d70",
-      "bytes": 5219
+      "sha256": "7db3de58e9281324aa45078cdd42188cc533271e0452700df378d9305923f31a",
+      "bytes": 6222
     },
     {
       "path": "tk_lifecycle.py",
@@ -1627,18 +1630,24 @@
         "inspection"
       ],
       "purpose": "작업 상태와 중단 제어",
-      "sha256": "6a14f00614b1f3b5a74532c4622e5a3aa3d1b549244d17ead98a24e602dec71f",
-      "bytes": 3929
+      "sha256": "8fb104b8aab49ab2799f5bf22fa31ec1bbd33f3193348bf6b350b402fef65f91",
+      "bytes": 4084
     },
     {
       "path": "slice_stack_publish.py",
       "tools": [
         "arrange",
-        "overlay"
+        "overlay",
+        "exchanger",
+        "bjt",
+        "nesting",
+        "inspection",
+        "chitu_checker",
+        "compare"
       ],
       "purpose": "출력 세트 보존과 복구",
-      "sha256": "63d7d5b7086aac2ad0564b77ea6869c35c6d44f4f7670fdb136fd7d5b53c96ce",
-      "bytes": 12264
+      "sha256": "78d998bc6194386420e5d849ef416ed6a000322483fae0eefd7b170ae81b4249",
+      "bytes": 24342
     },
     {
       "path": "bjt_model/__init__.py",
@@ -1655,8 +1664,8 @@
         "bjt"
       ],
       "purpose": "분리 모듈",
-      "sha256": "c015f760def5428969a422a9aed03008cb9bbdadba341ccb4bb6958e7361bda5",
-      "bytes": 6726
+      "sha256": "4bf6b1f4eb19aea9e1dea096f87a5620c6f34ef69867505942c64a5084b809de",
+      "bytes": 7160
     },
     {
       "path": "bjt_model/interpolation.py",
@@ -1673,8 +1682,8 @@
         "bjt"
       ],
       "purpose": "분리 모듈",
-      "sha256": "bd3e626ba4b972105fea323ba2c14df7c718e74ad31f9843aeec2a98dacb4b03",
-      "bytes": 63136
+      "sha256": "2e0f859f47a2444abe921f3102c66e3817f13a89885ad1840fd0d9abf0975659",
+      "bytes": 63240
     },
     {
       "path": "bjt_model/pipeline.py",
@@ -1682,8 +1691,8 @@
         "bjt"
       ],
       "purpose": "분리 모듈",
-      "sha256": "d2e7cdac88b7097c85ba4e0c77546c1af9d8dadf932d09eadb00c50a46eda7b4",
-      "bytes": 16609
+      "sha256": "5407995f7153190dbeccc05bf70da9ea869068f23116b5865208ca04f778cf36",
+      "bytes": 20868
     },
     {
       "path": "bjt_model/print_surface.py",
@@ -1700,8 +1709,8 @@
         "bjt"
       ],
       "purpose": "분리 모듈",
-      "sha256": "b643fdcbe72fb5ee2b32581e3d631dae8777f325315b5dbd933a79361205cf8f",
-      "bytes": 6299
+      "sha256": "02db6843d3044e692124a629df496486827d964a33f4ddcaa8bea73afbd28622",
+      "bytes": 6963
     },
     {
       "path": "bjt_model/shell.py",
@@ -1709,8 +1718,8 @@
         "bjt"
       ],
       "purpose": "분리 모듈",
-      "sha256": "b0af6fa82f734c0f0719db7e873796322c7f87ae6d0430aa9de12f39b09f12f2",
-      "bytes": 32765
+      "sha256": "ba1ec0221c8fb4197dc858781e746c278f32480946619551330e853b5ae547a1",
+      "bytes": 33240
     },
     {
       "path": "bjt_model/slicing.py",
@@ -1718,8 +1727,8 @@
         "bjt"
       ],
       "purpose": "분리 모듈",
-      "sha256": "738a5af5c78a2d5322b89e6f557666f56d890e38129e4560e2be78410abf6ded",
-      "bytes": 24530
+      "sha256": "8d6daaf23fe4633204093d82845940cfd76dbb1730a94d10505b46271bb8d711",
+      "bytes": 26714
     },
     {
       "path": "bjt_model/stl.py",
@@ -1736,8 +1745,8 @@
         "bjt"
       ],
       "purpose": "분리 모듈",
-      "sha256": "1a54d52651c8f41b4890f80fe038067790d509b2f8957fc3827e9701941e54c1",
-      "bytes": 18525
+      "sha256": "212ba722803195a78ce1d318eb6ed89fbcf6bb448d4ab5c17862303355144707",
+      "bytes": 18915
     },
     {
       "path": "bjt_model/voxel_surface.py",
@@ -1793,8 +1802,8 @@
         "inspection"
       ],
       "purpose": "통합 실행·작업 상태·공통 설정",
-      "sha256": "1aeb0cd5dee5d6e9fce44598e4e2db126cec2f79188f08bc38c000b68755a85d",
-      "bytes": 6193
+      "sha256": "9e88b2e49a36a95e594e212413491e4fc06d7b70320489846d0d73f0b8df9a4e",
+      "bytes": 7823
     },
     {
       "path": "suite_settings_store.py",
@@ -1841,11 +1850,263 @@
         "inspection"
       ],
       "purpose": "통합 실행·작업 상태·공통 설정",
-      "sha256": "f407e703bdec8c81bca9a7696741265362805443a837fbfa99c9cbc792aa643a",
-      "bytes": 3899
+      "sha256": "92fbe53eab6327c4bb440b6926ff84c1c21e3ab47f4da79da58293029ca569db",
+      "bytes": 3992
+    },
+    {
+      "path": "layer_pixels.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "ir_feedback",
+        "inspection",
+        "nesting",
+        "exchanger"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "683aa407b98829d696ab3da51ed2ba34f01a398061a0f4af5c531788bc350fef",
+      "bytes": 6825
+    },
+    {
+      "path": "layer_numbers.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "inspection",
+        "ir_feedback",
+        "number_tools"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "037eb8f0cf4b2a0a958a56ae1d9d018f1e2f12b8e32f39e0a2f0bfd5926afee3",
+      "bytes": 567
+    },
+    {
+      "path": "layer_mapping.py",
+      "tools": [
+        "arrange",
+        "overlay",
+        "inspection"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "ac9a3a1ca34ccf2f4b29dc318b9a2d1187915cb0c3c9a610726f03a20e728fb8",
+      "bytes": 6117
+    },
+    {
+      "path": "powdernest/search.py",
+      "tools": [
+        "nesting"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "8ca0bf584f85f9c9b5e4a1298492a0276ffeb1a495dcb1c18e4bee65174286a1",
+      "bytes": 63600
+    },
+    {
+      "path": "powdernest/signatures.py",
+      "tools": [
+        "nesting"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "270c9e44a250545d2b466a09e42b2e54829ce4dd4220630a14d4a188e32d3d75",
+      "bytes": 1134
+    },
+    {
+      "path": "chitu_overlap/mesh.py",
+      "tools": [
+        "chitu_checker"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "893abc3652eadef3c9588238f36e00ca81f180efeaab672fe0d8d0af3b483f95",
+      "bytes": 195
+    },
+    {
+      "path": "chitu_overlap/mesh_validation.py",
+      "tools": [
+        "chitu_checker"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "15fcb514764ef52275933938bfdee7f96ea8b63bc1e14f634fb66f4103838376",
+      "bytes": 9148
+    },
+    {
+      "path": "ir_feedback/observation_policy.py",
+      "tools": [
+        "ir_feedback"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "9c5e9dd7d692f638da3e6f1a14f9de9555ab27f72326d6a91bc2de8bfd9345e3",
+      "bytes": 2569
+    },
+    {
+      "path": "suite_runtime.py",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "b4c807c6c35e96e708be3a25d22f03be9595ee897eb03d107fa24abb2f51e835",
+      "bytes": 10423
+    },
+    {
+      "path": "slice_compare_cli.py",
+      "tools": [
+        "compare"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "b9eeee91a70bc2bd39bdb1f981ac6207a0a73565418459f30914489a405b3a0d",
+      "bytes": 2358
+    },
+    {
+      "path": "sources/sem_analysis.py",
+      "tools": [
+        "sem"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "d7ccadb33bc72bbe13032f237363ce961b192cee8d3c1bb44ced79d0a02ce1f5",
+      "bytes": 244
+    },
+    {
+      "path": "BJT_Tools_통합.pyw",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "43a80203634a64dd6f447f5218b5ae13595d6440cb0f09b7056546831b32107a",
+      "bytes": 86
+    },
+    {
+      "path": "BJT_통합도구.pyw",
+      "tools": [
+        "bjt",
+        "arrange",
+        "overlay",
+        "exchanger",
+        "alignment",
+        "thermal",
+        "compare",
+        "number_tools",
+        "sequence_z",
+        "chitu_checker",
+        "nesting",
+        "ir_feedback",
+        "recoater",
+        "vld4",
+        "sem",
+        "inspection"
+      ],
+      "purpose": "공통 처리 및 실행 모듈",
+      "sha256": "43a80203634a64dd6f447f5218b5ae13595d6440cb0f09b7056546831b32107a",
+      "bytes": 86
+    },
+    {
+      "path": "bjt_model/layer_stack.py",
+      "tools": [
+        "bjt"
+      ],
+      "purpose": "분리 모듈",
+      "sha256": "86fc30b1637ba71607784c4c44602c6a7df1bd4c5509cd95968ade90627f8414",
+      "bytes": 6916
     }
   ],
   "sem_revision": "7d40155927118453b3dd56f383fa18f92730d283",
-  "channel": "미리보기 3",
-  "sem_label": "수정 10"
+  "channel": "미리보기 4",
+  "sem_label": "수정 10",
+  "portable_helpers": [
+    {
+      "path": "portable_start.py",
+      "checkout": "배포_빌드/studio_portable/portable_start.py",
+      "sha256": "b64fa977a8f6339fb5e5b2c307ff2aa495724cd7706dca7a4405d776bbae72ea"
+    },
+    {
+      "path": "frozen_validation/studio_sem_verify.py",
+      "checkout": "tests/studio_sem_verify.py",
+      "sha256": "3f36d3fac8345376ca5a4407686caa7b9a914668716fe20010732d93f2fe8a5a"
+    },
+    {
+      "path": "frozen_camera_chitu_gui.py",
+      "checkout": "배포_빌드/frozen_camera_chitu_gui.py",
+      "sha256": "792effe78a7a7255fc8089a90173d57f088f794861b9d997a471a8ac76ca9c78"
+    },
+    {
+      "path": "frozen_chitu_gui.py",
+      "checkout": "배포_빌드/frozen_chitu_gui.py",
+      "sha256": "2db8312a157a395acedaec951f4412436ba0a506479c73d109fbda96b7d6ef97"
+    },
+    {
+      "path": "frozen_fixtures.py",
+      "checkout": "배포_빌드/frozen_fixtures.py",
+      "sha256": "4464d8bbef8dfb3b84d3faa08d38516beccc4a8b04e9ac4f05b94a17002e6e5d"
+    },
+    {
+      "path": "frozen_ir_feedback.py",
+      "checkout": "배포_빌드/frozen_ir_feedback.py",
+      "sha256": "c5fe736a5b5f3bbe50f5670a3a02baa31dfd13d9bbb56d36e0bbbd5d3dcff28b"
+    },
+    {
+      "path": "frozen_large_chitu_gui.py",
+      "checkout": "배포_빌드/frozen_large_chitu_gui.py",
+      "sha256": "1c50e5a09448c05af8f1827b7a965929c3fae955b93ed6dd725c2cd2a2b753e3"
+    },
+    {
+      "path": "frozen_oven_playback.py",
+      "checkout": "배포_빌드/frozen_oven_playback.py",
+      "sha256": "fcdb374ae97bd13d37691617843f74cd152727c67dc570ead8f38dc832df985e"
+    },
+    {
+      "path": "frozen_packing_gui.py",
+      "checkout": "배포_빌드/frozen_packing_gui.py",
+      "sha256": "ba861ccec7097900ac7e5c5c046f0065e207e330c88fcb9b7b3627cab35a13ef"
+    },
+    {
+      "path": "frozen_rust_probe.py",
+      "checkout": "배포_빌드/frozen_rust_probe.py",
+      "sha256": "aa540ac8fef21be0a20416b5bb9983ea07229f0d45ed44389de18498d6eeea21"
+    },
+    {
+      "path": "frozen_sem.py",
+      "checkout": "배포_빌드/frozen_sem.py",
+      "sha256": "3e69c7601486db06fd8e9ba30ecd07442735c30375ae666230678eb2d28ca0cd"
+    },
+    {
+      "path": "frozen_suite_features.py",
+      "checkout": "배포_빌드/frozen_suite_features.py",
+      "sha256": "8f706cc071b84c77b33d8fab1213a1bf0db23ebadca175d9e3e0e6b123cf420d"
+    },
+    {
+      "path": "frozen_vld4.py",
+      "checkout": "배포_빌드/frozen_vld4.py",
+      "sha256": "a59c08f249015f2264bd72247195eeaf3d30ff0d807f60fe1cb0b52daf76ddb2"
+    }
+  ]
 }

@@ -11,16 +11,20 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional, Tuple
+from uuid import uuid4
+
+from slice_file_safety import reserve_folders
 
 from . import lattice as lattice_core
 from . import reconstruction as recon_core
 from .common import (
-    APP_NAME, APP_VERSION, Logger, PipelineParams, StageLogger, _BJT_STAGE_LOCAL, _bjt_memory_available,
-    _bjt_timed, check_cancel, clear_generated_images, find_images, format_bytes, format_seconds,
+    APP_NAME, APP_VERSION, CancelledError, Logger, PipelineParams, StageLogger, _BJT_STAGE_LOCAL,
+    _bjt_memory_available, _bjt_timed, check_cancel, find_images, format_bytes, format_seconds,
 )
-from .slicing import slice_model_to_images
+from .layer_stack import FolderSnapshot, copy_input_stack, inspect_stack
+from .slicing import ModelFileSnapshot, slice_model_to_images
 from .stl import _aio_v37_final_fast_verify, binary_stl_stats
 
 
@@ -55,14 +59,9 @@ def validate_pipeline(params: PipelineParams) -> None:
         raise ValueError('전 레이어 XOR는 이 버전의 GUI 처리 경로에 구현되지 않았습니다. 설정을 끄십시오. 검증 스크립트의 회귀 비교는 별도입니다.')
 
 
-def copy_or_link_images(source: Path, target: Path) -> None:
-    """기존 슬라이스 입력을 파이프라인 작업 폴더로 복사."""
-    files = find_images(source)
-    if not files:
-        raise FileNotFoundError(f"이미지 파일을 찾지 못했습니다: {source}")
-    clear_generated_images(target)
-    for p in files:
-        shutil.copy2(p, target / p.name)
+def copy_or_link_images(source: Path, target: Path, cancel_event=None, *, expected=None):
+    """Copy a consistent layer set into an empty run folder."""
+    return copy_input_stack(source, target, cancel_event, expected=expected)
 
 
 def _bjt_unprofiled_pipeline(
@@ -71,10 +70,9 @@ def _bjt_unprofiled_pipeline(
     cancel_event: threading.Event,
     temp_root: Path,
     preview_callback,
-    output_plan,
-) -> Tuple[Path, Optional[Path], Optional[Path]]:
-    start_all = time.time()
-
+    pending_stl: Path,
+    source_snapshot: FolderSnapshot | ModelFileSnapshot,
+):
     work_parent = params.output_stl.parent / (params.output_stl.stem + "_intermediate_" + temp_root.name)
     raw_dir = work_parent / "01_raw_slices" if params.save_raw_slices else temp_root / "01_raw_slices"
     lattice_dir = work_parent / "02_lattice_slices" if params.save_lattice_slices else temp_root / "02_lattice_slices"
@@ -88,20 +86,24 @@ def _bjt_unprofiled_pipeline(
     log.write("메시 최적화: 원본형 exact 경계 접합 / 보간형 Direct boundary + exact certificate")
 
     if params.mode == "3D 모델 → 전체 처리":
-        _bjt_timed("slice", slice_model_to_images)(
-            params.input_path, raw_dir, params, log, cancel_event, progress_start=0.0, progress_end=24.0
-        )
+        with reserve_folders("모델 슬라이싱", write=[raw_dir]) as refresh:
+            grid = _bjt_timed("slice", slice_model_to_images)(
+                params.input_path, raw_dir, params, log, cancel_event, progress_start=0.0, progress_end=24.0,
+                expected_input=source_snapshot,
+            )
+            refresh()
+            raw_stack = inspect_stack(find_images(raw_dir), cancel_event, expected_count=grid.layer_count)
         preview_callback(raw_dir, None)
     elif params.mode == "기존 슬라이스 → 격자화+재구성":
         if not params.input_path.is_dir():
             raise ValueError("기존 슬라이스 모드는 이미지 폴더를 입력해야 합니다.")
-        copy_or_link_images(params.input_path, raw_dir)
+        raw_stack = copy_or_link_images(params.input_path, raw_dir, cancel_event, expected=source_snapshot)
         log.progress(24.0, "기존 슬라이스 입력 준비 완료")
         preview_callback(raw_dir, None)
     else:
         if not params.input_path.is_dir():
             raise ValueError("격자 슬라이스 모드는 이미지 폴더를 입력해야 합니다.")
-        copy_or_link_images(params.input_path, lattice_dir)
+        lattice_stack = copy_or_link_images(params.input_path, lattice_dir, cancel_event, expected=source_snapshot)
         log.progress(72.0, "격자 슬라이스 입력 준비 완료")
         preview_callback(None, lattice_dir)
 
@@ -146,17 +148,23 @@ def _bjt_unprofiled_pipeline(
                 "격자 래스터화: Numba exact JIT 활성화 "
                 "(설정별 픽셀 전수검증 후 사용, 불일치 시 자동 fallback)"
             )
-        _bjt_timed("lattice", lattice_core.run_conversion)(lattice_params, stage_log, cancel_event)
+        with reserve_folders("모델 격자화", read=[raw_dir], write=[lattice_dir]) as refresh:
+            raw_stack.verify_images()
+            lattice_stack = _bjt_timed("lattice", lattice_core.run_conversion)(
+                lattice_params, stage_log, cancel_event, layer_stack=raw_stack,
+            )
+            refresh()
+            raw_stack.verify_images()
         preview_callback(raw_dir, lattice_dir)
 
     check_cancel(cancel_event)
 
-    # Keep all auxiliary files inside this run's private directory.
-    with tempfile.TemporaryDirectory(prefix=".bjt-stl-", dir=params.output_stl.parent) as folder:
-        pending = Path(folder) / "mesh.stl"
-        full_stats = _bjt_render_stl(params, lattice_dir, pending, log, cancel_event)
-        output_plan.write(params.output_stl, lambda staged: os.replace(pending, staged))
-        full_stats["path"] = str(params.output_stl)
+    with reserve_folders("모델 STL 재구성", read=[lattice_dir]) as refresh:
+        lattice_stack.verify_images()
+        full_stats = _bjt_render_stl(params, lattice_dir, pending_stl, log, cancel_event, lattice_stack)
+        refresh()
+        lattice_stack.verify_images()
+    full_stats["path"] = str(params.output_stl)
 
     log.write("")
     log.write("=============== 정밀 모델 메시 통계 ===============")
@@ -169,24 +177,10 @@ def _bjt_unprofiled_pipeline(
     log.write("검증 범위: 파일 무결성 + edge incidence/winding. 임의 자체 교차·점 접촉은 별도 확인 필요.")
     log.write("====================================================")
 
-    elapsed = time.time() - start_all
-    log.write("")
-    log.write("================ 통합 처리 완료 ================")
-    log.write(f"정밀 STL: {params.output_stl}")
-    log.write(f"3D 재구성 모드: {params.surface_mode}")
-    if params.surface_mode == "원본 충실형":
-        log.write("메시 출력: 정밀 보존 구조 병합(좌표 변경·근사 단순화 없음)")
-    log.write(f"전체 소요 시간: {format_seconds(elapsed)}")
-    if params.save_raw_slices:
-        log.write(f"원본 슬라이스 보존: {raw_dir}")
-    if params.save_lattice_slices:
-        log.write(f"격자 슬라이스 보존: {lattice_dir}")
-    log.write("=================================================")
-    log.progress(100.0, "완료")
-    return params.output_stl, raw_dir, lattice_dir
+    return (params.output_stl, raw_dir, lattice_dir), full_stats, lattice_stack
 
 
-def _bjt_render_stl(params, lattice_dir, pending_stl, log, cancel_event):
+def _bjt_render_stl(params, lattice_dir, pending_stl, log, cancel_event, layer_stack):
     # v3.7: 최종 산출물은 STL 하나만 생성한다.
     # 임시 STL에서 생성/경량화/빠른 구조 검증을 끝낸 뒤 PASS일 때만 최종 파일로 승격한다.
     # 전 레이어 XOR 재슬라이스는 대형 모델의 10분 목표를 방해하므로 production 경로에서 제거한다.
@@ -214,7 +208,9 @@ def _bjt_render_stl(params, lattice_dir, pending_stl, log, cancel_event):
     stage_log = StageLogger(log, 72.0, 98.0 if mandatory_verify else 99.0, "3/3 정밀 STL 재구성")
     compact_stats = {}
     try:
-        _bjt_timed("reconstruction", recon_core.reconstruct_streaming)(recon_params, stage_log, cancel_event)
+        _bjt_timed("reconstruction", recon_core.reconstruct_streaming)(
+            recon_params, stage_log, cancel_event, layer_stack=layer_stack,
+        )
 
         if params.surface_mode == "표면 보간형":
             # v3.9: 표면 생성 중 XOR-safe exact compact가 끝난다. 중간 STL을 다시 읽지 않는다.
@@ -259,53 +255,138 @@ def _bjt_new_slice_folder(path):
         return Path(tempfile.mkdtemp(prefix=path.name + "_", dir=path.parent))
 
 
-def _bjt_output_plan(params):
+def _write_verified_record(path, payload):
+    data = payload.encode("utf-8")
+    if path.write_bytes(data) != len(data) or path.read_bytes() != data:
+        raise OSError(f"실행 기록의 저장 내용을 확인할 수 없습니다. {path}")
+
+
+def _bjt_output_plan(params, report_path, attempt_path):
     from slice_file_safety import OutputPlan
+    from slice_stack_publish import recover_output
 
+    folder = params.output_stl.parent
     validate_pipeline(params)
-    params.output_stl.parent.mkdir(parents=True, exist_ok=True)
-    inputs = find_images(params.input_path) if params.input_path.is_dir() else [params.input_path]
-    return OutputPlan(inputs, [params.output_stl, params.output_stl.with_suffix(".run.json")],
-                      allow_same_directory=True)
+    with reserve_folders("STL 출력 경로 확인", write=[folder], recover_stacks=True) as refresh:
+        folder.mkdir(parents=True, exist_ok=True)
+        refresh()
+        recover_output(folder)
+        source = params.input_path
+        source_is_folder = source.is_dir()
+        if params.mode == "3D 모델 → 전체 처리" and source_is_folder:
+            raise ValueError("3D 모델 모드는 모델 파일을 입력해야 합니다.")
+        if params.mode != "3D 모델 → 전체 처리" and not source_is_folder:
+            raise ValueError("슬라이스 모드는 이미지 폴더를 입력해야 합니다.")
+        source_folder = source if source_is_folder else source.parent
+        readers = [] if source_folder.samefile(folder) else [source_folder]
+        with reserve_folders("모델 입력 경로 확인", read=readers):
+            if source_is_folder:
+                snapshot = FolderSnapshot.capture(source)
+                inputs = snapshot.paths
+            else:
+                snapshot = ModelFileSnapshot.capture(source)
+                inputs = [source]
+            plan = OutputPlan(inputs, [params.output_stl, report_path, attempt_path], allow_same_directory=True)
+            if plan.check(attempt_path)[1] is not None:
+                raise FileExistsError(attempt_path)
+    return plan, snapshot
 
 
-def run_pipeline(params,log,cancel_event,temp_root,preview_callback):
-    # No failure report may touch the input if path validation fails.
-    output_plan=_bjt_output_plan(params)
-    start=time.perf_counter()
-    _BJT_STAGE_LOCAL.timings={}
-    _BJT_STAGE_LOCAL.verification=None
-    _BJT_STAGE_LOCAL.layer_print_certificate=None
-    _BJT_STAGE_LOCAL.exact_streaming=None
-    environment=_bjt_environment_report()
-    data={k:(str(v) if isinstance(v,Path) else v) for k,v in vars(params).items()}
-    report={'environment':environment,'parameters':data,'status':'running',
-            'target_seconds':1800,'target_scope':'run_pipeline; excludes application startup, CHITUBOX and physical printing',
-            'user_target_hardware':{'cpu':'Intel Core i5-13500','ram_gb':16,'gpu':'Intel UHD Graphics 770','source':'user screenshot; not measured by this process'}}
+def _bjt_run_record(report, start, status, **fields):
+    elapsed = time.perf_counter() - start
+    return {
+        **report, **fields, "status": status,
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "elapsed_seconds": elapsed,
+        "target_met": status == "completed" and elapsed <= report["target_seconds"],
+        "stages_seconds": dict(_BJT_STAGE_LOCAL.timings),
+        "layer_print_certificate": _BJT_STAGE_LOCAL.layer_print_certificate,
+        "exact_streaming": _BJT_STAGE_LOCAL.exact_streaming,
+    }
+
+
+def run_pipeline(params, log, cancel_event, temp_root, preview_callback):
+    from slice_stack_publish import staged_files
+
+    start = time.perf_counter()
+    started_at = datetime.now(timezone.utc).isoformat()
+    run_id = uuid4().hex
+    output = params.output_stl
+    report_path = output.with_suffix(".run.json")
+    attempt_path = output.with_name(f"{output.name}.run-{run_id}.json")
+    output_plan, source_snapshot = _bjt_output_plan(params, report_path, attempt_path)
+    _BJT_STAGE_LOCAL.timings = {}
+    _BJT_STAGE_LOCAL.verification = None
+    _BJT_STAGE_LOCAL.layer_print_certificate = None
+    _BJT_STAGE_LOCAL.exact_streaming = None
+    environment = _bjt_environment_report()
+    report = {
+        "run_id": run_id,
+        "started_at": started_at,
+        "environment": environment,
+        "parameters": {key: str(value) if isinstance(value, Path) else value
+                       for key, value in vars(params).items()},
+        "target_seconds": 1800,
+        "target_scope": "Model input through STL verification. Excludes application startup, CHITUBOX and physical printing.",
+        "user_target_hardware": {
+            "cpu": "Intel Core i5-13500", "ram_gb": 16, "gpu": "Intel UHD Graphics 770",
+            "source": "user screenshot; not measured by this process",
+        },
+    }
     log.write(f"실행 환경: {environment['python_bits']}bit Python · CPU threads={environment['logical_cpus']} · 가용 RAM={format_bytes(environment['available_ram_bytes'])}")
     try:
-        result=_bjt_unprofiled_pipeline(params,log,cancel_event,temp_root,preview_callback,output_plan)
-        report['status']='completed'
-        if params.output_stl.exists():
-            with open(params.output_stl,'rb') as f:f.seek(80);n=struct.unpack('<I',f.read(4))[0]
-            report['triangles']=n;report['stl_bytes']=params.output_stl.stat().st_size
-            report['verification']=getattr(_BJT_STAGE_LOCAL,'verification',None)
-            report['import_ram_estimate_bytes_range']=[n*300,n*1000]
-            log.write(f'슬라이서 RAM 계획용 추정: {format_bytes(n*300)} ~ {format_bytes(n*1000)} (CHITUBOX 실측 아님, 형상과 버전별 차이)')
-        return result
+        check_cancel(cancel_event)
+        physical_output, _ = output_plan.check(output)
+        with tempfile.TemporaryDirectory(prefix=".bjt-stl-", dir=physical_output.parent,
+                                         ignore_cleanup_errors=True) as folder:
+            pending = Path(folder) / "mesh.stl"
+            result, stats, layers = _bjt_unprofiled_pipeline(
+                params, log, cancel_event, temp_root, preview_callback, pending, source_snapshot,
+            )
+            count = stats["triangles"]
+            ram_range = [count * 300, count * 1000]
+            completed = _bjt_run_record(
+                report, start, "completed", triangles=count, stl_bytes=stats["bytes"],
+                verification=_BJT_STAGE_LOCAL.verification, import_ram_estimate_bytes_range=ram_range,
+                layers={"count": len(layers.paths), "first_number": layers.numbers[0],
+                        "last_number": layers.numbers[-1], "size_px": layers.size,
+                        "thickness_mm": params.layer_thickness_mm},
+            )
+            with reserve_folders("STL 및 실행 기록 저장", write=[output.parent], recover_stacks=True) as refresh:
+                names = (output.name, report_path.name, attempt_path.name)
+                with staged_files(output.parent, names, refresh=refresh, plan=output_plan) as stage:
+                    completed["stl_sha256"] = stage.write_file(output.name, lambda path: os.replace(pending, path))
+                    data = json.dumps(completed, ensure_ascii=False, indent=2)
+                    for target in (report_path, attempt_path):
+                        stage.write_file(target.name, lambda path: _write_verified_record(path, data))
+                    stage.publish(refresh=refresh, check_cancelled=lambda: check_cancel(cancel_event))
     except BaseException as exc:
-        report['status']='failed';report['error']=str(exc)
-        raise
-    finally:
-        report['elapsed_seconds']=time.perf_counter()-start
-        report['target_met']=report['status']=='completed' and report['elapsed_seconds']<=1800
-        log.write(f"30분 처리 목표: {'시간 기준 충족' if report['target_met'] else '미달성'} ({report['elapsed_seconds']/60:.2f}분; CHITUBOX/장비 출력 별도)")
-        report['stages_seconds']=dict(getattr(_BJT_STAGE_LOCAL,'timings',{}))
-        report['layer_print_certificate']=getattr(_BJT_STAGE_LOCAL,'layer_print_certificate',None)
-        report['exact_streaming']=getattr(_BJT_STAGE_LOCAL,'exact_streaming',None)
-        report_path=params.output_stl.with_suffix('.run.json')
+        cancelled = isinstance(exc, (CancelledError, lattice_core.CancelledError, recon_core.CancelledError))
+        failed = _bjt_run_record(report, start, "cancelled" if cancelled else "failed", error=str(exc))
         try:
-            output_plan.write(report_path, lambda path: path.write_text(
-                json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8'))
-            log.write(f'실행 기록: {report_path}')
-        except (OSError, RuntimeError) as exc:log.write(f'실행 기록 저장 실패: {exc}')
+            with reserve_folders("STL 시도 기록 저장", write=[output.parent]):
+                output_plan.write(attempt_path, lambda path: _write_verified_record(
+                    path, json.dumps(failed, ensure_ascii=False, indent=2)))
+            log.write(f"실행 기록: {attempt_path}")
+        except (OSError, RuntimeError, ValueError, TypeError) as record_error:
+            log.write(f"실행 기록 저장 실패: {record_error}")
+        raise
+
+    _, raw_dir, lattice_dir = result
+    log.write("")
+    log.write("================ 통합 처리 완료 ================")
+    log.write(f"정밀 STL: {output}")
+    log.write(f"3D 재구성 모드: {params.surface_mode}")
+    log.write("메시 출력: 정밀 보존 구조 병합(좌표 변경·근사 단순화 없음)")
+    log.write(f"전체 소요 시간: {format_seconds(time.perf_counter() - start)}")
+    if params.save_raw_slices:
+        log.write(f"원본 슬라이스 보존: {raw_dir}")
+    if params.save_lattice_slices:
+        log.write(f"격자 슬라이스 보존: {lattice_dir}")
+    log.write(f"슬라이서 RAM 계획용 추정: {format_bytes(ram_range[0])} ~ {format_bytes(ram_range[1])} (CHITUBOX 실측 아님, 형상과 버전별 차이)")
+    target_result = "시간 기준 충족" if completed["target_met"] else "미달성"
+    log.write(f"30분 처리 목표: {target_result} ({completed['elapsed_seconds']/60:.2f}분, CHITUBOX/장비 출력 별도)")
+    log.write(f"실행 기록: {report_path}")
+    log.write("=================================================")
+    log.progress(100.0, "완료")
+    return result

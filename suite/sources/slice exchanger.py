@@ -64,7 +64,10 @@ def build_number_file_map(folder: Path):
     result = {}
     duplicate = {}
 
+    from layer_numbers import ambiguous
     for p in folder.iterdir():
+        if p.suffix.lower() in IMAGE_EXTS and ambiguous(p) and p.is_file():
+            raise RuntimeError(f"사본이나 층 번호가 모호한 파일은 교체할 수 없습니다. {p.name}")
         if is_numeric_image_file(p):
             if p.is_symlink():
                 raise RuntimeError(f"레이어 링크는 교체할 수 없습니다. {p}")
@@ -236,12 +239,18 @@ def safe_replace_images(
     log
 ):
     from slice_file_safety import reserve_folders
-    with reserve_folders("교체·복구", read=[b_folder], write=[a_folder]):
-        return _replace_and_verify(a_folder, b_folder, a_start, a_end, b_start, b_end, log)
+    from slice_stack_publish import recover_output
+
+    a_folder, b_folder = Path(a_folder).resolve(), Path(b_folder).resolve()
+    readers = [] if a_folder == b_folder else [b_folder]
+    with reserve_folders("교체·복구", read=readers, write=[a_folder], recover_stacks=True) as refresh:
+        recover_output(a_folder)
+        return _replace_and_verify(a_folder, b_folder, a_start, a_end, b_start, b_end, log, refresh)
 
 
-def _replace_and_verify(a_folder, b_folder, a_start, a_end, b_start, b_end, log):
+def _replace_and_verify(a_folder, b_folder, a_start, a_end, b_start, b_end, log, refresh):
     from slice_file_safety import OutputPlan, reserve_folders
+    import uuid
 
     a_folder = Path(a_folder)
     b_folder = Path(b_folder)
@@ -293,7 +302,13 @@ def _replace_and_verify(a_folder, b_folder, a_start, a_end, b_start, b_end, log)
     log("[3/6] 대응 파일 확장자/해상도/비트수/모드 검사 중...")
 
     pairs = [(a_map[a_start + i], b_map[b_start + i]) for i in range(a_count)]
-    plan = OutputPlan((b for _, b in pairs), (a for a, _ in pairs), allow_same_directory=True)
+    from slice_stack_publish import MAPPING_NAME, _owned_mapping
+    sidecar = a_folder / MAPPING_NAME
+    remove_mapping = _owned_mapping(sidecar)
+    targets = [a for a, _ in pairs]
+    if remove_mapping:
+        targets.append(sidecar)
+    plan = OutputPlan((b for _, b in pairs), targets, allow_same_directory=True)
     originals, replacements = {}, {}
 
     for i, (a_path, b_path) in enumerate(pairs):
@@ -308,20 +323,23 @@ def _replace_and_verify(a_folder, b_folder, a_start, a_end, b_start, b_end, log)
     log("")
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_folder = a_folder / f"_backup_before_replace_{timestamp}"
+    backup_folder = a_folder / f"_backup_before_replace_{timestamp}_{uuid.uuid4().hex[:8]}"
 
     log("[4/6] A 폴더 원본 백업 중...")
-    with reserve_folders("교체·복구 백업", write=[backup_folder]) as refresh:
+    with reserve_folders("교체·복구 백업", write=[backup_folder]) as refresh_backup:
         backup_folder.mkdir(exist_ok=False)
-        refresh()
-        return _commit_replacements(a_folder, backup_folder, pairs, plan, originals, replacements, log)
+        refresh_backup()
+        return _commit_replacements(a_folder, backup_folder, pairs, plan, originals, replacements,
+                                    log, refresh, sidecar if remove_mapping else None)
 
 
-def _commit_replacements(a_folder, backup_folder, pairs, plan, originals, replacements, log):
+def _commit_replacements(a_folder, backup_folder, pairs, plan, originals, replacements, log, refresh, sidecar=None):
     from slice_file_safety import atomic_write, CompletedStack
+    from slice_stack_publish import staged_files
+
     a_count = len(pairs)
 
-    # No replacement, and therefore no rollback, until every backup is complete.
+    # User backups are kept separately from the owned files used for recovery.
     for i, (a_path, _) in enumerate(pairs, start=1):
         atomic_write(backup_folder / a_path.name,
                      lambda temp: _verified_copy(a_path, temp, originals[a_path]), overwrite=False)
@@ -332,24 +350,7 @@ def _commit_replacements(a_folder, backup_folder, pairs, plan, originals, replac
     log(f"백업 폴더 생성: {backup_folder}")
     log("")
 
-    changed = []
-    try:
-        log("[5/6] B 이미지 내용으로 A 파일 덮어쓰기 중...")
-
-        for i, (a_path, b_path) in enumerate(pairs, start=1):
-            def prepare(temp):
-                _verified_copy(b_path, temp, replacements[a_path])
-                _verify(a_path, originals[a_path])
-
-            plan.write(a_path, prepare)
-            changed.append(a_path)
-
-            if i % 100 == 0 or i == a_count:
-                log(f"  교체 완료: {i} / {a_count}")
-
-        log("덮어쓰기 완료.")
-        log("")
-
+    def finalize():
         log("[6/6] 최종 무결성 검사 중...")
         a_map_after = build_number_file_map(a_folder)
 
@@ -357,45 +358,40 @@ def _commit_replacements(a_folder, backup_folder, pairs, plan, originals, replac
         log("A 폴더 전체 숫자 연속성 검사 통과.")
 
         check_folder_format_consistency(a_map_after, "A 폴더", log)
-        for a_path in changed:
-            _verify(a_path, replacements[a_path])
         log("A 폴더 전체 이미지 형식 일관성 검사 통과.")
         log("")
+        return CompletedStack.capture(a_folder, a_map_after.values())
 
-        stack = CompletedStack.capture(a_folder, a_map_after.values())
-        log("========== 작업 성공 ==========")
-        log("최종 확인까지 모두 통과했습니다.")
-        log(f"백업 폴더는 보존됩니다: {backup_folder}")
-        return stack
-
-    except Exception as error:
-        if not changed:
-            raise
-        # A failing progress callback must not prevent restoration.
-        restore_errors = []
-        for a_path in reversed(changed):
-            backup_path = backup_folder / a_path.name
-            try:
-                def restore(temp):
-                    _verified_copy(backup_path, temp, originals[a_path])
-                    _verify(a_path, replacements[a_path])
-
-                plan.write(a_path, restore)
-                _verify(a_path, originals[a_path])
-            except Exception as restore_e:
-                restore_errors.append((a_path.name, str(restore_e)))
-
-        if restore_errors:
-            details = "\n".join(f"{name}: {reason}" for name, reason in restore_errors)
-            raise RuntimeError(
-                f"[자동복구 실패 항목]\n{details}\n"
-                f"백업 폴더: {backup_folder}"
-            ) from error
-
-        log("[자동복구 완료] A 폴더를 작업 전 상태로 되돌렸습니다.")
-        log(f"백업 폴더: {backup_folder}")
-
+    digests = {a.name: (originals[a].hex(), replacements[a].hex()) for a, _ in pairs}
+    remove = ()
+    if sidecar is not None:
+        previous = _digest(sidecar)
+        atomic_write(backup_folder / sidecar.name,
+                     lambda temp: _verified_copy(sidecar, temp, previous), overwrite=False)
+        digests[sidecar.name] = (previous.hex(), None)
+        remove = (sidecar.name,)
+    publishing = False
+    try:
+        with staged_files(a_folder, digests, refresh=refresh, plan=plan) as stage:
+            log("[5/6] 교체할 B 이미지 준비 중...")
+            for i, (a_path, b_path) in enumerate(pairs, start=1):
+                stage.write_file(a_path.name, lambda temp: _verified_copy(b_path, temp, replacements[a_path]))
+                if i % 100 == 0 or i == a_count:
+                    log(f"  교체 준비 완료: {i} / {a_count}")
+            publishing = True
+            stack = stage.publish(refresh=refresh, finalize=finalize, expected_digests=digests, remove=remove)
+    except Exception:
+        from slice_file_safety import PENDING_STACK
+        if publishing and not os.path.lexists(a_folder / PENDING_STACK):
+            log("[자동복구 완료] A 폴더를 작업 전 상태로 되돌렸습니다.")
+            log(f"백업 폴더: {backup_folder}")
         raise
+    if sidecar is not None:
+        log("교체 전 레이어 대응표는 백업에 보존했습니다. 교체 후 결과에는 적용되지 않습니다.")
+    log("========== 작업 성공 ==========")
+    log("최종 확인까지 모두 통과했습니다.")
+    log(f"백업 폴더는 보존됩니다: {backup_folder}")
+    return stack
 
 
 class ImageReplaceApp:

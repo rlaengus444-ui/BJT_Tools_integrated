@@ -41,19 +41,21 @@ python slice_folder_overlay_N_gui.py
 
 from __future__ import annotations
 
-import re
 import queue
 import time
 import threading
 import traceback
-from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import List, Tuple, Dict, Optional
+from typing import List, Tuple
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
+
+import layer_mapping
+import layer_pixels
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -73,8 +75,7 @@ class CancelledError(Exception):
 
 
 def natural_key(path_or_name):
-    name = path_or_name.name if isinstance(path_or_name, Path) else str(path_or_name)
-    return [int(t) if t.isdecimal() else t.lower() for t in re.split(r"(\d+)", name)], name
+    return layer_mapping.layer_sort_key(path_or_name)
 
 
 def find_images(folder: Path) -> List[Path]:
@@ -94,9 +95,8 @@ def clamp_uint8(v: int) -> int:
     return max(0, min(255, int(v)))
 
 
-def load_gray(path: Path) -> np.ndarray:
-    with Image.open(path) as image:
-        return np.asarray(ImageOps.grayscale(image), dtype=np.uint8)
+def load_gray(path: Path, background=0, *, expected=None) -> np.ndarray:
+    return np.asarray(layer_pixels.load_gray(path, background, expected=expected), dtype=np.uint8)
 
 
 def align_arrays(arrays: List[np.ndarray], mode: str, bg_value: int) -> List[np.ndarray]:
@@ -109,12 +109,15 @@ def align_arrays(arrays: List[np.ndarray], mode: str, bg_value: int) -> List[np.
     if not arrays:
         raise ValueError("align할 이미지 배열이 없습니다.")
 
-    shapes = [a.shape for a in arrays]
+    shape = _aligned_shape([a.shape for a in arrays], mode)
+    return [_align_plane(array, shape, clamp_uint8(bg_value)) for array in arrays]
+
+
+def _aligned_shape(shapes, mode):
     if len(set(shapes)) == 1:
-        return arrays
+        return shapes[0]
 
     mode_key = mode.strip().lower()
-    bg = clamp_uint8(bg_value)
 
     heights = [s[0] for s in shapes]
     widths = [s[1] for s in shapes]
@@ -124,22 +127,23 @@ def align_arrays(arrays: List[np.ndarray], mode: str, bg_value: int) -> List[np.
         raise ValueError(f"이미지 크기가 서로 다릅니다: {shape_text}")
 
     if "패딩" in mode_key or "pad" in mode_key:
-        h = max(heights)
-        w = max(widths)
-        out = []
-        for a in arrays:
-            hh, ww = a.shape
-            canvas = np.full((h, w), bg, dtype=np.uint8)
-            canvas[:hh, :ww] = a
-            out.append(canvas)
-        return out
+        return max(heights), max(widths)
 
     if "크롭" in mode_key or "crop" in mode_key:
-        h = min(heights)
-        w = min(widths)
-        return [a[:h, :w] for a in arrays]
+        return min(heights), min(widths)
 
     raise ValueError(f"알 수 없는 크기 처리 옵션: {mode}")
+
+
+def _align_plane(array, shape, background):
+    if array.shape == shape:
+        return array
+    height, width = shape
+    if height <= array.shape[0] and width <= array.shape[1]:
+        return array[:height, :width]
+    padded = np.full(shape, background, dtype=np.uint8)
+    padded[:array.shape[0], :array.shape[1]] = array
+    return padded
 
 
 @lru_cache(maxsize=1)
@@ -194,19 +198,10 @@ def overlay_arrays(
     if not arrays:
         raise ValueError("겹칠 이미지가 없습니다.")
 
-    mode = overlay_mode.strip().lower()
     t = clamp_uint8(threshold)
     bg = clamp_uint8(background_value)
     mat = clamp_uint8(material_value)
-
-    if "binary" in mode or "union" in mode or mode == "or":
-        operation = "white" if material_is_white else "black"
-    elif "add" in mode or "더하기" in mode:
-        operation = "add"
-    elif "min" in mode or "어두" in mode:
-        operation = "min"
-    else:
-        operation = "max"
+    operation = _operation(overlay_mode, material_is_white)
 
     backend = _overlay_backend()
     if backend is not None:
@@ -214,23 +209,44 @@ def overlay_arrays(
         if result is not None:
             return result
 
-    stack = np.stack(arrays, axis=0)
-    if operation in ("white", "black"):
-        if material_is_white:
-            mask = np.any(stack >= t, axis=0)
+    return _reduce_planes(arrays, arrays[0].shape, operation, t, bg, mat)
+
+
+def _operation(overlay_mode, material_is_white):
+    mode = overlay_mode.strip().lower()
+    if "binary" in mode or "union" in mode or mode == "or":
+        return "white" if material_is_white else "black"
+    if "add" in mode or "더하기" in mode:
+        return "add"
+    if "min" in mode or "어두" in mode:
+        return "min"
+    return "max"
+
+
+def _material(array, threshold, white):
+    return array >= threshold if white else array <= threshold
+
+
+def _reduce_planes(planes, shape, operation, threshold, background, material):
+    lower = operation in ("min", "black")
+    out = np.full(shape, 255 if lower else 0, dtype=np.uint8)
+    for plane in planes:
+        if operation == "add":
+            # The remaining room saturates each addition without a uint16 stack.
+            increment = np.subtract(255, out)
+            np.minimum(increment, plane, out=increment)
+            np.add(out, increment, out=out)
+            del increment
+        elif lower:
+            np.minimum(out, plane, out=out)
         else:
-            mask = np.any(stack <= t, axis=0)
-        out = np.full_like(arrays[0], bg, dtype=np.uint8)
-        out[mask] = mat
-        return out
-
-    if operation == "add":
-        return np.clip(stack.astype(np.uint16).sum(axis=0), 0, 255).astype(np.uint8)
-
-    if operation == "min":
-        return np.min(stack, axis=0).astype(np.uint8)
-
-    return np.max(stack, axis=0).astype(np.uint8)
+            np.maximum(out, plane, out=out)
+        del plane
+    if operation in ("white", "black"):
+        mask = _material(out, threshold, operation == "white")
+        out.fill(background)
+        out[mask] = material
+    return out
 
 
 @dataclass(frozen=True)
@@ -288,14 +304,18 @@ def _uses_sequence(output_name_mode):
     return "순번" in mode or "index" in mode
 
 
+def _uses_filename(match_mode):
+    mode = match_mode.strip().lower()
+    return "파일명" in mode or "name" in mode
+
+
 def build_jobs(folder_files: List[List[Path]], match_mode: str, output_name_mode: str) -> List[Tuple[List[Path], str]]:
     """
     반환: [([folder1_img, folder2_img, ...], output_name), ...]
     """
-    mode = match_mode.strip().lower()
     sequence = _uses_sequence(output_name_mode)
 
-    if "파일명" in mode or "name" in mode:
+    if _uses_filename(match_mode):
         dicts = [{p.name: p for p in files} for files in folder_files]
         common = set(dicts[0].keys())
         for d in dicts[1:]:
@@ -321,103 +341,14 @@ def build_jobs(folder_files: List[List[Path]], match_mode: str, output_name_mode
     if n == 0:
         raise ValueError("처리할 이미지 쌍/묶음이 없습니다.")
 
-    jobs = []
-    for i in range(n):
-        paths = [files[i] for files in folder_files]
-        if sequence:
-            out_name = f"{i + 1}{paths[0].suffix.lower()}"
-        else:
-            out_name = paths[0].name
-        jobs.append((paths, out_name))
-    return jobs
-
-
-@dataclass(frozen=True)
-class OverlayMapping:
-    folders: Tuple[Path, ...]
-    jobs: Tuple[Tuple[Tuple[Path, ...], str], ...]
-    excluded: Tuple[Tuple[Path, ...], ...]
-    origins: Tuple[Optional[int], ...]
-    warnings: Tuple[str, ...]
-
-    def review_text(self):
-        lines = [*self.warnings, "", "입력 폴더와 제외 파일"]
-        for i, (folder, omitted) in enumerate(zip(self.folders, self.excluded), 1):
-            lines.append(f"[{i}] {folder} · 제외 {len(omitted):,}장")
-            lines.extend(f"    {path.name}" for path in omitted)
-        lines += ["", "출력 파일 → 각 입력 폴더의 원본 파일"]
-        for sources, output in self.jobs:
-            inputs = "  |  ".join(f"[{i}] {path.name}" for i, path in enumerate(sources, 1))
-            lines.append(f"{output}   →   {inputs}")
-        return "\n".join(lines)
-
-    def as_record(self, params):
-        return {
-            "match_mode": params.match_mode,
-            "output_name_mode": params.output_name_mode,
-            "folders": [
-                {"path": str(folder.resolve()), "first_number": origin,
-                 "excluded": [path.name for path in omitted]}
-                for folder, origin, omitted in zip(self.folders, self.origins, self.excluded)
-            ],
-            "layers": [
-                {"output": output, "inputs": [path.name for path in sources]}
-                for sources, output in self.jobs
-            ],
-        }
+    names = (f"{i}{path.suffix.lower()}" if sequence else path.name
+             for i, path in enumerate(folder_files[0][:n], 1))
+    return [(list(paths), name) for paths, name in layer_mapping.ordinal_jobs(folder_files, names)]
 
 
 def analyze_mapping(folders, folder_files, match_mode, output_name_mode):
-    jobs = tuple((tuple(paths), name) for paths, name in build_jobs(folder_files, match_mode, output_name_mode))
-    selected = [set() for _ in folders]
-    for sources, _ in jobs:
-        for paths, source in zip(selected, sources):
-            paths.add(source)
-    excluded = tuple(tuple(path for path in files if path not in paths)
-                     for files, paths in zip(folder_files, selected))
-
-    warnings, origins, numbers = [], [], {}
-    for i, (files, omitted) in enumerate(zip(folder_files, excluded), 1):
-        unnumbered, ambiguous, values = [], [], []
-        for path in files:
-            parts = re.findall(r"[0-9]+", path.stem)
-            if len(parts) == 1:
-                number = int(parts[0])
-                numbers[path] = number
-                values.append(number)
-            else:
-                (ambiguous if parts else unnumbered).append(path.name)
-        if unnumbered:
-            warnings.append(f"[{i}] 번호 없음 {len(unnumbered):,}장 · {unnumbered[0]}")
-        if ambiguous:
-            warnings.append(f"[{i}] 파일명에 번호가 여러 개 있는 레이어 {len(ambiguous):,}장 · {ambiguous[0]}")
-        counts = Counter(values)
-        unique = sorted(counts)
-        origin = numbers.get(files[0]) if files else None
-        origins.append(origin)
-        if origin not in (None, 0, 1):
-            warnings.append(f"[{i}] 시작 번호 {origin} · 처음 번호는 0 또는 1인지 확인하세요.")
-        duplicates = [number for number, count in counts.items() if count > 1]
-        if duplicates:
-            warnings.append(f"[{i}] 중복 번호 {len(duplicates):,}개 · 예 {duplicates[0]}")
-        if any(left > right for left, right in zip(values, values[1:])):
-            warnings.append(f"[{i}] 파일 정렬 순서와 레이어 번호 순서가 다릅니다.")
-        gaps = [(left + 1, right - 1) for left, right in zip(unique, unique[1:]) if right > left + 1]
-        if gaps:
-            count = sum(end - start + 1 for start, end in gaps)
-            first, last = gaps[0]
-            example = str(first) if first == last else f"{first}~{last}"
-            warnings.append(f"[{i}] 누락 번호 {count:,}개 · 예 {example}")
-        if omitted:
-            warnings.append(f"[{i}] 합성에서 제외되는 파일 {len(omitted):,}장")
-
-    number_differences = sum(len({numbers[path] for path in paths if path in numbers}) > 1 for paths, _ in jobs)
-    name_differences = sum(len({path.name for path in paths}) > 1 for paths, _ in jobs)
-    if number_differences:
-        warnings.append(f"서로 다른 번호가 대응된 출력 {number_differences:,}장")
-    if name_differences:
-        warnings.append(f"서로 다른 원본 파일명이 대응된 출력 {name_differences:,}장")
-    return OverlayMapping(tuple(folders), jobs, excluded, tuple(origins), tuple(warnings))
+    jobs = build_jobs(folder_files, match_mode, output_name_mode)
+    return layer_mapping.analyze(folders, folder_files, jobs)
 
 
 def run_overlay(params: Params, log: Logger, cancel_event: threading.Event, *, confirm_mapping=None):
@@ -455,17 +386,78 @@ def run_overlay(params: Params, log: Logger, cancel_event: threading.Event, *, c
             refresh()
             validate_inputs()
 
-        sequence = _uses_sequence(params.output_name_mode)
+        write_mapping = _uses_sequence(params.output_name_mode) or mapping.needs_record
         with staged_stack(params.output_dir, inputs, (name for _, name in mapping.jobs), SUPPORTED_EXTS,
-                          refresh=refresh, overwrite=params.overwrite, write_mapping=sequence) as stage:
+                          refresh=refresh, overwrite=params.overwrite, write_mapping=write_mapping,
+                          expected_mode='L') as stage:
             _compose_overlay(params, log, mapping, stage, check_cancelled)
-            if sequence:
-                stage.save_mapping(mapping.as_record(params))
+            if write_mapping:
+                method = "filename" if _uses_filename(params.match_mode) else "sequence"
+                stage.save_mapping(mapping.as_record(tool="overlay", method=method, match_mode=params.match_mode,
+                                                    output_name_mode=params.output_name_mode))
             stack = stage.publish(refresh=refresh, validate_inputs=validate_inputs, check_cancelled=check_cancelled)
-        if sequence:
+        if write_mapping:
             log.write(f"레이어 대응표 · {stack.folder / MAPPING_NAME}")
         log.progress(100, "완료")
         return stack
+
+
+@contextmanager
+def _render_layer(paths, params, check_cancelled):
+    headers = []
+    dpi = None
+    for path in paths:
+        check_cancelled()
+        info = layer_pixels.layer_info(path)
+        headers.append(info)
+        if info.dpi is not None:
+            if dpi is not None and not layer_pixels.same_dpi(dpi, info.dpi):
+                raise ValueError(f"합성할 레이어의 DPI가 서로 다릅니다. {path} · {dpi} / {info.dpi}")
+            dpi = dpi or info.dpi
+    shape = _aligned_shape([info.size[::-1] for info in headers], params.size_mode)
+    height, width = shape
+    layer_pixels.validate_size((width, height))
+    area = width * height
+    source_sizes = [info.size[0] * info.size[1] for info in headers]
+    decode_peak = max(info.decode_bytes + size for info, size in zip(headers, source_sizes))
+    # Keep small, contiguous inputs eligible for the native reducer. Large jobs
+    # keep a single decoded source and accumulator regardless of folder count.
+    output_buffers = 6 * area
+    retained = sum(max(size, area) for size in source_sizes)
+    cache_sources = decode_peak + retained + output_buffers <= layer_pixels.LAYER_MEMORY_LIMIT
+    memory = decode_peak + output_buffers + (retained if cache_sources else 0)
+    with layer_pixels.layer_memory(memory, check_cancelled):
+        white = params.material_is_white
+        threshold = clamp_uint8(params.threshold)
+        background = clamp_uint8(params.background_value)
+        material = clamp_uint8(params.material_value)
+        input_count = 0
+
+        def planes():
+            nonlocal input_count
+            for path, info in zip(paths, headers):
+                check_cancelled()
+                array = _align_plane(load_gray(path, 0 if white else 255, expected=info), shape, background)
+                input_count += int(np.count_nonzero(_material(array, threshold, white)))
+                yield array
+                del array
+
+        if cache_sources:
+            out = overlay_arrays(list(planes()), params.overlay_mode, threshold, white, background, material)
+        else:
+            out = _reduce_planes(planes(), shape, _operation(params.overlay_mode, white),
+                                 threshold, background, material)
+        output_count = int(np.count_nonzero(_material(out, threshold, white)))
+        image = Image.fromarray(out)
+        if dpi is not None:
+            image.info['dpi'] = dpi
+        yield image, input_count, output_count
+
+
+def render_layer(paths, params):
+    """Render a preview with the same alignment, polarity, and reduction as export."""
+    with _render_layer(paths, params, lambda: None) as (image, _, _):
+        return image
 
 
 def _compose_overlay(params, log, mapping, stage, check_cancelled):
@@ -493,28 +485,16 @@ def _compose_overlay(params, log, mapping, stage, check_cancelled):
     for idx, (paths, out_name) in enumerate(jobs, start=1):
         check_cancelled()
 
-        arrays = [load_gray(p) for p in paths]
-        arrays = align_arrays(arrays, params.size_mode, params.background_value)
-
-        out = overlay_arrays(
-            arrays,
-            params.overlay_mode,
-            params.threshold,
-            params.material_is_white,
-            params.background_value,
-            params.material_value,
-        )
-
-        stage.write_layer(out_name, lambda temporary: Image.fromarray(out, mode="L").save(temporary))
-
-        # 통계
-        t = clamp_uint8(params.threshold)
-        if params.material_is_white:
-            input_material_total += sum(int((a >= t).sum()) for a in arrays)
-            output_material_total += int((out >= t).sum())
-        else:
-            input_material_total += sum(int((a <= t).sum()) for a in arrays)
-            output_material_total += int((out <= t).sum())
+        with _render_layer(paths, params, check_cancelled) as (image, inputs, pixels):
+            dpi = image.info.get('dpi')
+            options = {} if dpi is None else {'dpi': dpi}
+            # Crop and pad can select a different canvas for each output layer.
+            stage.write_layer(out_name, lambda temporary: image.save(temporary, **options),
+                              expected_size=image.size)
+            w, h = image.size
+            input_material_total += inputs
+            output_material_total += pixels
+            del image
 
         elapsed = time.time() - start
         per = elapsed / max(1, idx)
@@ -523,7 +503,6 @@ def _compose_overlay(params, log, mapping, stage, check_cancelled):
         log.progress(pct, f"{idx:,}/{total:,} ETA {format_seconds(remain)}")
 
         if idx == 1:
-            h, w = out.shape
             log.write("--- 첫 출력 이미지 기준 ---")
             log.write("입력:")
             for p in paths:

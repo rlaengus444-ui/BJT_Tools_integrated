@@ -227,7 +227,7 @@ def test_cancellation_and_encoder_errors_keep_all_existing_bytes(
     stage_write = slice_stack_publish.StagedStack.write_layer
     monkeypatch.setattr(engines["arrange"], "recommended_export_workers", lambda _: 3)
 
-    def controlled_write(stage, name, writer):
+    def controlled_write(stage, name, writer, **checks):
         def encode(path):
             nonlocal done
             writer(path)
@@ -239,7 +239,7 @@ def test_cancellation_and_encoder_errors_keep_all_existing_bytes(
                     else:
                         raise OSError(errno.ENOSPC, "synthetic disk full")
 
-        stage_write(stage, name, encode)
+        stage_write(stage, name, encode, **checks)
 
     monkeypatch.setattr(slice_stack_publish.StagedStack, "write_layer", controlled_write)
     if tool == "overlay":
@@ -262,8 +262,8 @@ def test_external_change_while_staging_cannot_be_published(engines, stack_folder
     previous = snapshot(out)
     write = slice_stack_publish.StagedStack.write_layer
 
-    def changed(stage, name, writer):
-        write(stage, name, writer)
+    def changed(stage, name, writer, **checks):
+        write(stage, name, writer, **checks)
         if name == "5.png":
             Image.new("L", (8, 8), 179).save(a / "1.png")
 
@@ -344,8 +344,8 @@ def test_cancelled_first_export_does_not_leave_a_publishable_output(engines, sta
     event = threading.Event()
     write = slice_stack_publish.StagedStack.write_layer
 
-    def cancel(stage, name, writer):
-        write(stage, name, writer)
+    def cancel(stage, name, writer, **checks):
+        write(stage, name, writer, **checks)
         event.set()
 
     monkeypatch.setattr(slice_stack_publish.StagedStack, "write_layer", cancel)

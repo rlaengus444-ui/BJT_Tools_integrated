@@ -4,11 +4,19 @@ from pathlib import Path
 
 import trimesh
 
+from slice_file_safety import input_folders, reserve_folders
+
 from .chitubox import ChituboxCancelled, ChituboxFormatError, is_chitubox_header, read_chitubox
 from .geometry import MeshObject
 
 
 def load_objects(paths: list[Path], *, cancel_event=None, progress=None) -> tuple[list[MeshObject], str]:
+    folders = input_folders(path.resolve() for path in paths)
+    with reserve_folders('CHITUBOX 간섭 검사 입력 읽기', read=folders):
+        return _load_objects(paths, cancel_event=cancel_event, progress=progress)
+
+
+def _load_objects(paths, *, cancel_event, progress):
     if cancel_event is not None and cancel_event.is_set():
         raise ChituboxCancelled("파일 읽기를 중단했습니다.")
     if len(paths) == 1 and paths[0].is_dir():

@@ -20,6 +20,9 @@ from PIL import Image
 from shapely import make_valid
 from shapely.geometry import GeometryCollection, MultiPolygon, Polygon
 
+from layer_pixels import validate_size
+from slice_file_safety import input_stamps, reserve_folders
+
 from .common import (
     MODEL_EXTS, Logger, PipelineParams, _bjt_workers, check_cancel, clear_generated_images,
     dpi_to_mm, format_seconds,
@@ -55,24 +58,56 @@ UNIT_SCALE = {
 }
 
 
-def load_mesh_mm(path: Path, input_unit: str, log: Logger) -> trimesh.Trimesh:
+@dataclass(frozen=True)
+class ModelFileSnapshot:
+    parent: Path
+    parent_id: tuple[int, int]
+    stamp: tuple
+
+    @classmethod
+    def capture(cls, path: Path):
+        parent = path.parent.resolve(strict=True)
+        info = parent.stat()
+        return cls(parent, (info.st_dev, info.st_ino), input_stamps([path])[path])
+
+
+def load_mesh_mm(path: Path, input_unit: str, log: Logger, *,
+                 expected: ModelFileSnapshot | None = None) -> trimesh.Trimesh:
     if not path.exists():
         raise FileNotFoundError(f"입력 모델 파일이 없습니다: {path}")
     if path.suffix.lower() not in MODEL_EXTS:
         raise ValueError("지원 모델 형식: STL, OBJ, PLY, OFF, 3MF, GLB, GLTF")
 
-    loaded = trimesh.load(path, process=False)
+    with reserve_folders("3D 모델 읽기", read=[path.parent]) as refresh:
+        snapshot = ModelFileSnapshot.capture(path)
+        if expected is not None and snapshot != expected:
+            raise RuntimeError(f"불러오기 전에 3D 모델 파일이 바뀌었습니다. {path}")
+        loaded = trimesh.load(path, process=False)
+        refresh()
+        if ModelFileSnapshot.capture(path) != snapshot:
+            raise RuntimeError(f"불러오는 동안 3D 모델 파일이 바뀌었습니다. {path}")
     if isinstance(loaded, trimesh.Scene):
-        if not loaded.geometry:
-            raise ValueError("모델 파일에 메시 형상이 없습니다.")
-        geometry = loaded.to_geometry()
-        if not isinstance(geometry, trimesh.Trimesh):
-            meshes = [g for g in loaded.geometry.values() if isinstance(g, trimesh.Trimesh)]
-            if not meshes:
-                raise ValueError("모델 파일에서 삼각형 메시를 찾지 못했습니다.")
-            mesh = trimesh.util.concatenate(meshes)
-        else:
-            mesh = geometry
+        meshes = []
+        for node in loaded.graph.nodes_geometry:
+            try:
+                transform, name = loaded.graph[node]
+                geometry = loaded.geometry[name]
+                if not isinstance(geometry, trimesh.Trimesh):
+                    continue
+                matrix = np.asarray(transform, dtype=np.float64)
+                if (matrix.shape != (4, 4) or not np.isfinite(matrix).all()
+                        or not np.array_equal(matrix[3], (0, 0, 0, 1))):
+                    raise ValueError("유한한 4×4 아핀 변환이 필요합니다.")
+                instance = geometry.copy()
+                instance.apply_transform(matrix)
+                if not np.isfinite(instance.vertices).all():
+                    raise ValueError("변환한 정점에 유한하지 않은 좌표가 있습니다.")
+                meshes.append(instance)
+            except (KeyError, ValueError, TypeError, np.linalg.LinAlgError) as exc:
+                raise ValueError(f"모델 배치 변환을 적용할 수 없습니다. {node} · {exc}") from exc
+        if not meshes:
+            raise ValueError("모델 파일에서 삼각형 메시를 찾지 못했습니다.")
+        mesh = trimesh.util.concatenate(meshes)
     elif isinstance(loaded, trimesh.Trimesh):
         mesh = loaded
     else:
@@ -476,20 +511,29 @@ def _save_packed_slice(packed: np.ndarray, width: int, height: int, path: Path, 
     else: im.save(path,format='BMP')
 
 
-def _link_or_copy_slice(src,dst):
+def _link_or_copy_slice(src,dst,*,allow_link=True):
     src=Path(src);dst=Path(dst)
     if src.resolve()==dst.resolve():return True
-    try:
-        dst.unlink(missing_ok=True)
-        os.link(src,dst)
-        return True
-    except OSError:
+    if allow_link:
         try:
-            shutil.copy2(src,dst)
-            return False
+            os.link(src,dst)
+            return True
+        except FileExistsError:
+            raise
         except OSError:
+            pass
+    created = False
+    try:
+        with src.open("rb") as source, dst.open("xb") as target:
+            created = True
+            shutil.copyfileobj(source, target)
+        return False
+    except FileExistsError:
+        raise
+    except OSError:
+        if created:
             dst.unlink(missing_ok=True)
-            return False
+        return False
 
 
 def slice_model_to_images(
@@ -500,11 +544,14 @@ def slice_model_to_images(
     cancel_event: threading.Event,
     progress_start: float = 0.0,
     progress_end: float = 24.0,
+    *,
+    expected_input: ModelFileSnapshot | None = None,
 ) -> SliceGrid:
-    mesh = load_mesh_mm(model_path, params.input_unit, log)
+    mesh = load_mesh_mm(model_path, params.input_unit, log, expected=expected_input)
     mesh, grid = build_slice_grid(
         mesh, params.dpi_x, params.dpi_y, params.layer_thickness_mm, params.slice_margin_px
     )
+    validate_size((grid.width_px, grid.height_px))
     clear_generated_images(output_dir)
 
     ext = '.png' if params.intermediate_format == 'PNG' else '.bmp'
@@ -520,8 +567,8 @@ def slice_model_to_images(
     logical_px=int(grid.width_px)*int(grid.height_px)*int(grid.layer_count)
     log.write(f'전체 raster workload: {logical_px/1e9:.2f} Gpixel · 8-bit stack={logical_px/1024**3:.1f} GiB · 1-bit={logical_px/8/1024**3:.1f} GiB')
     log.write('샘플링: 각 레이어 중심 단면 + 픽셀 중심 포함 판정')
-    log.write('v4.1 exact-run I/O: 인접 mask bit 동일 시 hardlink 재사용')
     if internal_1bit:
+        log.write('임시 raw slice: 인접 mask bit 동일 시 hardlink 재사용')
         log.write('임시 raw slice: 1-bit 저장 (재로딩 0/255 pixel은 8-bit와 bitwise 동일)')
     log.write('============================================')
 
@@ -582,10 +629,11 @@ def slice_model_to_images(
                 same = prev_mask is not None and packed.shape == prev_mask.shape and bool(np.array_equal(packed, prev_mask))
                 if same and prev_path is not None and prev_path.exists():
                     repeated_layers += 1
-                    if _link_or_copy_slice(prev_path, dst):
+                    if _link_or_copy_slice(prev_path, dst, allow_link=internal_1bit):
                         hardlinks += 1
-                    elif not dst.exists():
-                        _save_packed_slice(packed,grid.width_px,grid.height_px,dst,params.intermediate_format,internal_1bit)
+                    else:
+                        if not dst.exists():
+                            _save_packed_slice(packed,grid.width_px,grid.height_px,dst,params.intermediate_format,internal_1bit)
                         physical_writes += 1
                 else:
                     _save_packed_slice(packed,grid.width_px,grid.height_px,dst,params.intermediate_format,internal_1bit)

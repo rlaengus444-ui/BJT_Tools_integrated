@@ -163,7 +163,8 @@ def test_cancelled_ordinary_revalidation_is_not_swallowed(monkeypatch):
         event.set()
         return {'valid': False, 'errors': ['cancelled']}
 
-    monkeypatch.setattr(geometry, '_validate_object', stop)
+    from chitu_overlap import mesh_validation
+    monkeypatch.setattr(mesh_validation, '_validate_object', stop)
     with pytest.raises(InterruptedError):
         exact_collinear_seam_repair(add_collinear_seam(placed_box()), event)
 

@@ -125,7 +125,8 @@ def test_native_readonly_clone_proof_reuses_topology_not_mutated_metadata(monkey
         count.append(1)
         return original(mesh)
 
-    monkeypatch.setattr(geometry, "_manifold", track)
+    from chitu_overlap import mesh_validation
+    monkeypatch.setattr(mesh_validation, "_manifold", track)
     assert check_overlaps(objects)["complete"]
     assert len(count) == 1
     changed = objects[1].mesh.copy()
@@ -150,7 +151,8 @@ def test_small_scene_native_cache_evicts_at_its_byte_budget(monkeypatch):
 def test_native_acceptance_does_not_certify_nonmanifold_edge_counts(offset, monkeypatch):
     # Manifold accepts these unions/soups, although shared edges have four or
     # more incidences. The original strict mesh contract rejects all three.
-    monkeypatch.setattr(geometry, "TOPOLOGY_CHECK_PAIRS", 1)
+    from chitu_overlap import mesh_validation
+    monkeypatch.setattr(mesh_validation, "TOPOLOGY_CHECK_PAIRS", 1)
     first = trimesh.creation.box()
     second = first.copy()
     second.apply_translation(offset)
@@ -165,7 +167,8 @@ def test_native_acceptance_does_not_certify_nonmanifold_edge_counts(offset, monk
 
 
 def test_strict_topology_checks_direction_and_chunk_boundaries(monkeypatch):
-    monkeypatch.setattr(geometry, "TOPOLOGY_CHECK_PAIRS", 1)
+    from chitu_overlap import mesh_validation
+    monkeypatch.setattr(mesh_validation, "TOPOLOGY_CHECK_PAIRS", 1)
     mesh = trimesh.creation.box()
     assert geometry._strict_topology(mesh) == (True, True)
     mesh.faces[0] = mesh.faces[0][::-1]
@@ -174,8 +177,9 @@ def test_strict_topology_checks_direction_and_chunk_boundaries(monkeypatch):
 
 
 def test_large_edge_sort_mapping_is_closed_and_removed(monkeypatch, tmp_path):
-    monkeypatch.setattr(geometry, "TOPOLOGY_SORT_BYTES", 1)
-    original = geometry.tempfile.TemporaryDirectory
+    from chitu_overlap import mesh_validation
+    monkeypatch.setattr(mesh_validation, "TOPOLOGY_SORT_BYTES", 1)
+    original = mesh_validation.tempfile.TemporaryDirectory
     created = []
 
     def directory(*args, **kwargs):
@@ -184,7 +188,7 @@ def test_large_edge_sort_mapping_is_closed_and_removed(monkeypatch, tmp_path):
         created.append(result.name)
         return result
 
-    monkeypatch.setattr(geometry.tempfile, "TemporaryDirectory", directory)
+    monkeypatch.setattr(mesh_validation.tempfile, "TemporaryDirectory", directory)
     assert geometry._strict_topology(trimesh.creation.box()) == (True, True)
     assert created
     assert not list(tmp_path.iterdir())

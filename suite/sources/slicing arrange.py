@@ -37,9 +37,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 import traceback
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -50,7 +53,7 @@ SETTINGS_DIR_NAME = "SlicingArrange"
 SETTINGS_FILE_NAME = "settings.json"
 IMAGE_EXTENSIONS = {".png", ".bmp", ".tif", ".tiff", ".jpg", ".jpeg", ".webp"}
 STL_EXTENSIONS = {".stl"}
-STL_CACHE_VERSION = 1
+STL_CACHE_VERSION = 2
 
 
 def get_settings_path() -> Path:
@@ -153,7 +156,10 @@ except Exception as exc:
 
 
 _ensure_import("PIL", "Pillow", required=True)
-from PIL import Image, ImageChops, ImageDraw, ImageTk
+from PIL import Image, ImageChops, ImageDraw, ImageOps, ImageTk
+
+import layer_mapping
+import layer_pixels
 
 # NumPy가 있으면 대형 이미지와 다수 복사본 합성을 배열 슬라이스에서 직접 처리한다.
 # 설치 실패 시에도 Pillow 캐시 경로로 정상 동작한다.
@@ -249,8 +255,8 @@ class LayoutState:
     description: str = "배치 변경"
 
 
-def natural_key(path: Path) -> List[object]:
-    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", path.name)]
+def natural_key(path: Path):
+    return layer_mapping.layer_sort_key(path)
 
 
 def list_images(folder: Path) -> List[Path]:
@@ -269,36 +275,80 @@ def get_stl_cache_root() -> Path:
     return get_settings_path().parent / "stl_cache"
 
 
-def _stl_cache_identity(stl_path: Path, dpi_x: int, dpi_y: int, layer_height_mm: float) -> str:
-    stat = stl_path.stat()
-    raw = "|".join(
-        (
-            str(stl_path.resolve()),
-            str(stat.st_size),
-            str(stat.st_mtime_ns),
-            str(int(dpi_x)),
-            str(int(dpi_y)),
-            f"{float(layer_height_mm):.9f}",
-            str(STL_CACHE_VERSION),
-        )
-    )
-    return hashlib.sha1(raw.encode("utf-8", errors="surrogatepass")).hexdigest()
+@contextmanager
+def _snapshot_stl(path):
+    from slice_file_safety import input_stamps, reserve_folders
+
+    digest = hashlib.sha256()
+    with tempfile.SpooledTemporaryFile(max_size=8 * 1024**2, mode='w+b') as snapshot:
+        with reserve_folders('STL 원본 읽기', read=[path.parent]) as refresh:
+            stamp = input_stamps([path])
+            with path.open('rb') as source:
+                for chunk in iter(lambda: source.read(1024**2), b''):
+                    digest.update(chunk)
+                    snapshot.write(chunk)
+            refresh()
+            if input_stamps([path]) != stamp:
+                raise RuntimeError(f'STL 원본이 읽는 중 바뀌었습니다. {path}')
+        snapshot.seek(0)
+        yield snapshot, digest.hexdigest()
 
 
-def _load_stl_cache_manifest(cache_dir: Path) -> Optional[dict]:
+@contextmanager
+def _stl_cache_lock(cache):
+    from slice_file_safety import _lock_file
+
+    with (cache / 'build.lock').open('a+b', buffering=0) as handle:
+        while not _lock_file(handle, wait=False):
+            time.sleep(.05)
+        yield
+
+
+def _layer_digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def _load_stl_cache_manifest(cache_dir: Path, expected=None) -> Optional[dict]:
     manifest_path = cache_dir / "manifest.json"
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
-        count = int(data.get("layer_count", 0))
-        if count <= 0:
+        if data['version'] != STL_CACHE_VERSION or (
+                expected is not None and any(data.get(key) != value for key, value in expected.items())):
             return None
-        images = [cache_dir / f"{index}.png" for index in range(1, count + 1)]
-        if not all(path.is_file() for path in images):
+        layers = data['layers']
+        if not layers or len(layers) != data['layer_count']:
             return None
+        expected_size = data['image_width'], data['image_height']
+        layer_pixels.validate_size(expected_size)
+        images = []
+        for index, record in enumerate(layers, 1):
+            path = cache_dir / f'{index}.png'
+            if (record['name'] != path.name or path.is_symlink() or
+                    path.stat().st_size != record['bytes'] or _layer_digest(path) != record['sha256']):
+                return None
+            with layer_pixels.open_layer(path) as image:
+                if image.format != 'PNG' or image.mode != 'L' or image.size != expected_size:
+                    return None
+            images.append(path)
         data["images"] = images
+        data["cache_dir"] = cache_dir
         return data
-    except Exception:
+    except (OSError, KeyError, TypeError, ValueError):
         return None
+
+
+def _current_stl_cache(cache, expected):
+    try:
+        generation = (cache / 'current').read_text(encoding='ascii').strip()
+    except (OSError, ValueError):
+        return None
+    if not re.fullmatch(r'layers-[a-z0-9_]{8}', generation):
+        return None
+    folder = cache / generation
+    if folder.resolve() != folder:
+        return None
+    return _load_stl_cache_manifest(folder, expected)
 
 
 def _rasterize_section_even_odd(
@@ -352,25 +402,37 @@ def slice_stl_to_cache(
         )
     if np is None:
         raise RuntimeError("STL 슬라이싱에는 NumPy가 필요합니다.")
-    if dpi_x <= 0 or dpi_y <= 0 or layer_height_mm <= 0:
+    if not all(math.isfinite(value) and value > 0 for value in (dpi_x, dpi_y, layer_height_mm)):
         raise ValueError("DPI와 STL 레이어 두께는 0보다 커야 합니다.")
 
-    stl_path = stl_path.expanduser().resolve()
-    cache_key = _stl_cache_identity(stl_path, dpi_x, dpi_y, layer_height_mm)
-    cache_root = get_stl_cache_root()
-    cache_dir = cache_root / cache_key
-    cached = _load_stl_cache_manifest(cache_dir)
-    if cached is not None:
-        cached["cache_dir"] = cache_dir
-        cached["cached"] = True
-        if progress_callback:
-            progress_callback(int(cached["layer_count"]), int(cached["layer_count"]), "캐시 재사용")
-        return cached
+    stl_path = stl_path.expanduser().resolve(strict=True)
+    with _snapshot_stl(stl_path) as (snapshot, digest):
+        settings = {"version": STL_CACHE_VERSION, "source_path": str(stl_path), "source_sha256": digest,
+                    "dpi_x": dpi_x, "dpi_y": dpi_y, "layer_height_mm": layer_height_mm}
+        encoded = json.dumps(settings, sort_keys=True, ensure_ascii=True).encode('ascii')
+        cache_key = hashlib.sha256(encoded).hexdigest()
+        cache = get_stl_cache_root().resolve() / cache_key
+        cache.mkdir(parents=True, exist_ok=True)
+        if cache.resolve() != cache:
+            raise RuntimeError(f'STL 캐시 폴더가 바뀌었습니다. {cache}')
+        with _stl_cache_lock(cache):
+            cached = _current_stl_cache(cache, settings)
+            if cached is not None:
+                cached['cached'] = True
+                if progress_callback:
+                    count = cached['layer_count']
+                    progress_callback(count, count, '캐시 재사용')
+                return cached
+            return _build_stl_cache(cache, snapshot, settings, progress_callback)
+
+
+def _build_stl_cache(cache, snapshot, settings, progress_callback):
+    from slice_file_safety import atomic_write
 
     if progress_callback:
         progress_callback(0, 1, "STL 메시 읽는 중")
 
-    loaded = trimesh.load_mesh(str(stl_path), file_type="stl", process=True)
+    loaded = trimesh.load_mesh(snapshot, file_type="stl", process=True)
     if isinstance(loaded, trimesh.Scene):
         loaded = loaded.to_mesh()
     if isinstance(loaded, (list, tuple)):
@@ -390,32 +452,26 @@ def slice_stl_to_cache(
     # 모델의 최소점을 (0, 0, 0)으로 옮겨 모든 레이어가 같은 로컬 좌표를 사용한다.
     mesh.apply_translation(-bounds[0])
     width_mm, height_mm, model_height_mm = (float(v) for v in extents)
-    pitch_x = 25.4 / float(dpi_x)
-    pitch_y = 25.4 / float(dpi_y)
+    pitch_x = 25.4 / settings['dpi_x']
+    pitch_y = 25.4 / settings['dpi_y']
     width_px = max(1, ceil_with_tolerance(width_mm / pitch_x))
     height_px = max(1, ceil_with_tolerance(height_mm / pitch_y))
-    layer_count = max(1, ceil_with_tolerance(model_height_mm / float(layer_height_mm)))
+    layer_height_mm = settings['layer_height_mm']
+    layer_count = max(1, ceil_with_tolerance(model_height_mm / layer_height_mm))
 
-    # 비정상 설정으로 시스템 메모리가 고갈되는 것을 막는다.
-    if width_px > 200000 or height_px > 200000 or width_px * height_px > 2_000_000_000:
-        raise ValueError(
-            f"STL 슬라이스 해상도가 너무 큽니다: {width_px} × {height_px} px. "
-            "DPI 또는 모델 단위를 확인하세요."
-        )
+    layer_pixels.validate_size((width_px, height_px))
 
-    temp_dir = cache_root / f".{cache_key}.{uuid.uuid4().hex}.tmp"
-    temp_dir.mkdir(parents=True, exist_ok=False)
+    generation = Path(tempfile.mkdtemp(prefix='layers-', dir=cache))
     try:
-        heights = (np.arange(layer_count, dtype=float) + 0.5) * float(layer_height_mm)
         # 마지막 층의 중앙이 모델 높이를 넘는 경우 상단 바로 아래에서 절단한다.
         epsilon = max(1e-9, model_height_mm * 1e-10)
-        heights = np.minimum(heights, max(epsilon, model_height_mm - epsilon))
-
+        top = max(epsilon, model_height_mm - epsilon)
         batch_size = 96
-        black = Image.new("L", (width_px, height_px), 0)
+        layers = []
         for batch_start in range(0, layer_count, batch_size):
             batch_end = min(layer_count, batch_start + batch_size)
-            batch_heights = heights[batch_start:batch_end]
+            heights = (np.arange(batch_start, batch_end, dtype=float) + .5) * layer_height_mm
+            batch_heights = np.minimum(heights, top)
             sections = mesh.section_multiplane(
                 plane_origin=np.array([0.0, 0.0, 0.0]),
                 plane_normal=np.array([0.0, 0.0, 1.0]),
@@ -423,75 +479,60 @@ def slice_stl_to_cache(
             )
             for local_index, section in enumerate(sections):
                 layer_number = batch_start + local_index + 1
-                output_path = temp_dir / f"{layer_number}.png"
-                if section is None or len(section.entities) == 0:
-                    image = black
-                else:
-                    image = _rasterize_section_even_odd(
-                        section,
-                        width_px=width_px,
-                        height_px=height_px,
-                        pitch_x=pitch_x,
-                        pitch_y=pitch_y,
-                    )
-                image.save(output_path, format="PNG", optimize=False, compress_level=1)
+                output_path = generation / f"{layer_number}.png"
+                with layer_pixels.layer_memory(5 * width_px * height_px):
+                    if section is None or len(section.entities) == 0:
+                        image = Image.new('L', (width_px, height_px), 0)
+                    else:
+                        image = _rasterize_section_even_odd(section, width_px, height_px, pitch_x, pitch_y)
+                    image.save(output_path, format="PNG", optimize=False, compress_level=1,
+                               dpi=(settings['dpi_x'], settings['dpi_y']))
+                    del image
+                    with layer_pixels.open_layer(output_path) as encoded:
+                        encoded.verify()
+                    with layer_pixels.open_layer(output_path) as encoded:
+                        if (encoded.format != 'PNG' or encoded.mode != 'L'
+                                or encoded.size != (width_px, height_px)):
+                            raise RuntimeError('STL 캐시 레이어의 형식 또는 크기가 다릅니다.')
+                        encoded.load()
+                layers.append({'name': output_path.name, 'bytes': output_path.stat().st_size,
+                               'sha256': _layer_digest(output_path)})
                 if progress_callback:
                     progress_callback(layer_number, layer_count, f"레이어 {layer_number}/{layer_count}")
 
         manifest = {
-            "version": STL_CACHE_VERSION,
-            "source_path": str(stl_path),
-            "dpi_x": int(dpi_x),
-            "dpi_y": int(dpi_y),
-            "layer_height_mm": float(layer_height_mm),
+            **settings,
             "layer_count": int(layer_count),
             "image_width": int(width_px),
             "image_height": int(height_px),
             "model_size_mm": [width_mm, height_mm, model_height_mm],
             "watertight": bool(mesh.is_watertight),
+            "layers": layers,
         }
-        (temp_dir / "manifest.json").write_text(
+        (generation / "manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        cache_root.mkdir(parents=True, exist_ok=True)
-        if cache_dir.exists():
-            shutil.rmtree(cache_dir, ignore_errors=True)
-        temp_dir.replace(cache_dir)
-    except Exception:
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        result = _load_stl_cache_manifest(generation, settings)
+        if result is None:
+            raise RuntimeError("STL 슬라이스 캐시 생성 후 검증에 실패했습니다.")
+        result['cached'] = False
+    except BaseException:
+        if generation.parent == cache and generation.resolve() == generation:
+            shutil.rmtree(generation, ignore_errors=True)
         raise
-
-    result = _load_stl_cache_manifest(cache_dir)
-    if result is None:
-        raise RuntimeError("STL 슬라이스 캐시 생성 후 검증에 실패했습니다.")
-    result["cache_dir"] = cache_dir
-    result["cached"] = False
+    atomic_write(cache / 'current', lambda temp: temp.write_text(generation.name, encoding='ascii'))
     return result
 
 
-def load_grayscale(path: Path) -> Image.Image:
-    """투명 영역을 검정으로 합성한 8-bit grayscale 이미지를 반환한다."""
-    with Image.open(path) as original:
-        if "A" in original.getbands():
-            rgba = original.convert("RGBA")
-            black = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
-            composed = Image.alpha_composite(black, rgba)
-            return composed.convert("L")
-        return original.convert("L")
+def load_grayscale(path: Path, background=0, *, expected=None) -> Image.Image:
+    return layer_pixels.load_gray(path, background, expected=expected)
 
 
-def load_grayscale_array(path: Path):
+def load_grayscale_array(path: Path, background=0):
     """파일을 바로 연속 uint8 배열로 읽어 중간 Pillow 복사를 최소화한다."""
     if np is None:
         raise RuntimeError("NumPy를 사용할 수 없습니다.")
-    with Image.open(path) as original:
-        if "A" in original.getbands():
-            rgba = original.convert("RGBA")
-            black = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
-            gray = Image.alpha_composite(black, rgba).convert("L")
-        else:
-            gray = original.convert("L")
-        return np.array(gray, dtype=np.uint8, copy=True)
+    return np.array(load_grayscale(path, background), dtype=np.uint8, copy=True)
 
 
 def normalize_rotation(angle: int) -> int:
@@ -505,16 +546,26 @@ def distorts_stl(source: SourceSet, angle: int) -> bool:
                 and normalize_rotation(angle) % 180)
 
 
-ROTATION_NOTICE = "X/Y DPI가 서로 다른 STL은 치수 유지를 위해 0° 또는 180°만 허용합니다."
+ROTATION_NOTICE = "X/Y DPI가 서로 다른 레이어는 치수 유지를 위해 0° 또는 180°만 허용합니다."
 
 
-def rotate_grayscale(image: Image.Image, clockwise_degrees: int) -> Image.Image:
-    """검정 배경, 최근접 보간으로 이미지를 중심 기준 회전한다."""
+def _anisotropic(dpi):
+    return dpi is not None and not layer_pixels.same_dpi(dpi, (dpi[0], dpi[0]))
+
+
+def _rotation_distorts(source, angle, output_dpi, input_dpi=None):
+    return bool(normalize_rotation(angle) % 180 and
+                (distorts_stl(source, angle) or _anisotropic(output_dpi) or _anisotropic(input_dpi)))
+
+
+def rotate_grayscale(image: Image.Image, clockwise_degrees: int, background=0) -> Image.Image:
+    """최근접 보간으로 이미지를 중심 기준 회전한다."""
     angle = normalize_rotation(clockwise_degrees)
     if angle == 0:
         return image
+    layer_pixels.validate_size(rotated_size(*image.size, angle))
     # Pillow 양의 각도는 반시계방향이므로 사용자 기준 시계방향 각도에 음수를 쓴다.
-    return image.rotate(-angle, resample=RESAMPLE_NEAREST, expand=True, fillcolor=0)
+    return image.rotate(-angle, resample=RESAMPLE_NEAREST, expand=True, fillcolor=background)
 
 
 def rotate_grayscale_array(image_array, clockwise_degrees: int):
@@ -544,13 +595,16 @@ def rotated_size(width: int, height: int, clockwise_degrees: int) -> Tuple[int, 
         return width, height
     if angle == 90 or angle == 270:
         return height, width
-    radians = math.radians(angle)
-    cosine = abs(math.cos(radians))
-    sine = abs(math.sin(radians))
-    return (
-        max(1, int(math.ceil(width * cosine + height * sine))),
-        max(1, int(math.ceil(width * sine + height * cosine))),
-    )
+    radians = -math.radians((-angle) % 360)
+    cosine = round(math.cos(radians), 15)
+    sine = round(math.sin(radians), 15)
+    # The same integer bounding box as Pillow's centered expand=True rotation.
+    cx, cy = width / 2, height / 2
+    tx = cosine * -cx + sine * -cy + cx
+    ty = -sine * -cx + cosine * -cy + cy
+    xs, ys = zip(*((cosine * x + sine * y + tx, -sine * x + cosine * y + ty)
+                   for x, y in ((0, 0), (width, 0), (width, height), (0, height))))
+    return math.ceil(max(xs)) - math.floor(min(xs)), math.ceil(max(ys)) - math.floor(min(ys))
 
 
 def ceil_with_tolerance(value: float, tolerance: float = 1e-6) -> int:
@@ -585,121 +639,143 @@ def clipped_box(
     return (src_x0, src_y0, src_x1, src_y1), (dst_x0, dst_y0)
 
 
+@dataclass(frozen=True)
+class _Tile:
+    placement: Placement
+    path: Path
+    info: layer_pixels.LayerInfo
+    rotation: int
+    size: Tuple[int, int]
+    region: Optional[Tuple[Tuple[int, int, int, int], Tuple[int, int]]]
+    stl: bool
+
+
+def _millimeters(size, dpi):
+    return f"{size[0] * 25.4 / dpi[0]:.2f} × {size[1] * 25.4 / dpi[1]:.2f} mm"
+
+
+def _tiles(canvas_size, sources, placements, layer_index, headers, dpi):
+    tiles = []
+    for placement in placements:
+        source = sources.get(placement.source_id)
+        if not placement.visible or source is None or layer_index >= len(source.images):
+            continue
+        path = source.images[layer_index]
+        header = headers.get(path)
+        if header is None:
+            header = headers[path] = layer_pixels.layer_info(path)
+        rotation = normalize_rotation(placement.rotation)
+        size = rotated_size(*header.size, rotation)
+        if _rotation_distorts(source, rotation, dpi, header.dpi):
+            original_dpi = (source.dpi_x, source.dpi_y) if source.kind == "stl" else header.dpi or dpi
+            result_dpi = dpi or original_dpi
+            size_change = (f" · {_millimeters(header.size, original_dpi)} → {_millimeters(size, result_dpi)}"
+                           if min(*original_dpi, *result_dpi) > 0 else "")
+            raise ValueError(f"{ROTATION_NOTICE} {placement.label} · {path.name}{size_change}")
+        layer_pixels.validate_size(size)
+        region = clipped_box(*canvas_size, *size, placement.x, placement.y)
+        tiles.append(_Tile(placement, path, header, rotation, size, region, source.kind == "stl"))
+    return tiles
+
+
+def _layer_budget(canvas_size, tiles):
+    active = [tile for tile in tiles if tile.region is not None]
+    output_bytes = 5 * math.prod(canvas_size)
+    if not active:
+        return output_bytes, False
+    decodes = {tile.path: tile.info for tile in active}
+    areas = {path: math.prod(info.size) for path, info in decodes.items()}
+    rotations = {(tile.path, tile.rotation): math.prod(tile.size) for tile in active
+                 if tile.rotation and (np is None or tile.rotation % 90)}
+    decode_peak = max(info.decode_bytes + areas[path] for path, info in decodes.items())
+    rotation_peak = max((2 * size + areas[path] for (path, _), size in rotations.items()), default=0)
+    cached = output_bytes + decode_peak + sum(areas.values()) + sum(rotations.values()) + rotation_peak
+    if cached <= layer_pixels.LAYER_MEMORY_LIMIT:
+        return cached, True
+    return output_bytes + max(decode_peak, rotation_peak), False
+
+
+def _base_plane(tile, background):
+    image = load_grayscale(tile.path, 0 if tile.stl else background, expected=tile.info)
+    if tile.stl and background == 255:
+        image = ImageOps.invert(image)
+    return image if np is None else np.asarray(image, dtype=np.uint8)
+
+
+def _rotate_plane(image, angle, background):
+    if angle == 0:
+        return image
+    if np is None:
+        return rotate_grayscale(image, angle, background)
+    if angle % 90 == 0:
+        return np.rot90(image, k=-(angle // 90))
+    rotated = rotate_grayscale(Image.fromarray(image), angle, background)
+    return np.asarray(rotated, dtype=np.uint8)
+
+
+def _merge_tile(output, image, region, merge_mode):
+    (x0, y0, x1, y1), (x, y) = region
+    overwrite = merge_mode == "overwrite"
+    if np is None:
+        cropped = image.crop((x0, y0, x1, y1))
+        if not overwrite:
+            previous = output.crop((x, y, x + cropped.width, y + cropped.height))
+            operation = ImageChops.darker if merge_mode == "min" else ImageChops.lighter
+            cropped = operation(previous, cropped)
+        output.paste(cropped, (x, y))
+    else:
+        source = image[y0:y1, x0:x1]
+        destination = output[y:y + source.shape[0], x:x + source.shape[1]]
+        if overwrite:
+            destination[...] = source
+        else:
+            operation = np.minimum if merge_mode == "min" else np.maximum
+            operation(destination, source, out=destination)
+
+
+def _compose_tiles(canvas_size, tiles, merge_mode, cache_sources, check_cancelled=None):
+    background = 255 if merge_mode == "min" else 0
+    if np is None:
+        output = Image.new("L", canvas_size, background)
+    else:
+        output = np.full(canvas_size[::-1], background, dtype=np.uint8)
+    bases, rotated = {}, {}
+    for tile in tiles:
+        if tile.region is None:
+            continue
+        if check_cancelled is not None:
+            check_cancelled()
+        # Large layers retain only the last source/rotation and preserve draw order.
+        source_key = tile.path, tile.stl
+        if source_key not in bases:
+            if not cache_sources:
+                bases.clear()
+                rotated.clear()
+            bases[source_key] = _base_plane(tile, background)
+        key = source_key, tile.rotation
+        if key not in rotated:
+            if not cache_sources:
+                rotated.clear()
+            rotated[key] = _rotate_plane(bases[source_key], tile.rotation, background)
+        _merge_tile(output, rotated[key], tile.region, merge_mode)
+    return output if np is None else Image.fromarray(output)
+
+
 def compose_layer(
     canvas_size: Tuple[int, int],
     sources: Dict[str, SourceSet],
     placements: Sequence[Placement],
     layer_index: int,
     merge_mode: str,
+    *,
+    dpi=None,
 ) -> Image.Image:
-    """한 레이어를 빠르게 합성한다.
-
-    핵심 최적화
-    - 동일 source_id의 복사본은 원본 파일을 레이어당 한 번만 디코딩한다.
-    - NumPy 사용 가능 시 crop 이미지와 기존 영역을 매번 만들지 않고 배열 view에 직접 합성한다.
-    - NumPy가 없더라도 Pillow 이미지 캐시로 중복 디코딩을 제거한다.
-    """
-    canvas_w, canvas_h = canvas_size
-
-    if any(p.visible and distorts_stl(sources.get(p.source_id), p.rotation) for p in placements):
-        raise ValueError(ROTATION_NOTICE)
-    if np is not None:
-        output_array = np.zeros((canvas_h, canvas_w), dtype=np.uint8)
-        # 원본 디코딩은 source_id별 한 번, 회전 결과는 (source_id, angle)별 한 번만 수행한다.
-        array_cache: Dict[str, object] = {}
-        rotated_array_cache: Dict[Tuple[str, int], object] = {}
-
-        for placement in placements:
-            if not placement.visible:
-                continue
-            source = sources.get(placement.source_id)
-            if source is None or layer_index >= len(source.images):
-                continue
-
-            base_array = array_cache.get(placement.source_id)
-            if base_array is None:
-                # copy=True에 해당하는 연속 배열을 만들어 Image 파일 핸들과 완전히 분리한다.
-                base_array = load_grayscale_array(source.images[layer_index])
-                array_cache[placement.source_id] = base_array
-
-            rotation = normalize_rotation(placement.rotation)
-            rotation_key = (placement.source_id, rotation)
-            image_array = rotated_array_cache.get(rotation_key)
-            if image_array is None:
-                image_array = rotate_grayscale_array(base_array, rotation)
-                rotated_array_cache[rotation_key] = image_array
-
-            image_h, image_w = image_array.shape
-            region = clipped_box(
-                canvas_w,
-                canvas_h,
-                image_w,
-                image_h,
-                placement.x,
-                placement.y,
-            )
-            if region is None:
-                continue
-
-            (src_x0, src_y0, src_x1, src_y1), (dst_x0, dst_y0) = region
-            src_view = image_array[src_y0:src_y1, src_x0:src_x1]
-            dst_y1 = dst_y0 + src_view.shape[0]
-            dst_x1 = dst_x0 + src_view.shape[1]
-            dst_view = output_array[dst_y0:dst_y1, dst_x0:dst_x1]
-
-            if merge_mode == "overwrite":
-                dst_view[...] = src_view
-            else:
-                np.maximum(dst_view, src_view, out=dst_view)
-
-        return Image.fromarray(output_array, mode="L")
-
-    # NumPy를 사용할 수 없는 환경의 Pillow 최적화 경로.
-    output = Image.new("L", (canvas_w, canvas_h), 0)
-    image_cache: Dict[str, Image.Image] = {}
-    rotated_image_cache: Dict[Tuple[str, int], Image.Image] = {}
-
-    for placement in placements:
-        if not placement.visible:
-            continue
-        source = sources.get(placement.source_id)
-        if source is None or layer_index >= len(source.images):
-            continue
-
-        base_image = image_cache.get(placement.source_id)
-        if base_image is None:
-            base_image = load_grayscale(source.images[layer_index])
-            image_cache[placement.source_id] = base_image
-
-        rotation = normalize_rotation(placement.rotation)
-        rotation_key = (placement.source_id, rotation)
-        image = rotated_image_cache.get(rotation_key)
-        if image is None:
-            image = rotate_grayscale(base_image, rotation)
-            rotated_image_cache[rotation_key] = image
-
-        region = clipped_box(
-            canvas_w,
-            canvas_h,
-            image.width,
-            image.height,
-            placement.x,
-            placement.y,
-        )
-        if region is None:
-            continue
-
-        source_box, destination = region
-        cropped = image.crop(source_box)
-        if merge_mode == "overwrite":
-            output.paste(cropped, destination)
-        else:
-            x0, y0 = destination
-            x1, y1 = x0 + cropped.width, y0 + cropped.height
-            existing = output.crop((x0, y0, x1, y1))
-            output.paste(ImageChops.lighter(existing, cropped), destination)
-
-    return output
+    """Compose one layer with the same decoding and placement rules as export."""
+    layer_pixels.validate_size(canvas_size)
+    tiles = _tiles(canvas_size, sources, placements, layer_index, {}, dpi)
+    estimate, cache_sources = _layer_budget(canvas_size, tiles)
+    with layer_pixels.layer_memory(estimate):
+        return _compose_tiles(canvas_size, tiles, merge_mode, cache_sources)
 
 
 def output_names_from_sources(
@@ -733,12 +809,48 @@ def save_merged_image(image: Image.Image, output_path: Path, dpi: Tuple[int, int
 def recommended_export_workers(canvas_size: Tuple[int, int]) -> int:
     """캔버스 메모리 사용량을 고려한 안전한 자동 병렬 작업 수."""
     cpu_count = max(1, os.cpu_count() or 1)
-    canvas_w, canvas_h = canvas_size
-    # 출력 배열, 디코딩 배열 및 저장용 버퍼를 넉넉하게 4 byte/pixel로 추산한다.
-    bytes_per_worker = max(1, canvas_w * canvas_h * 4)
-    memory_budget = 384 * 1024 * 1024
-    memory_limited = max(1, memory_budget // bytes_per_worker)
+    bytes_per_worker = max(1, math.prod(canvas_size) * 5)
+    memory_limited = max(1, layer_pixels.LAYER_MEMORY_LIMIT // bytes_per_worker)
     return max(1, min(6, cpu_count, memory_limited))
+
+
+def _export_geometry(canvas_size, sources, placements, output_names, dpi, check_cancelled):
+    headers = {}
+    peak_bytes = 1
+    clipped = outside = blank = 0
+    first_clipped = first_outside = first_blank = None
+    for index, name in enumerate(output_names):
+        check_cancelled()
+        tiles = _tiles(canvas_size, sources, placements, index, headers, dpi)
+        estimate, _ = _layer_budget(canvas_size, tiles)
+        peak_bytes = max(peak_bytes, estimate)
+        layer_clipped = layer_outside = False
+        for tile in tiles:
+            if tile.region is None:
+                layer_outside = True
+                if first_outside is None:
+                    first_outside = f"{name} · {tile.placement.label} 전체 {_millimeters(tile.size, dpi)}"
+                continue
+            (x0, y0, x1, y1), _ = tile.region
+            kept = x1 - x0, y1 - y0
+            if kept != tile.size:
+                layer_clipped = True
+                if first_clipped is None:
+                    first_clipped = (f"{name} · {tile.placement.label} · 전체 {_millimeters(tile.size, dpi)}"
+                                     f" 중 표시 영역 {_millimeters(kept, dpi)}")
+        clipped += layer_clipped
+        outside += layer_outside
+        if tiles and all(tile.region is None for tile in tiles):
+            blank += 1
+            first_blank = first_blank or name
+    if blank:
+        raise ValueError(f"모든 배치가 캔버스 밖에 있는 출력 {blank:,}장 · 첫 파일 {first_blank}. 위치를 조정하세요.")
+    warnings = []
+    if clipped:
+        warnings.append(f"일부가 캔버스 밖에서 잘리는 출력 {clipped:,}장 · 첫 파일 {first_clipped}")
+    if outside:
+        warnings.append(f"일부 배치가 캔버스 밖으로 완전히 벗어난 출력 {outside:,}장 · 첫 파일 {first_outside}")
+    return headers, peak_bytes, warnings
 
 
 class SliceLayoutApp:
@@ -777,14 +889,14 @@ class SliceLayoutApp:
         self.undo_stack: List[LayoutState] = []
         self.redo_stack: List[LayoutState] = []
         self.max_undo_steps = 100
-        self.image_size_cache: Dict[str, Tuple[int, int]] = {}
+        self.image_size_cache: Dict[str, layer_pixels.LayerInfo] = {}
 
         # Alt+휠 연속 입력 최적화 상태. 한 번의 휠 제스처는 Undo 한 단계로 기록하고,
         # 회전 중에는 원본 전체가 아니라 화면 축소본만 회전한다.
         self._rotation_undo_state: Optional[LayoutState] = None
         self._rotation_active_id: Optional[str] = None
         self._rotation_commit_after_id: Optional[str] = None
-        self._fast_preview_base_cache: Dict[Tuple[str, float], Image.Image] = {}
+        self._fast_preview_base_cache: Dict[Tuple[str, float, bool], Image.Image] = {}
         self._fast_preview_cache_limit = 24
 
         # 레이어 연속 미리보기 상태. 휠/슬라이더 입력이 빠르게 이어질 때는
@@ -844,13 +956,15 @@ class SliceLayoutApp:
         ).pack(side="left", padx=(5, 8))
 
         ttk.Label(top, text="합성").pack(side="left")
-        ttk.Combobox(
+        merge_mode_choice = ttk.Combobox(
             top,
             width=12,
             state="readonly",
             textvariable=self.merge_mode_var,
-            values=("max", "overwrite"),
-        ).pack(side="left", padx=(5, 8))
+            values=("max", "min", "overwrite"),
+        )
+        merge_mode_choice.pack(side="left", padx=(5, 8))
+        merge_mode_choice.bind("<<ComboboxSelected>>", lambda _event: self.redraw_canvas())
         ttk.Label(top, text="길이").pack(side="left")
         ttk.Combobox(
             top,
@@ -1281,15 +1395,6 @@ class SliceLayoutApp:
             self.redraw_canvas()
             self.status_var.set(f"이미지 세트 {added}개를 배치했습니다.")
 
-    def _stl_source_lookup_key(
-        self, stl_path: Path, dpi_x: int, dpi_y: int, layer_height_mm: float
-    ) -> str:
-        return (
-            "stl|"
-            + os.path.normcase(str(stl_path))
-            + f"|{int(dpi_x)}|{int(dpi_y)}|{float(layer_height_mm):.9f}"
-        )
-
     def add_stl_files(self, files: Sequence[Path], x: int, y: int) -> None:
         if self.stl_import_active:
             messagebox.showinfo(APP_NAME, "현재 STL 슬라이싱이 진행 중입니다. 완료 후 다시 추가하세요.")
@@ -1414,7 +1519,7 @@ class SliceLayoutApp:
                     undo_state = self._capture_layout_state("STL 배치")
                     added = 0
                     for stl_path, result, x, y in results:
-                        key = self._stl_source_lookup_key(stl_path, dpi_x, dpi_y, layer_height_mm)
+                        key = "stl|" + os.path.normcase(str(result['cache_dir']))
                         source_id = self.source_by_folder.get(key)
                         if source_id is None:
                             source_id = uuid.uuid4().hex
@@ -1689,7 +1794,8 @@ class SliceLayoutApp:
                 continue
             rotation = normalize_rotation(placement.rotation)
             preview_key = (placement.source_id, rotation)
-            if distorts_stl(source, rotation):
+            info = self._source_image_info(placement.source_id) if rotation % 180 else None
+            if _rotation_distorts(source, rotation, self._output_dpi(), info.dpi if info else None):
                 self.status_var.set(ROTATION_NOTICE + " 항목 선택 후 회전 휠로 각도를 초기화하세요.")
                 continue
             if preview_key in failed_preview_keys:
@@ -1699,8 +1805,7 @@ class SliceLayoutApp:
                 try:
                     scaled_gray = base_preview_cache.get(placement.source_id)
                     if scaled_gray is None:
-                        gray = load_grayscale(source.images[self.current_layer])
-                        scaled_gray = self._scale_gray_for_preview(gray)
+                        scaled_gray = self._load_preview_gray(source, source.images[self.current_layer])
                         base_preview_cache[placement.source_id] = scaled_gray
                     rotated_preview = rotate_grayscale(scaled_gray, rotation)
                     preview = self._preview_rgba(rotated_preview)
@@ -1727,9 +1832,22 @@ class SliceLayoutApp:
         """원본을 현재 줌 크기로 먼저 축소한다. 임의각 회전은 이 작은 이미지에서 수행한다."""
         width = max(1, round(gray.width * self.zoom))
         height = max(1, round(gray.height * self.zoom))
+        layer_pixels.validate_size((width, height))
         if (width, height) == gray.size:
             return gray.copy()
         return gray.resize((width, height), RESAMPLE_NEAREST)
+
+    def _load_preview_gray(self, source, path):
+        info = layer_pixels.layer_info(path)
+        dark = self.merge_mode_var.get() == "min" and source.kind != "stl"
+        preview_size = tuple(max(1, round(side * self.zoom)) for side in info.size)
+        layer_pixels.validate_size(preview_size)
+        area = math.prod(preview_size)
+        with layer_pixels.layer_memory(info.decode_bytes + math.prod(info.size) + 5 * area):
+            gray = load_grayscale(path, 255 if dark else 0, expected=info)
+            if dark:
+                gray = ImageOps.invert(gray)
+            return self._scale_gray_for_preview(gray)
 
     def _preview_rgba(self, resized_gray: Image.Image) -> Image.Image:
         """이미 축소/회전된 grayscale 미리보기에 표시용 알파를 적용한다."""
@@ -1745,7 +1863,8 @@ class SliceLayoutApp:
         return self._preview_rgba(self._scale_gray_for_preview(gray))
 
     def _trim_fast_preview_cache(self) -> None:
-        while len(self._fast_preview_base_cache) > self._fast_preview_cache_limit:
+        while (len(self._fast_preview_base_cache) > self._fast_preview_cache_limit or
+               sum(image.width * image.height for image in self._fast_preview_base_cache.values()) > 32 * 1024**2):
             try:
                 oldest_key = next(iter(self._fast_preview_base_cache))
             except StopIteration:
@@ -1759,11 +1878,10 @@ class SliceLayoutApp:
             return None
         path = source.images[self.current_layer]
         zoom_key = round(float(self.zoom), 6)
-        cache_key = (str(path), zoom_key)
+        cache_key = (str(path), zoom_key, self.merge_mode_var.get() == "min")
         scaled_gray = self._fast_preview_base_cache.get(cache_key)
         if scaled_gray is None:
-            gray = load_grayscale(path)
-            scaled_gray = self._scale_gray_for_preview(gray)
+            scaled_gray = self._load_preview_gray(source, path)
             self._fast_preview_base_cache[cache_key] = scaled_gray
             self._trim_fast_preview_cache()
         rotated_preview = rotate_grayscale(scaled_gray, normalize_rotation(placement.rotation))
@@ -1922,7 +2040,14 @@ class SliceLayoutApp:
         self.pan_active = False
         self.canvas.configure(cursor="crosshair")
 
-    def _source_image_size(self, source_id: str) -> Optional[Tuple[int, int]]:
+    def _output_dpi(self):
+        try:
+            dpi = int(self.dpi_x_var.get()), int(self.dpi_y_var.get())
+        except (ValueError, tk.TclError):
+            return None
+        return dpi if min(dpi) > 0 else None
+
+    def _source_image_info(self, source_id: str):
         source = self.sources.get(source_id)
         if source is None or not source.images:
             return None
@@ -1933,12 +2058,15 @@ class SliceLayoutApp:
         if cached is not None:
             return cached
         try:
-            with Image.open(path) as image:
-                size = image.size
-            self.image_size_cache[cache_key] = size
-            return size
+            info = layer_pixels.layer_info(path)
+            self.image_size_cache[cache_key] = info
+            return info
         except Exception:
             return None
+
+    def _source_image_size(self, source_id: str) -> Optional[Tuple[int, int]]:
+        info = self._source_image_info(source_id)
+        return info.size if info is not None else None
 
     def _rotate_wheel(self, event):
         if self._focus_is_text_input():
@@ -1964,12 +2092,15 @@ class SliceLayoutApp:
         old_angle = normalize_rotation(placement.rotation)
         new_angle = normalize_rotation(old_angle + delta_angle)
         source = self.sources.get(placement.source_id)
-        if distorts_stl(source, old_angle):
+        info = self._source_image_info(placement.source_id)
+        input_dpi = info.dpi if info else None
+        output_dpi = self._output_dpi()
+        if _rotation_distorts(source, old_angle, output_dpi, input_dpi):
             if not messagebox.askyesno(APP_NAME, ROTATION_NOTICE + "\n기존 각도를 0°로 되돌릴까요?"):
                 return "break"
             new_angle = 0
-        elif distorts_stl(source, new_angle):
-            self.status_var.set(ROTATION_NOTICE + " 원본 STL에서 방향을 바꾼 후 불러오세요.")
+        elif _rotation_distorts(source, new_angle, output_dpi, input_dpi):
+            self.status_var.set(ROTATION_NOTICE)
             return "break"
         if new_angle == old_angle:
             return "break"
@@ -2432,6 +2563,16 @@ class SliceLayoutApp:
         self.progress_var.set(0)
         self.status_var.set("전체 레이어 합성을 시작합니다.")
 
+        def confirm_export(warnings):
+            answer = queue.Queue(maxsize=1)
+            self.export_queue.put(("review", (warnings, answer)))
+            while not self.export_cancel.is_set():
+                try:
+                    return answer.get(timeout=.1)
+                except queue.Empty:
+                    pass
+            return False
+
         worker = threading.Thread(
             target=self._export_worker,
             args=(
@@ -2442,6 +2583,7 @@ class SliceLayoutApp:
                 Path(output_text),
                 self.length_mode_var.get(),
                 self.merge_mode_var.get(),
+                confirm_export,
             ),
             daemon=True,
         )
@@ -2464,20 +2606,25 @@ class SliceLayoutApp:
         output_folder: Path,
         length_mode: str,
         merge_mode: str,
+        confirm_export=None,
     ) -> None:
         try:
             from slice_file_safety import reserve_folders
             parents = {path.parent for source in sources.values() for path in source.images}
             with reserve_folders("배치·합성", read=parents, write=[output_folder], recover_stacks=True) as refresh:
                 result = self._write_stack(canvas_size, dpi, sources, placements, output_folder,
-                                           length_mode, merge_mode, refresh)
+                                           length_mode, merge_mode, refresh, confirm_export)
+        except concurrent.futures.CancelledError:
+            result = "cancelled", 0
         except Exception:
             result = "error", traceback.format_exc()
         self.export_queue.put(result)
 
     def _write_stack(self, canvas_size, dpi, sources, placements, output_folder,
-                     length_mode, merge_mode, refresh):
+                     length_mode, merge_mode, refresh, confirm_export=None):
         active = [p for p in placements if p.visible and p.source_id in sources]
+        if not active:
+            raise ValueError("출력할 배치 항목이 없습니다.")
         counts = [len(sources[p.source_id].images) for p in active]
         total = min(counts) if length_mode == "min" else max(counts)
         if total <= 0:
@@ -2485,18 +2632,20 @@ class SliceLayoutApp:
 
         if self.export_cancel.is_set():
             return "cancelled", 0
+        layer_pixels.validate_size(canvas_size)
         from slice_file_safety import input_stamps
         from slice_stack_publish import staged_stack
 
         output_names = output_names_from_sources(sources, active, total)
-        used = {p.source_id for p in active}
+        used = tuple(dict.fromkeys(p.source_id for p in active))
+        source_sets = [sources[sid] for sid in used]
         active_inputs = tuple(path for sid in used for path in sources[sid].images)
 
         def check_lists():
-            for sid in used:
-                source = sources[sid]
+            for source in source_sets:
                 if source.kind == "folder" and source.original_path is not None:
-                    if list_images(source.folder) != source.images:
+                    files = list_images(source.folder)
+                    if len(files) != len(source.images) or set(files) != set(source.images):
                         raise RuntimeError(f"입력 레이어 목록이 바뀌었습니다. 폴더를 다시 추가하세요. {source.folder}")
 
         check_lists()
@@ -2511,33 +2660,82 @@ class SliceLayoutApp:
             if self.export_cancel.is_set():
                 raise concurrent.futures.CancelledError()
 
+        cached_stl = {}
+        for source in source_sets:
+            if source.kind == "stl" and source.original_path is not None:
+                check_cancelled()
+                expected = {"source_path": str(source.original_path), "dpi_x": source.dpi_x,
+                            "dpi_y": source.dpi_y, "layer_height_mm": source.layer_height_mm}
+                manifest = _load_stl_cache_manifest(source.folder, expected)
+                if manifest is None or manifest['images'] != source.images:
+                    raise ValueError(f"STL 캐시를 검증할 수 없습니다. 원본 STL을 다시 추가하세요. {source.origin_path}")
+                cached_stl[source.source_id] = manifest['source_sha256']
+
+        files_by_source = [source.images for source in source_sets]
+        jobs = layer_mapping.ordinal_jobs(files_by_source, output_names)
+        mapping = layer_mapping.analyze([source.folder for source in source_sets], files_by_source,
+                                        jobs, warn_exclusions=False)
+        headers, peak, geometry_warnings = _export_geometry(canvas_size, sources, active, output_names,
+                                                            dpi, check_cancelled)
+        warnings = (*mapping.warnings, *geometry_warnings)
+        if warnings:
+            if confirm_export is None:
+                raise ValueError("레이어 대응표 확인이 필요합니다.\n" + "\n".join(warnings))
+            if not confirm_export(warnings):
+                return "cancelled", 0
+            check_cancelled()
+            refresh()
+            validate_inputs()
+
         # Hidden or unplaced originals also need protection, but their
         # removal must not prevent export of unrelated visible layers.
         protected = (path for sid, source in sources.items() for path in source.images
                      if sid in used or path.is_file())
-        worker_count = recommended_export_workers(canvas_size)
-        with staged_stack(output_folder, protected, output_names, IMAGE_EXTENSIONS, refresh=refresh) as stage:
+        worker_count = min(recommended_export_workers(canvas_size), max(1, layer_pixels.LAYER_MEMORY_LIMIT // peak))
+        write_mapping = mapping.needs_record or bool(geometry_warnings)
+        with staged_stack(output_folder, protected, output_names, IMAGE_EXTENSIONS, refresh=refresh,
+                          write_mapping=write_mapping, expected_size=canvas_size, expected_mode="L") as stage:
             completed_count = self._stage_layers(stage, canvas_size, dpi, sources, active,
-                                                 merge_mode, output_names, worker_count)
+                                                 merge_mode, output_names, worker_count, headers, check_cancelled)
             try:
+                check_cancelled()
+                if write_mapping:
+                    record = mapping.as_record(tool="arrange", method="sequence", match_mode="정렬 순서 기준",
+                                               output_name_mode="순번 파일명")
+                    record.update(length_mode=length_mode, warnings=list(warnings), dpi=list(dpi),
+                                  canvas_size=list(canvas_size), merge_mode=merge_mode)
+                    for origin, source in zip(record['folders'], source_sets):
+                        origin['kind'] = source.kind
+                        if source.source_id in cached_stl:
+                            origin['source_path'] = str(source.origin_path)
+                            origin['source_sha256'] = cached_stl[source.source_id]
+                    source_index = {sid: index for index, sid in enumerate(used, 1)}
+                    record['placements'] = [
+                        {'source_index': source_index[p.source_id], 'label': p.label, 'x': p.x, 'y': p.y,
+                         'rotation': normalize_rotation(p.rotation)} for p in active
+                    ]
+                    stage.save_mapping(record)
                 stack = stage.publish(refresh=refresh, validate_inputs=validate_inputs,
                                       check_cancelled=check_cancelled)
             except concurrent.futures.CancelledError:
                 return "cancelled", completed_count
         return "finished", (str(output_folder), total, worker_count, stack)
 
-    def _stage_layers(self, stage, canvas_size, dpi, sources, active, merge_mode, output_names, worker_count):
+    def _stage_layers(self, stage, canvas_size, dpi, sources, active, merge_mode, output_names, worker_count,
+                      headers, check_cancelled):
         self.export_queue.put(("workers", worker_count))
         total = len(output_names)
 
         def process_layer(layer_index: int) -> Tuple[int, str]:
-            if self.export_cancel.is_set():
-                raise concurrent.futures.CancelledError()
-            merged = compose_layer(canvas_size, sources, active, layer_index, merge_mode)
-            if self.export_cancel.is_set():
-                raise concurrent.futures.CancelledError()
+            check_cancelled()
+            tiles = _tiles(canvas_size, sources, active, layer_index, headers, dpi)
+            estimate, cache_sources = _layer_budget(canvas_size, tiles)
             name = output_names[layer_index]
-            stage.write_layer(name, lambda temporary: save_merged_image(merged, temporary, dpi))
+            with layer_pixels.layer_memory(estimate, check_cancelled):
+                merged = _compose_tiles(canvas_size, tiles, merge_mode, cache_sources, check_cancelled)
+                check_cancelled()
+                stage.write_layer(name, lambda temporary: save_merged_image(merged, temporary, dpi))
+                del merged
             return layer_index, name
 
         completed_count = 0
@@ -2582,6 +2780,12 @@ class SliceLayoutApp:
                 event, payload = self.export_queue.get_nowait()
                 if event == "workers":
                     self.status_var.set(f"고속 합성 준비 완료 · 병렬 작업 {payload}개")
+                elif event == "review":
+                    warnings, answer = payload
+                    approved = not self.export_cancel.is_set() and messagebox.askokcancel(
+                        APP_NAME, "정렬 순서 기준으로 합성합니다.\n\n" + "\n".join(warnings)
+                        + "\n\n이 대응과 배치로 저장할까요?", icon="warning", parent=self.root)
+                    answer.put_nowait(approved)
                 elif event == "progress":
                     percent, current, total, name, source_layer = payload
                     self.progress_var.set(percent)

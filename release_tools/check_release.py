@@ -96,6 +96,28 @@ def main():
     for path in ("studio_activity.py", "suite_input_schema.py", "suite_settings_merge.py", "suite_settings_store.py", "run_suite.py"):
         if (BASE/path).is_file():
             add(path, ids, "통합 실행·작업 상태·공통 설정")
+    for path, owners in (
+        ("layer_pixels.py", ["nesting", "exchanger", "bjt", "arrange", "overlay", "ir_feedback", "inspection"]),
+        ("layer_numbers.py", ["bjt", "arrange", "overlay", "exchanger", "inspection", "ir_feedback", "number_tools"]),
+        ("layer_mapping.py", ["arrange", "overlay", "inspection"]),
+        ("powdernest/search.py", ["nesting"]), ("powdernest/signatures.py", ["nesting"]),
+        ("chitu_overlap/mesh.py", ["chitu_checker"]),
+        ("chitu_overlap/mesh_validation.py", ["chitu_checker"]),
+        ("ir_feedback/observation_policy.py", ["ir_feedback"]),
+        ("suite_runtime.py", ids), ("slice_compare_cli.py", ["compare"]),
+        ("sources/sem_analysis.py", ["sem"]), ("BJT_Tools_통합.pyw", ids), ("BJT_통합도구.pyw", ids),
+    ):
+        add(path, owners, "공통 처리 및 실행 모듈")
+    for path, extra in (("layer_mapping.py", ["inspection"]),
+                        ("layer_pixels.py", ["nesting", "exchanger"]),
+                        ("slice_file_safety.py", ["nesting", "ir_feedback", "chitu_checker"]),
+                        ("slice_stack_publish.py", ["compare", "chitu_checker", "exchanger", "bjt", "nesting", "inspection"])):
+        deps[path]['tools'] = list(dict.fromkeys(deps[path]['tools'] + extra))
+    inventory = json.loads((ROOT/'release_tools/studio_inventory.json').read_bytes())
+    m["portable_helpers"] = [
+        dict(path=path, checkout=source, sha256=hashlib.sha256((BASE/source).read_bytes()).hexdigest())
+        for path, source in inventory["helpers"].items()
+    ]
     m["dependencies"] = list(deps.values())
     for d in m["tools"] + m["dependencies"]:
         f = BASE / (d.get("source") or d["path"])

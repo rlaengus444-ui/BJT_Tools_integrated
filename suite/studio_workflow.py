@@ -71,18 +71,20 @@ def render_overlay(engine, params, index, jobs=None):
 
 def _render_overlay(engine, params, index, jobs):
     from PIL import Image
-    if jobs is None:
-        files = [engine.find_images(p) for p in params.folders]
-        if any(not stack for stack in files):
-            raise ValueError('비어 있는 폴더가 있습니다.')
-        jobs = engine.build_jobs(files, params.match_mode, params.output_name_mode)
+    from slice_file_safety import input_stamps
+    # Only the settings are frozen. Rebuild correspondence at each request.
+    files = [engine.find_images(p) for p in params.folders]
+    if any(not stack for stack in files):
+        raise ValueError('비어 있는 폴더가 있습니다.')
+    jobs = engine.build_jobs(files, params.match_mode, params.output_name_mode)
     if not 0 <= index < len(jobs):
         raise ValueError('표시할 레이어가 없습니다.')
     paths, name = jobs[index]
-    arrays = engine.align_arrays([engine.load_gray(p) for p in paths], params.size_mode, params.background_value)
-    pixels = engine.overlay_arrays(arrays, params.overlay_mode, params.threshold, params.material_is_white,
-                                   params.background_value, params.material_value)
-    image = Image.fromarray(pixels)
+    before = input_stamps(paths)
+    pixels = engine.render_layer(paths, params)
+    if before != input_stamps(paths) or files != [engine.find_images(p) for p in params.folders]:
+        raise RuntimeError('미리보기 중 원본이 변경되었습니다. 다시 조회하세요.')
+    image = pixels if isinstance(pixels, Image.Image) else Image.fromarray(pixels)
     size = image.size
     image.thumbnail((830, 500), Image.Resampling.LANCZOS)
     return jobs, name, size, image

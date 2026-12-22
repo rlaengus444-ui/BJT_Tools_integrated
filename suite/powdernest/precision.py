@@ -13,7 +13,7 @@ import time
 import numpy as np
 
 from .cancellation import check_cancelled
-from .optimizer import _Search
+from .search import _Search
 from .rotations import ROTATIONS
 from .types import Placement
 

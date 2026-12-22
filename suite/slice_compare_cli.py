@@ -1,6 +1,7 @@
 """Command line entry point; 0=identical, 1=different, 2=incomplete/error."""
 import argparse
 import json
+from pathlib import Path
 import sys
 import threading
 
@@ -17,9 +18,18 @@ def main():
     parser.add_argument('--csv', dest='csv_path', help='CSV 결과 저장 경로')
     args = parser.parse_args()
     try:
-        report = compare_sources(SourceSpec.from_paths([args.left]), SourceSpec.from_paths([args.right]),
-                                 CompareOptions(match_mode=args.mode, verify_identical=args.deep),
-                                 progress=lambda percent, message: print(f'[{percent:3}%] {message}', file=sys.stderr))
+        from slice_file_safety import reserve_folders
+        left, right = (SourceSpec.from_paths([item]) for item in (args.left, args.right))
+        folders, parents = set(), set()
+        for item in (*left.paths, *right.paths):
+            path = Path(item)
+            if path.is_dir():
+                folders.add(path)
+            else:
+                parents.add(path.parent)
+        with reserve_folders('명령줄 비교', read=parents, read_trees=folders):
+            report = compare_sources(left, right, CompareOptions(match_mode=args.mode, verify_identical=args.deep),
+                                     progress=lambda percent, message: print(f'[{percent:3}%] {message}', file=sys.stderr))
         if args.json_path:
             report.save_json(args.json_path)
         if args.csv_path:

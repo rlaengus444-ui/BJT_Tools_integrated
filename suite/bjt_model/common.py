@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Protocol
 
+from layer_formats import FORMATS
+from layer_numbers import number
+
 
 APP_NAME = "BJT 모델 → 슬라이싱 → 격자화 → STL 통합기"
 
@@ -20,7 +23,8 @@ APP_VERSION = '5.8-faithful-contact-aware'
 MODEL_EXTS = {".stl", ".obj", ".ply", ".off", ".3mf", ".glb", ".gltf"}
 
 
-IMAGE_EXTS = {".png", ".bmp", ".tif", ".tiff", ".jpg", ".jpeg", ".webp"}
+IMAGE_FORMATS = {**FORMATS, ".tif": "TIFF", ".tiff": "TIFF", ".webp": "WEBP"}
+IMAGE_EXTS = IMAGE_FORMATS.keys()
 
 
 DEFAULT_WORKERS = max(1, min(4, os.cpu_count() or 4))
@@ -30,8 +34,8 @@ class CancelledError(Exception):
     pass
 
 
-def check_cancel(event: threading.Event) -> None:
-    if event.is_set():
+def check_cancel(event: threading.Event | None) -> None:
+    if event is not None and event.is_set():
         raise CancelledError("작업이 사용자에 의해 중단되었습니다.")
 
 
@@ -73,9 +77,16 @@ def clear_generated_images(folder: Path) -> None:
             p.unlink()
 
 
-def find_images(folder: Path) -> List[Path]:
-    files = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTS]
-    return sorted(files, key=natural_key)
+def find_images(folder: Path, recursive: bool = False) -> List[Path]:
+    entries = folder.rglob("*") if recursive else folder.iterdir()
+    files = [p for p in entries if p.suffix.lower() in IMAGE_EXTS
+             and not p.name.startswith(".") and (p.is_file() or p.is_symlink())]
+
+    def order(path):
+        index = number(path)
+        return index is None, index if index is not None else 0, natural_key(path), str(path)
+
+    return sorted(files, key=order)
 
 
 class Logger(Protocol):

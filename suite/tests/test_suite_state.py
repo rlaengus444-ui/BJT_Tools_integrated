@@ -87,21 +87,21 @@ class StateStoreTests(unittest.TestCase):
 
     def test_partial_save_keeps_other_fields_and_detects_a_later_edit_from_a_stale_view(self):
         initial = SettingsStore(self.path)
-        initial.set_tool('inspection', {'variables': {'dpi_x_var': '300', 'dpi_y_var': '300'},
+        initial.set_tool('inspection', {'variables': {'dpi_x_var': '300', 'width_var': '300'},
                                        'future': {'setting': True}})
         initial.save()
         first, stale = SettingsStore(self.path), SettingsStore(self.path)
         first.tool_state('inspection')['variables']['dpi_x_var'] = '400'
         first.save()
 
-        stale.track_tool('inspection', {'schema_version': 1, 'variables': {'dpi_x_var': '300', 'dpi_y_var': '300'}})
-        stale.set_tool('inspection', {'schema_version': 1, 'variables': {'dpi_x_var': '300', 'dpi_y_var': '500'}})
+        stale.track_tool('inspection', {'schema_version': 1, 'variables': {'dpi_x_var': '300', 'width_var': '300'}})
+        stale.set_tool('inspection', {'schema_version': 1, 'variables': {'dpi_x_var': '300', 'width_var': '500'}})
         stale.save()
         state = SettingsStore(self.path).tool_state('inspection')
-        self.assertEqual(state['variables'], {'dpi_x_var': '400', 'dpi_y_var': '500'})
+        self.assertEqual(state['variables'], {'dpi_x_var': '400', 'width_var': '500'})
         self.assertEqual(state['future'], {'setting': True})
 
-        stale.set_tool('inspection', {'schema_version': 1, 'variables': {'dpi_x_var': '600', 'dpi_y_var': '500'}})
+        stale.set_tool('inspection', {'schema_version': 1, 'variables': {'dpi_x_var': '600', 'width_var': '500'}})
         with self.assertRaises(SettingsConflict) as error:
             stale.save()
         self.assertEqual(error.exception.fields, (('tools', 'inspection', 'variables', 'dpi_x_var'),))

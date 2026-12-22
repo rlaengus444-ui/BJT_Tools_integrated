@@ -55,6 +55,9 @@ def activity(key, ctl):
             task = getattr(ctl, attr, None)
             if task is not None and not task.done():
                 return Activity(phase, '', task)
+        for task in getattr(ctl, '_retired', ()):
+            if not task.done():
+                return Activity('이전 계산 종료 대기', '', task)
         if getattr(ctl, 'is_playing', False):
             return Activity('그래프 재생', 'pause')
         return IDLE

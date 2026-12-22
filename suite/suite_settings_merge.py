@@ -116,6 +116,37 @@ def _merge_studio_list(before, wanted, expected, current, path, conflicts):
     )
 
 
+def _coupled_fields(path):
+    # Reject the whole edit on a stale pair, even when different axes changed.
+    if path == ('tools', 'arrange', 'inputs'):
+        return (('sources', 'source_by_folder', 'placements', 'placement_order',
+                 'selected_id', 'copied_id', 'current_layer'),)
+    if len(path) == 3 and path[:2] == ('studio', 'profiles'):
+        return (('width', 'height', 'dpi_x', 'dpi_y'), ('size_x', 'size_y', 'size_z'),
+                ('initial_z', 'feeding_drop', 'recoating_rise'))
+    if len(path) == 3 and path[0] == 'tools' and path[2] == 'variables':
+        if path[1] in ('arrange', 'inspection', 'bjt'):
+            return (('dpi_x_var', 'dpi_y_var', 'same_dpi_var'),
+                    ('canvas_width_var', 'canvas_height_var'), ('width_var', 'height_var'))
+        if path[1] == 'sequence_z':
+            return (('initial_z_var', 'feeding_drop_var', 'recoating_rise_var'),)
+    return ()
+
+
+def _blocked_fields(path, old, wanted, baseline, latest, conflicts):
+    blocked = set()
+    for group in _coupled_fields(path):
+        def changed(left, right):
+            return {k for k in group if not same(left.get(k, MISSING), right.get(k, MISSING))}
+        edits = changed(old, wanted)
+        concurrent = changed(baseline, latest)
+        if edits and concurrent and changed(latest, wanted):
+            blocked.update(group)
+            for key in (edits & concurrent or concurrent):
+                conflicts.add((*path, key))
+    return blocked
+
+
 def merge(before, wanted, expected, current, *, path=(), conflicts):
     """Return the merged value and the snapshots advanced by accepted edits.
 
@@ -137,7 +168,10 @@ def merge(before, wanted, expected, current, *, path=(), conflicts):
             and not (isinstance(expected, dict) and current is MISSING)):
         old, baseline, latest = ({} if value is MISSING else value for value in (before, expected, current))
         merged, accepted_view, accepted_disk = latest.copy(), old.copy(), baseline.copy()
+        blocked = _blocked_fields(path, old, wanted, baseline, latest, conflicts)
         for key in dict.fromkeys((*old, *wanted)):
+            if key in blocked:
+                continue
             values = merge(old.get(key, MISSING), wanted.get(key, MISSING), baseline.get(key, MISSING),
                            latest.get(key, MISSING), path=(*path, key), conflicts=conflicts)
             for mapping, value in zip((merged, accepted_view, accepted_disk), values):

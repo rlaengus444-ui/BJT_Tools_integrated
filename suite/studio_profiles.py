@@ -32,11 +32,19 @@ def validate(values):
         value = str(values.get(name, '')).strip()
         if not value:
             continue
+        if name in TARGETS['sequence_z']:
+            # Keep the original decimal text, including precision and sign.
+            from sources.sequence_z import SequenceZSettings
+            SequenceZSettings(**{name: value})
+            recipe[name] = value
+            continue
         try:
             n = float(value)
         except (ValueError, OverflowError):
             raise ValueError(f'{label} 숫자를 확인하세요.') from None
-        if not math.isfinite(n) or n <= 0 or len(value) > 20 or '_' in value:
+        if not math.isfinite(n) or len(value) > 20 or '_' in value:
+            raise ValueError(f'{label}에 20자 이내의 유한한 수를 입력하세요.')
+        if n <= 0:
             raise ValueError(f'{label}에 0보다 큰 유한한 수를 입력하세요.')
         if name in ('width', 'height', 'dpi_x', 'dpi_y'):
             limit = 10000 if name.startswith('dpi') else 100000
@@ -105,7 +113,7 @@ def show(studio):
     key = app.active_tool()
     label = app.specs[key]['label'] if key else '시작 화면'
     ttk.Label(heading, text='적용할 도구   ' + label, foreground='#2256c6').pack(side='right')
-    ttk.Label(box, text='장비 전송 없이 이 화면의 입력값만 바꿉니다. 비워 둔 항목은 유지합니다.',
+    ttk.Label(box, text='현재 도구의 입력값만 바꿉니다. Z 시퀀스 간격은 0.1 mm로 고정되며 STL 층 두께와 별개입니다.',
               padding=(0, 7)).pack(anchor='w')
     row = ttk.Frame(box)
     row.pack(fill='x', pady=(6, 14))

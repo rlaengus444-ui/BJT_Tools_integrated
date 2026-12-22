@@ -1,0 +1,25 @@
+{
+  "runtime_inventory_sha256": "c53ca1a0624fb58ef42144547089bb30a4af09be4d0be238604fb4f44f2e53b1",
+  "runtime_files": 12569,
+  "ancillary": [
+    "CHITU_THIRD_PARTY_NOTICES.md",
+    "chitu_overlap/THIRD_PARTY_NOTICES.md",
+    "sem-requirements.txt",
+    "사용_안내.txt"
+  ],
+  "helpers": {
+    "portable_start.py": "배포_빌드/studio_portable/portable_start.py",
+    "frozen_validation/studio_sem_verify.py": "tests/studio_sem_verify.py",
+    "frozen_camera_chitu_gui.py": "배포_빌드/frozen_camera_chitu_gui.py",
+    "frozen_chitu_gui.py": "배포_빌드/frozen_chitu_gui.py",
+    "frozen_fixtures.py": "배포_빌드/frozen_fixtures.py",
+    "frozen_ir_feedback.py": "배포_빌드/frozen_ir_feedback.py",
+    "frozen_large_chitu_gui.py": "배포_빌드/frozen_large_chitu_gui.py",
+    "frozen_oven_playback.py": "배포_빌드/frozen_oven_playback.py",
+    "frozen_packing_gui.py": "배포_빌드/frozen_packing_gui.py",
+    "frozen_rust_probe.py": "배포_빌드/frozen_rust_probe.py",
+    "frozen_sem.py": "배포_빌드/frozen_sem.py",
+    "frozen_suite_features.py": "배포_빌드/frozen_suite_features.py",
+    "frozen_vld4.py": "배포_빌드/frozen_vld4.py"
+  }
+}

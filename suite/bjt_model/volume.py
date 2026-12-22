@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
 import shutil
 import tempfile
 import zipfile
@@ -13,26 +12,11 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
-from PIL import Image, ImageOps
 
-from .common import Logger, _bjt_workers, check_cancel
+from layer_numbers import ambiguous, number as extract_last_number
+from layer_pixels import estimate_decode, grayscale, layer_memory, open_layer
 
-
-Image.MAX_IMAGE_PIXELS = None
-
-
-SUPPORTED_EXTS = {".png", ".bmp", ".tif", ".tiff", ".jpg", ".jpeg", ".webp"}
-
-
-def natural_key(value: Path | str) -> List[object]:
-    name = Path(value).name if isinstance(value, Path) else str(value)
-    return [int(token) if token.isdigit() else token.lower()
-            for token in re.split(r"(\d+)", name)]
-
-
-def extract_last_number(path: Path) -> Optional[int]:
-    numbers = re.findall(r"\d+", path.stem)
-    return int(numbers[-1]) if numbers else None
+from .common import IMAGE_EXTS as SUPPORTED_EXTS, Logger, _bjt_workers, check_cancel, find_images, natural_key
 
 
 def dpi_to_mm_per_px(dpi: float) -> float:
@@ -77,13 +61,6 @@ def safe_extract_zip(zip_path: Path, target_dir: Path) -> None:
             if target_resolved != candidate and target_resolved not in candidate.parents:
                 raise ValueError(f"안전하지 않은 ZIP 경로가 포함되어 있습니다: {member.filename}")
         zf.extractall(target_dir)
-
-
-def find_images(root: Path, recursive: bool) -> List[Path]:
-    iterator = root.rglob("*") if recursive else root.iterdir()
-    files = [p for p in iterator if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS]
-    files.sort(key=lambda p: (natural_key(p.relative_to(root)), str(p).lower()))
-    return files
 
 
 class PreparedInput:
@@ -271,9 +248,9 @@ def build_layer_items(images: List[Path], respect_gaps: bool, log: Optional[Logg
 
     if respect_gaps:
         numbered = [(extract_last_number(p), p) for p in images]
-        if any(number is None for number, _ in numbered):
+        if any(number is None or ambiguous(path) for number, path in numbered):
             if log:
-                log.write("WARNING: 숫자가 없는 파일명이 있어 번호 누락층 반영을 사용하지 않습니다.")
+                log.write("WARNING: 층 번호가 없거나 모호한 파일명이 있어 번호 누락층 반영을 사용하지 않습니다.")
             items = [LayerItem(p, extract_last_number(p)) for p in images]
         else:
             number_map: Dict[int, Path] = {}
@@ -307,7 +284,8 @@ def build_layer_items(images: List[Path], respect_gaps: bool, log: Optional[Logg
     return items
 
 
-def sample_histogram_and_border(items: Sequence[LayerItem], max_samples: int = 20) -> Tuple[np.ndarray, List[float]]:
+def sample_histogram_and_border(items: Sequence[LayerItem], max_samples: int = 20,
+                                *, background: int = 0) -> Tuple[np.ndarray, List[float]]:
     actual = [item.path for item in items if item.path is not None]
     if not actual:
         return np.zeros(256, dtype=np.int64), []
@@ -321,19 +299,25 @@ def sample_histogram_and_border(items: Sequence[LayerItem], max_samples: int = 2
     border_means: List[float] = []
     for path in selected:
         assert path is not None
-        with Image.open(path) as im:
-            arr = np.asarray(ImageOps.grayscale(im), dtype=np.uint8)
-        stride = max(1, int(math.sqrt(max(1, arr.size // 2_000_000))))
-        sampled = arr[::stride, ::stride]
-        hist += np.bincount(sampled.ravel(), minlength=256)
-        if arr.shape[0] >= 2 and arr.shape[1] >= 2:
-            border = np.concatenate((arr[0], arr[-1], arr[1:-1, 0], arr[1:-1, -1]))
-            border_means.append(float(np.median(border)))
+        with open_layer(path) as image:
+            estimate = estimate_decode(image) + image.width * image.height
+            with layer_memory(estimate):
+                arr = np.asarray(grayscale(image, background), dtype=np.uint8)
+                stride = max(1, int(math.sqrt(max(1, arr.size // 2_000_000))))
+                hist += np.bincount(arr[::stride, ::stride].ravel(), minlength=256)
+                if arr.shape[0] >= 2 and arr.shape[1] >= 2:
+                    border = np.concatenate((arr[0], arr[-1], arr[1:-1, 0], arr[1:-1, -1]))
+                    border_means.append(float(np.median(border)))
+                del arr
     return hist, border_means
 
 
 def resolve_binary_settings(params: Params, items: Sequence[LayerItem], log: Logger) -> ResolvedBinary:
-    hist, border_values = sample_histogram_and_border(items)
+    if not params.auto_threshold and params.polarity in ("흰색", "검정색"):
+        return ResolvedBinary(max(0, min(255, int(params.threshold))), params.polarity == "흰색")
+    hist, border_values = sample_histogram_and_border(
+        items, background=255 if params.polarity == "검정색" else 0,
+    )
     threshold = otsu_threshold_from_hist(hist) if params.auto_threshold else int(params.threshold)
     threshold = max(0, min(255, threshold))
 
@@ -352,16 +336,19 @@ def resolve_binary_settings(params: Params, items: Sequence[LayerItem], log: Log
     return ResolvedBinary(threshold=threshold, print_is_white=print_is_white)
 
 
-def load_mask_full(path: Path, threshold: int, print_is_white: bool, expected_size: Tuple[int, int]) -> np.ndarray:
-    with Image.open(path) as im:
-        gray = ImageOps.grayscale(im)
-        if gray.size != expected_size:
+def load_mask_full(path: Path, threshold: int, print_is_white: bool, expected_size: Tuple[int, int],
+                   cancel_event=None) -> np.ndarray:
+    with open_layer(path) as image:
+        if image.size != expected_size:
             raise ValueError(
                 f"모든 레이어 이미지 크기가 같아야 합니다.\n"
-                f"기준 크기: {expected_size}, 다른 이미지: {path.name} {gray.size}"
+                f"기준 크기: {expected_size}, 다른 이미지: {path.name} {image.size}"
             )
-        arr = np.asarray(gray, dtype=np.uint8)
-    return arr >= threshold if print_is_white else arr <= threshold
+        estimate = estimate_decode(image) + 2 * image.width * image.height
+        with layer_memory(estimate, lambda: check_cancel(cancel_event)):
+            gray = grayscale(image, background=0 if print_is_white else 255)
+            arr = np.asarray(gray, dtype=np.uint8)
+            return arr >= threshold if print_is_white else arr <= threshold
 
 
 def bbox_worker_cached(
@@ -370,10 +357,11 @@ def bbox_worker_cached(
     threshold: int,
     print_is_white: bool,
     expected_size: Tuple[int, int],
+    cancel_event=None,
 ) -> Tuple[int, bool, int, int, int, int, Optional[np.ndarray]]:
     if item.path is None:
         return index, False, 0, 0, 0, 0, None
-    mask = load_mask_full(item.path, threshold, print_is_white, expected_size)
+    mask = load_mask_full(item.path, threshold, print_is_white, expected_size, cancel_event)
     packed = np.packbits(mask, axis=1)
     if not np.any(mask):
         return index, False, 0, 0, 0, 0, packed
@@ -445,10 +433,13 @@ def validate_params(params: Params) -> None:
         raise ValueError("출력 파일 확장자는 .stl이어야 합니다.")
 
 
-def scan_bbox_cached(items,params,resolved,log,cancel_event,cache_path):
+def scan_bbox_cached(items,params,resolved,log,cancel_event,cache_path,*,expected_size=None):
     first=next((x.path for x in items if x.path is not None),None)
     if first is None:raise ValueError('실제 이미지 레이어가 없습니다.')
-    with Image.open(first) as im:w,h=im.size
+    if expected_size is None:
+        with open_layer(first) as im:
+            expected_size = im.size
+    w, h = expected_size
     n=len(items);bpr=(w+7)//8;cache_path.parent.mkdir(parents=True,exist_ok=True)
     size=n*h*bpr
     if shutil.disk_usage(cache_path.parent).free<size+256*1024**2:raise OSError('재구성 mask 캐시 디스크 공간이 부족합니다.')
@@ -461,7 +452,12 @@ def scan_bbox_cached(items,params,resolved,log,cancel_event,cache_path):
             for done in range(n):
                 check_cancel(cancel_event)
                 while next_i<n and len(pending)<workers:
-                    i=next_i;pending[i]=pool.submit(bbox_worker_cached,i,items[i],resolved.threshold,resolved.print_is_white,(w,h));next_i+=1
+                    i = next_i
+                    pending[i] = pool.submit(
+                        bbox_worker_cached, i, items[i], resolved.threshold, resolved.print_is_white,
+                        expected_size, cancel_event,
+                    )
+                    next_i += 1
                 i,filled,x0,x1,y0,y1,packed=pending.pop(done).result()
                 if packed is not None:arr[i]=packed
                 else:arr[i]=0

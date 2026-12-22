@@ -734,8 +734,9 @@ class SessionController:
 
     def __init__(self, runner=None, thread_factory=threading.Thread, error_logger=None):
         if runner is None:
-            from .observed_session import run_observed_session
-            runner = run_observed_session
+            from .observation_policy import run_observed_session
+            runner = partial(run_observed_session, runner=run_ui_session,
+                             adapter_factory=default_adapter_factory)
         self.runner = runner
         self.thread_factory = thread_factory
         self.error_logger = error_logger
