@@ -26,7 +26,7 @@ from ir_feedback.adapter_contracts import (
 from ir_feedback.csv_source import JobLog, MonitoringCsvReader
 from ir_feedback.resilient_adapter import ResilientUiAdapter
 from ir_feedback.sequence_field_audit import (
-    SequenceFieldAuditError, _m2_owner_schema, assert_fields_match_persisted, field_bindings,
+    M2_OWNER_SCHEMA, SequenceFieldAuditError, _m2_owner_schema, assert_fields_match_persisted, field_bindings,
 )
 from ir_feedback.sequence_persistence import PersistenceUnavailable, capture
 from ir_feedback.session import SessionOptions, run_ui_session
@@ -784,6 +784,54 @@ class M2ControlTests(unittest.TestCase):
         self.assertEqual('connected', adapter.recovery_state)
         discover.assert_called_once_with()
 
+    def test_m2_restart_waits_for_navigation_then_reaudits_and_requires_a_new_layer(self):
+        rebound = replace(self.target, pid=303, hwnd=404)
+        attempts = []
+        saves = []
+
+        def respond(child, timeout):
+            request = child.request
+            if request['operation'] == 'enter_sequence' and request['pid'] == rebound.pid:
+                attempts.append(request['hwnd'])
+                if len(attempts) == 1:
+                    return dict(success=False, error_kind='control_wait',
+                                error='The audited navigation button is not visible and enabled.')
+            if request['operation'] == 'apply':
+                saves.append((request['pid'], request['observation']['row_index']))
+                self.mark_save(request)
+                self.save_power(request['power'])
+                return self.save_response(request)
+            return self.read_response(request)
+
+        clock, helpers = self.transport(respond)
+        adapter = ResilientUiAdapter(source_factory=self.source, discoverer=lambda: [rebound], clock=clock)
+        stop = threading.Event()
+        self.ready_to_apply(adapter, clock, stop)
+        self.write_layer(2, 80)
+        clock.return_value += 2
+        self.assertTrue(adapter.read_snapshot(stop).control_available)
+        adapter.drop_transport()
+        self.write_layer(3, 80)
+        clock.return_value += 2
+        held = adapter.read_snapshot(stop)
+        self.assertTrue(held.control_recoverable)
+        self.assertFalse(held.control_available)
+        self.assertIn('not visible and enabled', held.control_unavailable_reason)
+        self.assertEqual([rebound.hwnd], attempts)
+        self.write_layer(4, 80)
+        for _ in range(3):
+            clock.return_value += 2
+            self.assertFalse(adapter.read_snapshot(stop).control_available)
+        self.assertEqual([rebound.hwnd] * 2, attempts)
+        self.assertEqual(2, sum(child.request['operation'] == 'recover_control' for child in helpers))
+        self.assertFalse(saves)
+        self.write_layer(5, 80)
+        clock.return_value += 2
+        ready = adapter.read_snapshot(stop)
+        self.assertTrue(ready.control_available)
+        adapter.apply_ir_power(1, 45, ready.observation_key, stop)
+        self.assertEqual([(rebound.pid, 5)], saves)
+
     def test_m2_audits_carrier_timing_and_foundation_toggles_before_save(self):
         bindings = field_bindings('M2')
         self.assertEqual(77, len(bindings))
@@ -796,6 +844,81 @@ class M2ControlTests(unittest.TestCase):
         for control, changed in (('textBoxCarrierScrewDuration', '2'), ('checkBoxFoundationHeater2', 'toggle:0')):
             with self.subTest(control=control), self.assertRaisesRegex(SequenceFieldAuditError, control):
                 assert_fields_match_persisted(dict(self.fields, **{control: changed}), saved, 'M2')
+
+    def use_audited_m2_bjt(self):
+        # The runtime serializes more than the Sequences bindings. Exercise the
+        # real BJT digests using typed identities only and synthetic values.
+        groups = {
+            ('GeneralMotion', 'DoubleParameter'): (
+                'BuildBoxSealAgingAcceleration BuildBoxSealAgingDeceleration BuildBoxSealAgingDownStroke '
+                'BuildBoxSealAgingLayerThickness BuildBoxSealAgingVelocity Z_BuildBoxSealAgingEndPosition '
+                'Z_BuildBoxSealAgingStartPosition'),
+            ('GeneralMotion', 'IntParameter'): (
+                'BuildBoxSealAgingDownPositionDwellMs BuildBoxSealAgingLayerPositionDwellMs '
+                'BuildBoxSealAgingMaximumCycles BuildBoxSealAgingMaximumDurationMinutes'),
+            ('GeneralMotion', 'StringParameter'): 'ErrorDisplayLanguage',
+            ('Printing', 'BoolParameter'): (
+                'CarrierToHopperAuto FoundationHeatingUseHeater1 FoundationHeatingUseHeater2 InvertImage '
+                'PrintOneWayOperation PrintRandomizePixelShift RecoatPass1CompactAndSpread RecoatPass1FeedPowder '
+                'RecoatPass1UseHeater1 RecoatPass1UseHeater2 RecoatPass2CompactAndSpread RecoatPass2FeedPowder '
+                'RecoatPass2UseHeater1 RecoatPass2UseHeater2 UseAutoSpitting UseHopper'),
+            ('Printing', 'DoubleParameter'): (
+                'BiDirCompensationMm DelayAfterPrintingSeconds DelayAfterRecoatingSeconds ExpectedSliceHeight '
+                'ExpectedSliceWidth F_CompactingSpeed F_FeedingSpeed F_PreheatingSpeed FoundationHeatingSpeed '
+                'FoundationTemperature IRHeatingOutputPct IRPreheatDuration ImageDetectionMinimumDifference '
+                'ImageDetectionRoiHeightMax ImageDetectionRoiHeightMin ImageDetectionRoiWidthMax '
+                'ImageDetectionRoiWidthMin LayerThickness MaxRandomizationMm MinimumBinderWeightGrams '
+                'PowderFeederRpm ProductDetectOffset RollerRpm SpreadingRollerRpm X_PrintingSpeed'),
+            ('Printing', 'IntParameter'): (
+                'AutoCleaningIntervalMins AutoSpittingDrops CarrierGateOpenDurationMs CarrierScrewDurationMs '
+                'CarrierSettlingDurationMs CarrierToHopperDuration CarrierToHopperTrigger CarrierVibratorDurationMs '
+                'CleaningIntervalLayers FoundationHeatingCount FoundationRecoatingCount HopperOpenDuration '
+                'HopperVibratorDuration ImageDetectionHeight ImageDetectionWidth ImageMergeHorizontalOffset '
+                'ImageMergeVerticalOverlap MinRandomizationPx MultiPassCount'),
+            ('Printing', 'StringParameter'): 'DefaultSliceDirectory',
+        }
+        ports = [entry for entry in self.printing if entry['Name'].startswith('Printhead')]
+        self.config.with_name('Meteor.parameters.json').write_text(json.dumps(ports), encoding='utf-8')
+        self.printing = [dict(Scope=scope, Name=name, Type=kind, Value='True' if kind == 'BoolParameter' else '1')
+                         for (scope, kind), names in groups.items() for name in names.split()]
+        self.save_power('50')
+        expected = _m2_owner_schema(capture(self.target).non_ir)
+        expected['bjt.parameters.json'] = M2_OWNER_SCHEMA['bjt.parameters.json']
+        self.enterContext(patch('ir_feedback.sequence_field_audit.M2_OWNER_SCHEMA', expected))
+
+    def test_m2_accepts_only_the_two_audited_bjt_schemas(self):
+        self.use_audited_m2_bjt()
+        assert_fields_match_persisted(self.fields, capture(self.target), 'M2')
+        prefeed = dict(Scope='Printing', Name='PreFeedDurationMs', Type='IntParameter', Value='0')
+        self.printing.append(prefeed)
+        self.save_power('50')
+        assert_fields_match_persisted(self.fields, capture(self.target), 'M2')
+        for change in (dict(Type='DoubleParameter'), dict(Scope='PrintingMotion'), dict(Name='PreFeedMs')):
+            with self.subTest(change=change), self.assertRaisesRegex(SequenceFieldAuditError, r'bjt\.parameters\.json'):
+                self.printing[-1] = dict(prefeed, **change)
+                self.save_power('50')
+                assert_fields_match_persisted(self.fields, capture(self.target), 'M2')
+        self.printing[-1] = prefeed
+        self.printing.append(dict(prefeed, Name='UnknownSetting'))
+        self.save_power('50')
+        with self.assertRaisesRegex(SequenceFieldAuditError, r'bjt\.parameters\.json'):
+            assert_fields_match_persisted(self.fields, capture(self.target), 'M2')
+
+    def test_m2_prefeed_change_blocks_ir_before_edit_or_save(self):
+        self.use_audited_m2_bjt()
+        prefeed = dict(Scope='Printing', Name='PreFeedDurationMs', Type='IntParameter', Value='125')
+        self.printing.append(prefeed)
+        self.save_power('50')
+        clock, helpers = self.transport(lambda child, timeout: self.read_response(child.request))
+        adapter = WindowsUiAdapter(source_factory=self.source)
+        stop = threading.Event()
+        ready = self.ready_to_apply(adapter, clock, stop)
+        self.assertTrue(ready.control_available)
+        prefeed['Value'] = '250'
+        self.save_power('50')
+        with self.assertRaises(ControlSuspended):
+            adapter.apply_ir_power(1, 45, ready.observation_key, stop)
+        self.assertNotIn('apply', [child.request['operation'] for child in helpers])
 
     def test_unrepresentable_m2_output_stops_before_any_edit_or_save(self):
         stop = threading.Event()

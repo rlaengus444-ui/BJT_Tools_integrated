@@ -2,7 +2,7 @@
   "id": "inspection",
   "title": "슬라이싱 통합검사 사용설명서",
   "subtitle": "원본 폴더에서 필요한 검사를 한 번에 실행하고 확인할 레이어를 찾습니다.",
-  "document_version": "1.15.3",
+  "document_version": "1.15.4",
   "sections": [
     {
       "id": "start",

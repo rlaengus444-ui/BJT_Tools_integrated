@@ -171,6 +171,10 @@ public sealed class ControllerFixture : Form
         fixture.Shown += delegate {
             var handles = new long[] { Process.GetCurrentProcess().Id, fixture.Handle.ToInt64(),
                 machine.Handle.ToInt64(), machineDecoy.Handle.ToInt64(), m2Decoy.Handle.ToInt64(), stateDecoy.Handle.ToInt64() };
+            if (args[7] == "disabled") {
+                sequences.Enabled = false;
+                File.WriteAllText(args[1] + ".sequences", sequences.Handle.ToInt64().ToString());
+            }
             if (navigationLeaf != null) { navigationLeaf.Armed = true; metadataLeaf.Armed = true; }
             File.WriteAllText(args[0] + ".tmp", string.Join(",", handles));
             File.Move(args[0] + ".tmp", args[0]);
@@ -486,7 +490,18 @@ class NativeM2Tests(unittest.TestCase):
         endpoint, machine, *_, clicked = self.start_controller("M2", layout="ambiguous")
         entered = self.call_helper("enter_sequence", **endpoint, handles={"machine": machine})
         self.assertIn("navigation caption is ambiguous", entered.get("error", ""), entered)
+        self.assertEqual(entered.get("error_kind"), "operation", entered)
         self.assertFalse(clicked.exists())
+
+    def test_m2_disabled_sequences_waits_without_dispatching_a_click(self):
+        endpoint, machine, *_, clicked = self.start_controller("M2", layout="disabled")
+        button = int(clicked.with_suffix(".sequences").read_text())
+        for cached, reason in (({}, "button is unavailable"), ({"sequences": button}, "not visible and enabled")):
+            with self.subTest(cached=cached):
+                rejected = self.call_helper("enter_sequence", **endpoint, handles=dict(cached, machine=machine))
+                self.assertEqual(rejected.get("error_kind"), "control_wait", rejected)
+                self.assertIn(reason, rejected.get("error", ""), rejected)
+                self.assertFalse(clicked.exists())
 
     def test_legacy_requests_without_image_keep_bounded_s3_waits(self):
         endpoint, machine, *_, clicked = self.start_controller("S3")

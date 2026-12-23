@@ -1,5 +1,5 @@
 {
-  "suite_version": "1.15.3",
+  "suite_version": "1.15.4",
   "tools": [
     {
       "id": "bjt",
@@ -758,11 +758,11 @@
     {
       "path": "ir_feedback/native_helper.ps1",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "4cf103e8da7f86426779a019a3c95990c9a838f8b5fbae7a4784fea2cc341194",
+      "sha256": "ab1f8cc0000770bdbf0e2a5d1734641bc185a2aa95a973e1835f87eaa29354e6",
       "tools": [
         "ir_feedback"
       ],
-      "bytes": 60453
+      "bytes": 61009
     },
     {
       "path": "ir_feedback/observed_session.py",
@@ -848,11 +848,11 @@
     {
       "path": "ir_feedback/sequence_field_audit.py",
       "purpose": "IR 피드백 · 이미지 회복제어 원본 및 격리 런타임",
-      "sha256": "0655e4e0579f92849d22caf9b32eecd952f8239e80827220eb58f3527d1804d6",
+      "sha256": "d7769cbefc3be94caca0898b3268035efe85e95ec0ca261d5f556e4af271ba13",
       "tools": [
         "ir_feedback"
       ],
-      "bytes": 15320
+      "bytes": 15710
     },
     {
       "path": "ir_feedback/sequence_persistence.py",
@@ -2040,7 +2040,7 @@
     }
   ],
   "sem_revision": "7d40155927118453b3dd56f383fa18f92730d283",
-  "channel": "미리보기 4",
+  "channel": "미리보기 5",
   "sem_label": "수정 10",
   "portable_helpers": [
     {

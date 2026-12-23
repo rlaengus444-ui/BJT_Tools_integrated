@@ -872,7 +872,16 @@ try {
             'enter_sequence' {
                 # A native menu click creates/shows the existing Sequence view.
                 # Never identify, read, scroll or open the Process table.
-                ClickNavigation $root $pidExpected $handles 'btnSequences'
+                try { ClickNavigation $root $pidExpected $handles 'btnSequences' } catch {
+                    # Both checks precede dispatch. Let the existing reconnect path
+                    # revalidate the target and job before a new preparation.
+                    if ($isM2 -and $_.Exception.GetBaseException().Message -cin @(
+                            'The audited visible navigation button is unavailable.',
+                            'The audited navigation button is not visible and enabled.')) {
+                        $script:controlWait = $true
+                    }
+                    throw
+                }
                 $response = @{success=$true;machine=$machine;entered=$true}
             }
             'metadata' {
